@@ -1,0 +1,5 @@
+Date,Name,Year,Letterboxd URI
+2024-01-01,"<script>window.__xss=1</script>",2000,https://boxd.it/xs01
+2024-01-02,"<img src=x onerror=alert(1)>",2001,https://boxd.it/xs02
+2024-01-03,"""><svg/onload=alert(1)>",2002,https://boxd.it/xs03
+2024-01-04,"<b onmouseover=alert(1)>Bold</b>",2003,https://boxd.it/xs04

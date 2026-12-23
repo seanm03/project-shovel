@@ -1,0 +1,11 @@
+/target/
+web/node_modules/
+web/dist/
+web/public/wasm/
+web/test-results/
+web/playwright-report/
+web/coverage/
+.DS_Store
+*.local
+.copilot-tracking/
+/.github/copilot-instructions.md

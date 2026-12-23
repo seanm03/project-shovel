@@ -1,0 +1,6 @@
+Date,Name,Year,Letterboxd URI
+2024-01-01,=HYPERLINK("http://example.invalid"),2000,https://boxd.it/fi01
+2024-01-02,"+SUM(1,2)",2001,https://boxd.it/fi02
+2024-01-03,-1+1,2002,https://boxd.it/fi03
+2024-01-04,"@SUM(1,2)",2003,https://boxd.it/fi04
+2024-01-05,=1+1,2004,https://boxd.it/fi05

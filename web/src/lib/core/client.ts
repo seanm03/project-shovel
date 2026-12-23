@@ -1,0 +1,164 @@
+export interface Filters {
+  year_from?: number;
+  year_to?: number;
+  decades?: number[];
+  title_contains?: string;
+}
+
+export interface RandomRequestOptions {
+  sample_count?: number;
+  seed?: string;
+  filters?: Filters;
+}
+
+export interface GroupRequestOptions {
+  threshold?: number;
+}
+
+export interface WatchlistStats {
+  row_count: number;
+  valid_row_count: number;
+  unique_film_count: number;
+  duplicates_removed: number;
+  skipped_rows: number;
+  invalid_uri_rows: number;
+  missing_year_rows: number;
+  year_min: number | null;
+  year_max: number | null;
+  requires_confirmation: boolean;
+  filename_display: string;
+}
+
+export type ParsedWatchlistSummary = WatchlistStats;
+
+export interface ResultFilm {
+  title: string;
+  year: number | null;
+  letterboxd_uri: string | null;
+}
+
+export interface RandomPickerOutput {
+  seed: string;
+  sample_count: number;
+  eligible_count: number;
+  watchlist: WatchlistStats;
+  results: ResultFilm[];
+}
+
+export interface ParticipantStats extends WatchlistStats {
+  index: number;
+  label: string;
+}
+
+export interface GroupMatch {
+  title: string;
+  year: number | null;
+  letterboxd_uri: string | null;
+  overlap_count: number;
+  participants: string[];
+}
+
+export interface GroupWatchlistOutput {
+  threshold: number;
+  participant_count: number;
+  unique_film_count: number;
+  match_count: number;
+  participants: ParticipantStats[];
+  matches: GroupMatch[];
+}
+
+export interface Capabilities {
+  max_file_bytes: number;
+  max_files_random: number;
+  min_files_group: number;
+  max_files_group: number;
+  max_rows_per_file: number;
+  max_total_rows_group: number;
+  max_columns: number;
+  max_field_bytes: number;
+  max_options_bytes: number;
+  max_label_chars: number;
+  max_sample_count: number;
+  default_sample_count: number;
+  default_threshold: number;
+  max_display_filename_chars: number;
+}
+
+export interface WatchlistFileInput {
+  filename: string;
+  bytes: Uint8Array;
+}
+
+export interface ParticipantFileInput extends WatchlistFileInput {
+  label: string;
+}
+
+export class CoreError extends Error {
+  readonly code: string;
+  readonly details: string[];
+
+  constructor(code: string, message: string, details: string[] = []) {
+    super(message);
+    this.name = 'CoreError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface CoreClient {
+  readonly runsLocally: boolean;
+  capabilities(): Promise<Capabilities>;
+  parseWatchlist(input: WatchlistFileInput): Promise<ParsedWatchlistSummary>;
+  pickRandom(input: WatchlistFileInput, options: RandomRequestOptions): Promise<RandomPickerOutput>;
+  compareWatchlists(
+    participants: ParticipantFileInput[],
+    options: GroupRequestOptions,
+  ): Promise<GroupWatchlistOutput>;
+}
+
+export interface SummaryError {
+  id: string;
+  text: string;
+}
+
+export interface ErrorEnvelope {
+  error?: {
+    code?: string;
+    message?: string;
+    details?: string[];
+  };
+}
+
+export function decodeCoreResponse<T>(raw: string): T {
+  let parsed: T & ErrorEnvelope;
+  try {
+    parsed = JSON.parse(raw) as T & ErrorEnvelope;
+  } catch {
+    throw new CoreError('INTERNAL_ERROR', 'The core returned an unreadable response.');
+  }
+  if (parsed && parsed.error) {
+    throw new CoreError(
+      parsed.error.code ?? 'INTERNAL_ERROR',
+      parsed.error.message ?? 'The request could not be completed.',
+      parsed.error.details ?? [],
+    );
+  }
+  return parsed;
+}
+
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_TOTAL_ROWS_GROUP = 50_000;
+export const MAX_SAMPLE_COUNT = 10;
+export const MIN_FILES_GROUP = 2;
+export const MAX_FILES_GROUP = 10;
+export const MAX_LABEL_CHARS = 50;
+export const MAX_DISPLAY_FILENAME_CHARS = 100;
+export const DEFAULT_THRESHOLD = 2;
+
+export function capDisplayName(name: string): string {
+  return Array.from(name).slice(0, MAX_DISPLAY_FILENAME_CHARS).join('');
+}
+
+export function fileToBytes(file: File): Promise<Uint8Array> {
+  return file.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+}

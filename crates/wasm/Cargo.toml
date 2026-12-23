@@ -1,0 +1,21 @@
+[package]
+name = "toolboxd-wasm"
+description = "Browser WASM boundary for Project Shovel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+toolboxd-core = { path = "../core" }
+wasm-bindgen.workspace = true
+getrandom = { workspace = true, features = ["wasm_js"] }
+serde.workspace = true
+serde_json.workspace = true
+js-sys.workspace = true
+
+[dev-dependencies]
+wasm-bindgen-test.workspace = true

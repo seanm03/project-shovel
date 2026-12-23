@@ -1,0 +1,5 @@
+Date,Name,Year,Letterboxd URI
+2024-01-01,Http Trailing,2001,http://boxd.it/25ds/
+2024-01-02,Uppercase Host,2002,HTTPS://BOXD.IT/25dS
+2024-01-03,Whitespace Fields,2003,  https://boxd.it/ws03  
+2024-01-04,Query Fragment,2004,https://boxd.it/qf04?x=1#frag

@@ -1,0 +1,24 @@
+Project Shovel
+Copyright (c) 2027 Project Shovel
+
+This project is an independent, unofficial implementation inspired by Toolboxd
+(https://letterboxd.tools), an independent project by Daniel Quandt. It is not
+affiliated with, endorsed by, or sponsored by Daniel Quandt, Toolboxd, or
+Letterboxd Limited.
+
+No source code, UI assets, film metadata, poster images, user data, or model
+files from Toolboxd or Letterboxd are included. Users supply their own CSV
+export files; uploads are processed in memory and are not persisted or sent to
+third parties.
+
+"Letterboxd" and the Letterboxd logo and dots device are trademarks of
+Letterboxd Limited. This project does not use Letterboxd branding and is not
+affiliated with or endorsed by Letterboxd.
+
+Third-party dependencies:
+- Rust crates (csv, serde, serde_json, rand, rand_chacha, getrandom, thiserror,
+  url, unicode-normalization, wasm-bindgen, js-sys; dev-only proptest,
+  wasm-bindgen-test) - MIT and/or Apache-2.0 - see each crate's own license.
+- Svelte, Vite, TypeScript, Vitest, Playwright, axe-core and testing-library
+  packages (development and build-time only) - MIT and/or Apache-2.0 - see each
+  package's own license.

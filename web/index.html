@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Project Shovel</title>
+    <meta name="description" content="A small browser-only toolkit for working with a CSV export of your own film list." />
+    <link rel="stylesheet" href="/src/styles/global.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="site-header">
+      <a class="brand" href="./">Project Shovel <span class="badge">Unofficial</span></a>
+      <nav class="site-nav" aria-label="Tools">
+        <a href="./random/">Pick for me</a>
+        <a href="./group/">Find common films</a>
+      </nav>
+    </header>
+    <main id="main-content" class="landing" tabindex="-1">
+      <h1>Project Shovel</h1>
+      <p>
+        Two small tools for your own CSV exports. Everything runs in your browser; files are
+        processed in memory and never uploaded, stored, or sent anywhere.
+      </p>
+      <ul>
+        <li>
+          <a href="./random/">Pick for me</a> - pick one or more films at random from a single CSV
+          file, with optional year and title filters.
+        </li>
+        <li>
+          <a href="./group/">Find common films</a> - upload two to ten CSV files with labels and see
+          which films appear in at least a chosen number of them.
+        </li>
+      </ul>
+      <p class="hint">
+        Project Shovel is an independent, unofficial project. It is not affiliated with, endorsed
+        by, or sponsored by Toolboxd or Letterboxd Limited. Letterboxd is a trademark of Letterboxd
+        Limited.
+      </p>
+    </main>
+    <footer class="site-footer">
+      <p>
+        Export your data from Letterboxd, unzip the export, and upload watchlist.csv. Nothing is
+        stored or sent to any third party.
+      </p>
+    </footer>
+  </body>
+</html>

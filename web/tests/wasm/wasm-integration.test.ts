@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import validSmall from '../../../fixtures/csv/valid_small.csv?raw';
+import watchedCsv from '../../../fixtures/csv/watched.csv?raw';
+import groupAlice from '../../../fixtures/csv/group_alice.csv?raw';
+import groupBob from '../../../fixtures/csv/group_bob.csv?raw';
+import groupCarol from '../../../fixtures/csv/group_carol.csv?raw';
+import { CoreError, WasmCoreClient } from '../../src/lib/core';
+
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text);
+
+describe('real WASM integration', () => {
+  it('resolves the WASM module under the configured base path', () => {
+    expect(import.meta.env.BASE_URL).toBe('/test-base/');
+    expect(import.meta.env.VITE_CORE_MODE).toBe('wasm');
+    const resolved = new URL(`${import.meta.env.BASE_URL}wasm/toolboxd_wasm.js`, window.location.origin);
+    expect(resolved.pathname.startsWith('/test-base/wasm/')).toBe(true);
+  });
+
+  it('parses a valid watchlist through the WASM boundary', async () => {
+    const client = new WasmCoreClient();
+    const stats = await client.parseWatchlist({
+      filename: 'watchlist.csv',
+      bytes: bytes(validSmall),
+    });
+    expect(stats.unique_film_count).toBe(5);
+    expect(stats.requires_confirmation).toBe(false);
+  });
+
+  it('returns reproducible seeded picks', async () => {
+    const client = new WasmCoreClient();
+    const input = { filename: 'watchlist.csv', bytes: bytes(validSmall) };
+    const options = { sample_count: 2, seed: '123456789' };
+    const first = await client.pickRandom(input, options);
+    const second = await client.pickRandom(input, options);
+    expect(second).toEqual(first);
+    expect(first.seed).toBe('123456789');
+    expect(first.results.length).toBe(2);
+    expect(first.results[0].title).not.toBe(first.results[1].title);
+  });
+
+  it('surfaces the shared error envelope for wrong files', async () => {
+    const client = new WasmCoreClient();
+    await expect(
+      client.parseWatchlist({ filename: 'watched.csv', bytes: bytes(watchedCsv) }),
+    ).rejects.toMatchObject({ code: 'WRONG_EXPORT_TYPE' });
+    try {
+      await client.parseWatchlist({ filename: 'watched.csv', bytes: bytes(watchedCsv) });
+      throw new Error('expected failure');
+    } catch (error) {
+      expect(error).toBeInstanceOf(CoreError);
+      expect((error as CoreError).code).toBe('WRONG_EXPORT_TYPE');
+    }
+  });
+
+  it('compares watchlists and returns overlaps from the WASM core', async () => {
+    const client = new WasmCoreClient();
+    const output = await client.compareWatchlists(
+      [
+        { filename: 'watchlist.csv', label: 'Alice', bytes: bytes(groupAlice) },
+        { filename: 'watchlist.csv', label: 'Bob', bytes: bytes(groupBob) },
+        { filename: 'watchlist.csv', label: 'Carol', bytes: bytes(groupCarol) },
+      ],
+      { threshold: 2 },
+    );
+    expect(output.match_count).toBe(3);
+    expect(output.matches[0].title).toBe('Charlie Meridian');
+    expect(output.matches[0].overlap_count).toBe(3);
+    expect(output.participants[0].label).toBe('Alice');
+  });
+
+  it('exposes the documented limits', async () => {
+    const client = new WasmCoreClient();
+    const caps = await client.capabilities();
+    expect(caps.max_file_bytes).toBe(2 * 1024 * 1024);
+    expect(caps.max_files_group).toBe(10);
+    expect(caps.default_threshold).toBe(2);
+  });
+});

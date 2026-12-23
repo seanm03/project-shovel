@@ -1,0 +1,5 @@
+Date,Name,Year,Letterboxd URI
+2024-01-01,Javascript Uri,2000,javascript:alert(1)
+2024-01-02,Http Example,2001,https://example.com/x
+2024-01-03,Empty Uri,2002,
+2024-01-04,Data Uri,2003,"data:text/html,<script>alert(1)</script>"

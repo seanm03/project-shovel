@@ -1,0 +1,24 @@
+[package]
+name = "toolboxd-core"
+description = "Transport-neutral watchlist core for Project Shovel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+csv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+thiserror.workspace = true
+url.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
