@@ -96,14 +96,9 @@ impl FilterSpec {
                 return false;
             }
         }
-        let title_ok = self
-            .title_contains
+        self.title_contains
             .as_ref()
-            .is_none_or(|needle| film.normalized_title.contains(needle));
-        if !title_ok {
-            return false;
-        }
-        true
+            .is_none_or(|needle| film.normalized_title.contains(needle))
     }
 }
 
