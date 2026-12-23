@@ -30,8 +30,7 @@ impl UriKey {
 /// Punctuation and symbols are kept exactly; there is no accent stripping and
 /// no fuzzy matching.
 pub fn normalize_title(title: &str) -> String {
-    let trimmed = title
-        .trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    let trimmed = title.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
     let nfkc: String = trimmed.nfkc().collect();
     let mut out = String::with_capacity(nfkc.len());
     let mut pending_space = false;
@@ -117,11 +116,7 @@ pub fn is_strict_watchlist_uri(raw: &str) -> bool {
         return false;
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let segments: Vec<&str> = url
-        .path()
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .collect();
+    let segments: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
     match host.as_str() {
         "boxd.it" => {
             segments.len() == 1
@@ -245,7 +240,10 @@ mod tests {
 
         let a = FilmKey::new(Some("https://boxd.it/aaa1"), "Same", Some(2000));
         let b = FilmKey::new(Some("https://boxd.it/bbb2"), "Same", Some(2000));
-        assert!(!a.matches(&b), "distinct codes in same namespace never match");
+        assert!(
+            !a.matches(&b),
+            "distinct codes in same namespace never match"
+        );
     }
 
     #[test]

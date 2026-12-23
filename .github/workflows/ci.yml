@@ -63,7 +63,7 @@ jobs:
       - name: Build WASM package
         run: wasm-pack build crates/wasm --target web --release --out-dir ../../web/public/wasm
       - name: Test WASM boundary
-        run: wasm-pack test crates/wasm --node
+        run: wasm-pack test --node crates/wasm
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wasm-pkg

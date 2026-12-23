@@ -4,11 +4,7 @@ use toolboxd_core::film_key::is_strict_watchlist_uri;
 use toolboxd_core::{FilmKey, parse_watchlist};
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = format!(
-        "{}/../../fixtures/csv/{}",
-        env!("CARGO_MANIFEST_DIR"),
-        name
-    );
+    let path = format!("{}/../../fixtures/csv/{}", env!("CARGO_MANIFEST_DIR"), name);
     fs::read(path).expect("fixture exists")
 }
 
@@ -26,7 +22,12 @@ fn accepts_valid_realistic() {
 
 #[test]
 fn accepts_bom_line_endings_and_no_trailing_newline() {
-    for name in ["bom_utf8.csv", "crlf.csv", "mixed_line_endings.csv", "no_trailing_newline.csv"] {
+    for name in [
+        "bom_utf8.csv",
+        "crlf.csv",
+        "mixed_line_endings.csv",
+        "no_trailing_newline.csv",
+    ] {
         let parsed = parse(name).unwrap_or_else(|e| panic!("{name} failed: {}", e.message()));
         assert!(!parsed.films.is_empty(), "{name}");
     }
@@ -42,7 +43,12 @@ fn parses_quotes_and_unicode() {
     assert_eq!(unicode.films.len(), 11);
     assert!(unicode.films.iter().any(|f| f.title == "WALL·E"));
     assert!(unicode.films.iter().any(|f| f.title == "8½"));
-    assert!(unicode.films.iter().any(|f| f.title == "🎬 Synthetic Emoji"));
+    assert!(
+        unicode
+            .films
+            .iter()
+            .any(|f| f.title == "🎬 Synthetic Emoji")
+    );
 }
 
 #[test]
@@ -99,7 +105,11 @@ fn wrong_export_columns_rejected() {
         "wrong_columns_review.csv",
         "wrong_columns_comments.csv",
     ] {
-        assert_eq!(parse(name).unwrap_err().code(), "WRONG_EXPORT_TYPE", "{name}");
+        assert_eq!(
+            parse(name).unwrap_err().code(),
+            "WRONG_EXPORT_TYPE",
+            "{name}"
+        );
     }
 }
 
@@ -112,11 +122,26 @@ fn invalid_encodings_rejected() {
 
 #[test]
 fn malformed_and_header_errors() {
-    assert_eq!(parse("truncated_row.csv").unwrap_err().code(), "MALFORMED_CSV");
-    assert_eq!(parse("unterminated_quote.csv").unwrap_err().code(), "MALFORMED_CSV");
-    assert_eq!(parse("missing_uri_column.csv").unwrap_err().code(), "MISSING_COLUMNS");
-    assert_eq!(parse("duplicate_header_name.csv").unwrap_err().code(), "INVALID_HEADER");
-    assert_eq!(parse("long_field.csv").unwrap_err().code(), "FIELD_TOO_LONG");
+    assert_eq!(
+        parse("truncated_row.csv").unwrap_err().code(),
+        "MALFORMED_CSV"
+    );
+    assert_eq!(
+        parse("unterminated_quote.csv").unwrap_err().code(),
+        "MALFORMED_CSV"
+    );
+    assert_eq!(
+        parse("missing_uri_column.csv").unwrap_err().code(),
+        "MISSING_COLUMNS"
+    );
+    assert_eq!(
+        parse("duplicate_header_name.csv").unwrap_err().code(),
+        "INVALID_HEADER"
+    );
+    assert_eq!(
+        parse("long_field.csv").unwrap_err().code(),
+        "FIELD_TOO_LONG"
+    );
 }
 
 #[test]
@@ -126,8 +151,15 @@ fn uri_normalization_fixtures() {
     assert_eq!(slug.films[1].key.dedupe_key, "film:another-slug");
 
     let variants = parse("uri_variants.csv").unwrap();
-    let keys: Vec<&str> = variants.films.iter().map(|f| f.key.dedupe_key.as_str()).collect();
-    assert_eq!(keys, vec!["boxd:25ds", "boxd:25dS", "boxd:ws03", "boxd:qf04"]);
+    let keys: Vec<&str> = variants
+        .films
+        .iter()
+        .map(|f| f.key.dedupe_key.as_str())
+        .collect();
+    assert_eq!(
+        keys,
+        vec!["boxd:25ds", "boxd:25dS", "boxd:ws03", "boxd:qf04"]
+    );
 
     let bad = parse("bad_uri_scheme.csv").unwrap();
     assert_eq!(bad.stats.invalid_uri_rows, 4);
@@ -145,8 +177,19 @@ fn whitespace_is_trimmed() {
 
 #[test]
 fn wrong_file_fixtures_rejected() {
-    for name in ["watched.csv", "ratings.csv", "diary.csv", "reviews.csv", "comments.csv", "profile.csv"] {
-        assert_eq!(parse(name).unwrap_err().code(), "WRONG_EXPORT_TYPE", "{name}");
+    for name in [
+        "watched.csv",
+        "ratings.csv",
+        "diary.csv",
+        "reviews.csv",
+        "comments.csv",
+        "profile.csv",
+    ] {
+        assert_eq!(
+            parse(name).unwrap_err().code(),
+            "WRONG_EXPORT_TYPE",
+            "{name}"
+        );
     }
     assert_eq!(
         parse_watchlist(&fixture("deleted_sample.csv"), "deleted/deleted_sample.csv")
@@ -155,9 +198,12 @@ fn wrong_file_fixtures_rejected() {
         "WRONG_EXPORT_TYPE"
     );
     assert_eq!(
-        parse_watchlist(&fixture("orphaned_sample.csv"), "orphaned/orphaned_sample.csv")
-            .unwrap_err()
-            .code(),
+        parse_watchlist(
+            &fixture("orphaned_sample.csv"),
+            "orphaned/orphaned_sample.csv"
+        )
+        .unwrap_err()
+        .code(),
         "WRONG_EXPORT_TYPE"
     );
     assert_eq!(
@@ -166,7 +212,10 @@ fn wrong_file_fixtures_rejected() {
             .code(),
         "WRONG_EXPORT_TYPE"
     );
-    assert_eq!(parse("lists_sample.csv").unwrap_err().code(), "MISSING_COLUMNS");
+    assert_eq!(
+        parse("lists_sample.csv").unwrap_err().code(),
+        "MISSING_COLUMNS"
+    );
 }
 
 #[test]
@@ -196,14 +245,21 @@ fn renamed_file_guardrails() {
         assert!(parsed.stats.requires_confirmation, "{name}");
     }
 
-    assert_eq!(parse("renamed_extra_column.csv").unwrap_err().code(), "INVALID_HEADER");
+    assert_eq!(
+        parse("renamed_extra_column.csv").unwrap_err().code(),
+        "INVALID_HEADER"
+    );
     for name in [
         "renamed_bad_uri.csv",
         "renamed_bad_date.csv",
         "renamed_bad_year.csv",
         "renamed_blank_name.csv",
     ] {
-        assert_eq!(parse(name).unwrap_err().code(), "WRONG_EXPORT_TYPE", "{name}");
+        assert_eq!(
+            parse(name).unwrap_err().code(),
+            "WRONG_EXPORT_TYPE",
+            "{name}"
+        );
     }
 }
 
@@ -215,5 +271,8 @@ fn xss_and_formula_titles_kept_literal() {
     assert_eq!(xss.films[2].title, "\"><svg/onload=alert(1)>");
 
     let formula = parse("formula_injection_titles.csv").unwrap();
-    assert_eq!(formula.films[0].title, "=HYPERLINK(\"http://example.invalid\")");
+    assert_eq!(
+        formula.films[0].title,
+        "=HYPERLINK(\"http://example.invalid\")"
+    );
 }

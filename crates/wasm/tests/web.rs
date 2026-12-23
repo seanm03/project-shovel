@@ -1,7 +1,7 @@
 use js_sys::{Array, Uint8Array};
 use serde_json::Value;
-use wasm_bindgen::JsValue;
 use toolboxd_wasm::{capabilities, compare_watchlists, parse_watchlist, pick_random};
+use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 const VALID_SMALL: &[u8] = include_bytes!("../../../fixtures/csv/valid_small.csv");

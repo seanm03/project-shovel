@@ -50,14 +50,9 @@ pub fn parse_seed(seed: Option<&str>) -> Result<Option<u64>, CoreError> {
             "seed must be a decimal unsigned 64-bit integer".to_owned(),
         ));
     }
-    trimmed
-        .parse::<u64>()
-        .map(Some)
-        .map_err(|_| {
-            CoreError::InvalidOptions(
-                "seed must be a decimal unsigned 64-bit integer".to_owned(),
-            )
-        })
+    trimmed.parse::<u64>().map(Some).map_err(|_| {
+        CoreError::InvalidOptions("seed must be a decimal unsigned 64-bit integer".to_owned())
+    })
 }
 
 pub fn format_seed(seed: u64) -> String {
@@ -77,19 +72,14 @@ mod tests {
             Some(u64::MAX)
         );
         assert_eq!(
-            parse_seed(Some("18446744073709551616"))
-                .unwrap_err()
-                .code(),
+            parse_seed(Some("18446744073709551616")).unwrap_err().code(),
             "INVALID_OPTIONS"
         );
         assert_eq!(
             parse_seed(Some("abc")).unwrap_err().code(),
             "INVALID_OPTIONS"
         );
-        assert_eq!(
-            parse_seed(Some("")).unwrap_err().code(),
-            "INVALID_OPTIONS"
-        );
+        assert_eq!(parse_seed(Some("")).unwrap_err().code(), "INVALID_OPTIONS");
     }
 
     #[test]

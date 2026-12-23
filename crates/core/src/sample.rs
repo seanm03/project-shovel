@@ -140,7 +140,9 @@ mod tests {
             ..RandomRequestOptions::default()
         };
         assert_eq!(
-            pick_random(&parsed, &zero, &FixedSeed(1)).unwrap_err().code(),
+            pick_random(&parsed, &zero, &FixedSeed(1))
+                .unwrap_err()
+                .code(),
             "INVALID_OPTIONS"
         );
         let too_many = RandomRequestOptions {
@@ -170,8 +172,8 @@ mod tests {
     #[test]
     fn empty_watchlist_has_no_valid_films() {
         let parsed = parse_watchlist(b"Date,Name,Year,Letterboxd URI\n", "watchlist.csv").unwrap();
-        let err = pick_random(&parsed, &RandomRequestOptions::default(), &FixedSeed(1))
-            .unwrap_err();
+        let err =
+            pick_random(&parsed, &RandomRequestOptions::default(), &FixedSeed(1)).unwrap_err();
         assert_eq!(err.code(), "NO_VALID_FILMS");
     }
 

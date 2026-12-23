@@ -117,8 +117,7 @@ fn parse_year(raw: &str) -> Option<u16> {
 
 fn is_strict_year(raw: &str) -> bool {
     let trimmed = raw.trim();
-    trimmed.is_empty()
-        || (trimmed.len() == 4 && trimmed.bytes().all(|b| b.is_ascii_digit()))
+    trimmed.is_empty() || (trimmed.len() == 4 && trimmed.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn is_strict_date(raw: &str) -> bool {
@@ -173,7 +172,10 @@ pub fn parse_watchlist(bytes: &[u8], filename_hint: &str) -> Result<ParsedWatchl
         .has_headers(true)
         .flexible(false)
         .from_reader(content);
-    let header = reader.byte_headers().map_err(|e| map_csv_error(&e))?.clone();
+    let header = reader
+        .byte_headers()
+        .map_err(|e| map_csv_error(&e))?
+        .clone();
     if header.is_empty() {
         return Err(CoreError::EmptyWatchlist);
     }
@@ -427,12 +429,14 @@ mod tests {
 
     #[test]
     fn renamed_file_strict_gates_reject() {
-        let extra = b"Date,Name,Year,Letterboxd URI,Notes\n2024-01-01,Film,2000,https://boxd.it/a1,n\n";
+        let extra =
+            b"Date,Name,Year,Letterboxd URI,Notes\n2024-01-01,Film,2000,https://boxd.it/a1,n\n";
         assert_eq!(
             parse_watchlist(extra, "renamed.csv").unwrap_err().code(),
             "INVALID_HEADER"
         );
-        let bad_uri = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Film,2000,https://example.com/x\n";
+        let bad_uri =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Film,2000,https://example.com/x\n";
         assert_eq!(
             parse_watchlist(bad_uri, "renamed.csv").unwrap_err().code(),
             "WRONG_EXPORT_TYPE"
@@ -446,7 +450,8 @@ mod tests {
 
     #[test]
     fn invalid_utf8_is_rejected() {
-        let bytes = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Am\xE9lie,2001,https://boxd.it/am01\n";
+        let bytes =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Am\xE9lie,2001,https://boxd.it/am01\n";
         assert_eq!(
             parse_watchlist(bytes, "watchlist.csv").unwrap_err().code(),
             "INVALID_UTF8"
@@ -455,7 +460,8 @@ mod tests {
 
     #[test]
     fn unterminated_quote_is_malformed() {
-        let bytes = b"Date,Name,Year,Letterboxd URI\n2024-01-01,\"Unclosed,2000,https://boxd.it/u1\n";
+        let bytes =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,\"Unclosed,2000,https://boxd.it/u1\n";
         assert_eq!(
             parse_watchlist(bytes, "watchlist.csv").unwrap_err().code(),
             "MALFORMED_CSV"
@@ -489,9 +495,7 @@ mod tests {
     #[test]
     fn errors_never_echo_uploaded_content() {
         let secret = "SECRET_TITLE_SHOULD_NOT_LEAK";
-        let bytes = format!(
-            "Date,Name,Year\n2024-01-01,{secret},2000\n"
-        );
+        let bytes = format!("Date,Name,Year\n2024-01-01,{secret},2000\n");
         let err = parse_watchlist(bytes.as_bytes(), "watchlist.csv").unwrap_err();
         assert!(!err.message().contains(secret));
     }

@@ -12,9 +12,7 @@ use crate::limits::{
     DEFAULT_THRESHOLD, MAX_FILES_GROUP, MAX_LABEL_CHARS, MAX_OPTIONS_BYTES, MAX_TOTAL_ROWS_GROUP,
     MIN_FILES_GROUP,
 };
-use crate::model::{
-    GroupMatch, GroupRequestOptions, GroupWatchlistOutput, ParticipantStats,
-};
+use crate::model::{GroupMatch, GroupRequestOptions, GroupWatchlistOutput, ParticipantStats};
 
 #[derive(Debug, Clone)]
 pub struct ParticipantInput {
@@ -172,10 +170,7 @@ pub fn compare_watchlists(
                     });
                     by_key.insert(primary.clone(), idx);
                     if let Some(fallback) = &film.key.fallback_key {
-                        by_fallback
-                            .entry(fallback.clone())
-                            .or_default()
-                            .push(idx);
+                        by_fallback.entry(fallback.clone()).or_default().push(idx);
                     }
                     idx
                 }
@@ -287,16 +282,17 @@ mod tests {
             vec!["Charlie Meridian", "Delta Orchard", "Bravo Junction"]
         );
         assert_eq!(output.matches[0].overlap_count, 3);
-        assert_eq!(output.matches[0].participants, vec!["Alice", "Bob", "Carol"]);
+        assert_eq!(
+            output.matches[0].participants,
+            vec!["Alice", "Bob", "Carol"]
+        );
         assert_eq!(output.matches[2].overlap_count, 2);
         assert_eq!(output.matches[2].participants, vec!["Alice", "Bob"]);
     }
 
     #[test]
     fn threshold_three_excludes_two_way_matches() {
-        let options = GroupRequestOptions {
-            threshold: Some(3),
-        };
+        let options = GroupRequestOptions { threshold: Some(3) };
         let output = compare_watchlists(&three(), &options).unwrap();
         assert_eq!(output.match_count, 2);
         assert!(output.matches.iter().all(|m| m.overlap_count >= 3));
@@ -305,7 +301,8 @@ mod tests {
     #[test]
     fn duplicate_rows_count_one_participant() {
         let dup = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Shared Film,2000,https://boxd.it/sh01\n2024-01-02,Shared Film,2000,https://boxd.it/sh01\n";
-        let other = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Shared Film,2000,https://boxd.it/sh01\n";
+        let other =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Shared Film,2000,https://boxd.it/sh01\n";
         let input = vec![
             participant("One", dup, "one.csv"),
             participant("Two", other, "two.csv"),
@@ -331,10 +328,7 @@ mod tests {
     fn disjoint_lists_return_empty_result_not_error() {
         let a = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Only A,2000,https://boxd.it/oa01\n";
         let b = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Only B,2001,https://boxd.it/ob02\n";
-        let input = vec![
-            participant("A", a, "a.csv"),
-            participant("B", b, "b.csv"),
-        ];
+        let input = vec![participant("A", a, "a.csv"), participant("B", b, "b.csv")];
         let output = compare_watchlists(&input, &GroupRequestOptions::default()).unwrap();
         assert_eq!(output.match_count, 0);
         assert!(output.matches.is_empty());
@@ -343,7 +337,8 @@ mod tests {
     #[test]
     fn cross_namespace_films_merge_via_fallback() {
         let slug = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Parasite,2019,https://letterboxd.com/film/parasite-2019/\n";
-        let code = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Parasite,2019,https://boxd.it/para19\n";
+        let code =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Parasite,2019,https://boxd.it/para19\n";
         let input = vec![
             participant("Slug", slug, "slug.csv"),
             participant("Code", code, "code.csv"),
@@ -355,12 +350,11 @@ mod tests {
 
     #[test]
     fn different_codes_with_same_title_year_do_not_merge() {
-        let a = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Remake Test,2000,https://boxd.it/rmkA\n";
-        let b = b"Date,Name,Year,Letterboxd URI\n2024-01-01,Remake Test,2000,https://boxd.it/rmkB\n";
-        let input = vec![
-            participant("A", a, "a.csv"),
-            participant("B", b, "b.csv"),
-        ];
+        let a =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Remake Test,2000,https://boxd.it/rmkA\n";
+        let b =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,Remake Test,2000,https://boxd.it/rmkB\n";
+        let input = vec![participant("A", a, "a.csv"), participant("B", b, "b.csv")];
         let output = compare_watchlists(&input, &GroupRequestOptions::default()).unwrap();
         assert_eq!(output.match_count, 0);
     }

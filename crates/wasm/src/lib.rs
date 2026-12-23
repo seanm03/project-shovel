@@ -7,8 +7,8 @@ use toolboxd_core::{
     parse_group_options_json, parse_random_options_json, parse_watchlist as core_parse_watchlist,
     pick_random as core_pick_random,
 };
-use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
 
 struct WasmSeedSource;
 

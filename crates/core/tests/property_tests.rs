@@ -3,8 +3,8 @@ use std::fs;
 use proptest::prelude::*;
 use toolboxd_core::film_key::normalize_title;
 use toolboxd_core::{
-    GroupRequestOptions, ParticipantInput, RandomRequestOptions, SeedError, SeedSource, pick_random,
-    compare_watchlists, parse_watchlist,
+    GroupRequestOptions, ParticipantInput, RandomRequestOptions, SeedError, SeedSource,
+    compare_watchlists, parse_watchlist, pick_random,
 };
 
 struct FixedSeed(u64);
@@ -16,11 +16,7 @@ impl SeedSource for FixedSeed {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = format!(
-        "{}/../../fixtures/csv/{}",
-        env!("CARGO_MANIFEST_DIR"),
-        name
-    );
+    let path = format!("{}/../../fixtures/csv/{}", env!("CARGO_MANIFEST_DIR"), name);
     fs::read(path).expect("fixture exists")
 }
 
