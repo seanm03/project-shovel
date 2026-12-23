@@ -9,7 +9,14 @@ fn fixture(name: &str) -> Vec<u8> {
 }
 
 fn parse(name: &str) -> Result<toolboxd_core::ParsedWatchlist, toolboxd_core::CoreError> {
-    parse_watchlist(&fixture(name), name)
+    parse_as("watchlist.csv", name)
+}
+
+fn parse_as(
+    filename: &str,
+    name: &str,
+) -> Result<toolboxd_core::ParsedWatchlist, toolboxd_core::CoreError> {
+    parse_watchlist(&fixture(name), filename)
 }
 
 #[test]
@@ -186,7 +193,7 @@ fn wrong_file_fixtures_rejected() {
         "profile.csv",
     ] {
         assert_eq!(
-            parse(name).unwrap_err().code(),
+            parse_as(name, name).unwrap_err().code(),
             "WRONG_EXPORT_TYPE",
             "{name}"
         );
@@ -237,16 +244,22 @@ fn cross_namespace_and_case_sensitive_matching() {
 
 #[test]
 fn renamed_file_guardrails() {
-    let accepted = parse("watchlist-synthetic-user-2026-12-22.csv").unwrap();
+    let accepted = parse_as(
+        "watchlist-synthetic-user-2026-12-22.csv",
+        "watchlist-synthetic-user-2026-12-22.csv",
+    )
+    .unwrap();
     assert!(!accepted.stats.requires_confirmation);
 
     for name in ["my-watchlist.csv", "export.csv"] {
-        let parsed = parse(name).unwrap();
+        let parsed = parse_as(name, name).unwrap();
         assert!(parsed.stats.requires_confirmation, "{name}");
     }
 
     assert_eq!(
-        parse("renamed_extra_column.csv").unwrap_err().code(),
+        parse_as("renamed_extra_column.csv", "renamed_extra_column.csv")
+            .unwrap_err()
+            .code(),
         "INVALID_HEADER"
     );
     for name in [
@@ -256,7 +269,7 @@ fn renamed_file_guardrails() {
         "renamed_blank_name.csv",
     ] {
         assert_eq!(
-            parse(name).unwrap_err().code(),
+            parse_as(name, name).unwrap_err().code(),
             "WRONG_EXPORT_TYPE",
             "{name}"
         );
