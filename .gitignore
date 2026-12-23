@@ -11,3 +11,4 @@ web/.vitest/
 .copilot-tracking/
 /.github/copilot-instructions.md
 docs/launch-checklist.md
+/project-architecture-doc.md
