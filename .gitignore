@@ -10,3 +10,4 @@ web/.vitest/
 *.local
 .copilot-tracking/
 /.github/copilot-instructions.md
+docs/launch-checklist.md
