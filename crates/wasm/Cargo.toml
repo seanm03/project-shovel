@@ -10,7 +10,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-toolboxd-core = { path = "../core" }
+toolboxd-core = { path = "../core", version = "0.1.0" }
 wasm-bindgen.workspace = true
 getrandom = { workspace = true, features = ["wasm_js"] }
 serde.workspace = true
