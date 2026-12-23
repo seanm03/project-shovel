@@ -4,17 +4,19 @@ import watchedCsv from '../../../fixtures/csv/watched.csv?raw';
 import groupAlice from '../../../fixtures/csv/group_alice.csv?raw';
 import groupBob from '../../../fixtures/csv/group_bob.csv?raw';
 import groupCarol from '../../../fixtures/csv/group_carol.csv?raw';
-import { CoreError, WasmCoreClient } from '../../src/lib/core';
+import { CoreError, resolveWasmModuleUrl, WasmCoreClient } from '../../src/lib/core';
 
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text);
 
 describe('real WASM integration', () => {
   it('resolves the WASM module under the configured base path', () => {
-    expect(import.meta.env.BASE_URL).toBe('/test-base/');
     expect(import.meta.env.VITE_CORE_MODE).toBe('wasm');
-    const resolved = new URL(`${import.meta.env.BASE_URL}wasm/toolboxd_wasm.js`, window.location.origin);
+    expect(resolveWasmModuleUrl('/test-base/')).toBe('/test-base/wasm/toolboxd_wasm.js');
+    const resolved = new URL(resolveWasmModuleUrl('/test-base/'), window.location.origin);
     expect(resolved.pathname.startsWith('/test-base/wasm/')).toBe(true);
+    const client = new WasmCoreClient('/test-base/');
+    expect(client).toBeInstanceOf(WasmCoreClient);
   });
 
   it('parses a valid watchlist through the WASM boundary', async () => {

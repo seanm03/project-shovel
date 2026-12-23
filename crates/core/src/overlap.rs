@@ -144,16 +144,15 @@ pub fn compare_watchlists(
             let primary = film.key.dedupe_key.clone();
             let mut found = by_key.get(&primary).copied();
             if found.is_none() {
-                if let Some(fallback) = &film.key.fallback_key {
-                    if let Some(candidates) = by_fallback.get(fallback) {
-                        for &candidate in candidates {
-                            if entries[candidate].key.matches(&film.key) {
-                                found = Some(candidate);
-                                break;
-                            }
-                        }
-                    }
-                }
+                let fallback_match = film.key.fallback_key.as_ref().and_then(|fallback| {
+                    by_fallback.get(fallback).and_then(|candidates| {
+                        candidates
+                            .iter()
+                            .copied()
+                            .find(|&candidate| entries[candidate].key.matches(&film.key))
+                    })
+                });
+                found = fallback_match;
             }
             let idx = match found {
                 Some(idx) => idx,

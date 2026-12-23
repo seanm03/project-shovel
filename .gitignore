@@ -5,6 +5,7 @@ web/public/wasm/
 web/test-results/
 web/playwright-report/
 web/coverage/
+web/.vitest/
 .DS_Store
 *.local
 .copilot-tracking/

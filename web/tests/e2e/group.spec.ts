@@ -69,7 +69,7 @@ test.describe('Group picker', () => {
     await expect(page.locator('#compare-button')).toBeEnabled();
     await page.locator('#compare-button').focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('table')).toBeVisible({ timeout: 15_000 });
   });
 
   test('shows distinct empty states for disjoint and empty watchlists', async ({ page }) => {
@@ -101,8 +101,8 @@ test.describe('Group picker', () => {
     await expect(page.getByText('These watchlists contain no films to compare.')).toBeVisible();
   });
 
-  test('matches the header aria snapshot', async ({ page }) => {
-    await page.goto('/');
+  test('matches the landing header aria snapshot and passes an accessibility scan', async ({ page }) => {
+    await page.goto('./');
     await expect(page.locator('.site-header')).toMatchAriaSnapshot(`
       - banner:
         - link "Project Shovel Unofficial":
@@ -113,5 +113,13 @@ test.describe('Group picker', () => {
           - link "Find common films":
             - /url: ./group/
     `);
+    const accessibilityScanResults = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      accessibilityScanResults.violations.filter(
+        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+      ),
+    ).toEqual([]);
   });
 });

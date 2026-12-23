@@ -22,14 +22,24 @@ interface WasmModule {
   capabilities(): string;
 }
 
+export function resolveWasmModuleUrl(baseUrl: string): string {
+  const normalized = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return `${normalized}wasm/toolboxd_wasm.js`;
+}
+
 export class WasmCoreClient implements CoreClient {
   readonly runsLocally = true;
   private modulePromise: Promise<WasmModule> | null = null;
+  private readonly baseUrl: string;
+
+  constructor(baseUrl: string = import.meta.env.BASE_URL) {
+    this.baseUrl = baseUrl;
+  }
 
   private async load(): Promise<WasmModule> {
     if (!this.modulePromise) {
       this.modulePromise = (async () => {
-        const url = `${import.meta.env.BASE_URL}wasm/toolboxd_wasm.js`;
+        const url = resolveWasmModuleUrl(this.baseUrl);
         try {
           const mod = (await import(/* @vite-ignore */ url)) as WasmModule;
           await mod.default();

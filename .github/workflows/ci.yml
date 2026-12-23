@@ -129,4 +129,4 @@ jobs:
       - name: Production build with WASM and Pages base path
         run: npm --prefix web run build
       - name: End-to-end tests
-        run: npx --prefix web playwright test --project=chromium
+        run: npm --prefix web run test:e2e -- --project=chromium

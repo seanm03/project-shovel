@@ -247,11 +247,20 @@ describe('GroupPage', () => {
     });
   });
 
-  it('reports missing files and core errors in the error summary', async () => {
-    const { container, compareButton } = renderPage();
+  it('validates missing labels in the error summary and disables compare until files are ready', async () => {
+    const { container, compareButton, rowFileInput, rowLabelInput } = renderPage();
+    expect(compareButton().disabled).toBe(true);
+    expect(container.querySelector('.error-summary')).toBeNull();
+
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await setInputValue(rowLabelInput(1), '   ');
     await fireEvent.click(compareButton());
     await waitFor(() => {
-      expect(container.textContent).toContain('Choose a valid watchlist CSV for participant 1.');
+      expect(container.textContent).toContain('Enter a label for participant 1.');
     });
     expect(document.activeElement).toBe(container.querySelector('.error-summary'));
   });

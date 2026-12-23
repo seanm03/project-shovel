@@ -13,4 +13,4 @@ export function createCoreClient(): CoreClient {
 export * from './client';
 export * from './uri';
 export { FakeCoreClient } from './fake';
-export { WasmCoreClient } from './wasm';
+export { resolveWasmModuleUrl, WasmCoreClient } from './wasm';

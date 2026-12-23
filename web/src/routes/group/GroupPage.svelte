@@ -69,8 +69,17 @@
   const unconfirmedRenamed = $derived(
     rows.some((row) => row.stats?.requires_confirmation && !row.confirmed),
   );
+  const allRowsReady = $derived(
+    rows.every(
+      (row) => row.file !== null && row.status === 'ready' && row.stats !== null && row.bytes !== null,
+    ),
+  );
   const canCompare = $derived(
-    !comparing && rows.length >= MIN_FILES_GROUP && rows.length <= MAX_FILES_GROUP && !unconfirmedRenamed,
+    !comparing &&
+      rows.length >= MIN_FILES_GROUP &&
+      rows.length <= MAX_FILES_GROUP &&
+      allRowsReady &&
+      !unconfirmedRenamed,
   );
   const thresholdPreview = $derived.by(() => {
     const max = Math.max(DEFAULT_THRESHOLD, rows.length);

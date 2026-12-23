@@ -27,12 +27,10 @@ impl FilterSpec {
                 "years must be four-digit values".to_owned(),
             ));
         }
-        if let (Some(from), Some(to)) = (year_from, year_to) {
-            if from > to {
-                return Err(CoreError::InvalidOptions(
-                    "year_from must not be greater than year_to".to_owned(),
-                ));
-            }
+        if year_from.zip(year_to).is_some_and(|(from, to)| from > to) {
+            return Err(CoreError::InvalidOptions(
+                "year_from must not be greater than year_to".to_owned(),
+            ));
         }
         let mut decades: Vec<u16> = Vec::new();
         if let Some(list) = &filters.decades {
@@ -83,15 +81,11 @@ impl FilterSpec {
             let Some(year) = film.year else {
                 return false;
             };
-            if let Some(from) = self.year_from {
-                if year < from {
-                    return false;
-                }
+            if self.year_from.is_some_and(|from| year < from) {
+                return false;
             }
-            if let Some(to) = self.year_to {
-                if year > to {
-                    return false;
-                }
+            if self.year_to.is_some_and(|to| year > to) {
+                return false;
             }
             if !self.decades.is_empty()
                 && !self
@@ -102,10 +96,12 @@ impl FilterSpec {
                 return false;
             }
         }
-        if let Some(needle) = &self.title_contains {
-            if !film.normalized_title.contains(needle) {
-                return false;
-            }
+        let title_ok = self
+            .title_contains
+            .as_ref()
+            .is_none_or(|needle| film.normalized_title.contains(needle));
+        if !title_ok {
+            return false;
         }
         true
     }
