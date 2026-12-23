@@ -21,12 +21,12 @@ pub struct ParticipantInput {
 }
 
 pub fn parse_group_options_json(options_json: &str) -> Result<GroupRequestOptions, CoreError> {
-    let trimmed = options_json.trim();
-    if trimmed.len() > MAX_OPTIONS_BYTES {
+    if options_json.len() > MAX_OPTIONS_BYTES {
         return Err(CoreError::InvalidOptions(
             "options payload is too large".to_owned(),
         ));
     }
+    let trimmed = options_json.trim();
     if trimmed.is_empty() {
         return Ok(GroupRequestOptions::default());
     }

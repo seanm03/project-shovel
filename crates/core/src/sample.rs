@@ -12,12 +12,12 @@ use crate::model::{RandomPickerOutput, RandomRequestOptions, ResultFilm};
 use crate::seed::{SeedSource, format_seed, parse_seed};
 
 pub fn parse_random_options_json(options_json: &str) -> Result<RandomRequestOptions, CoreError> {
-    let trimmed = options_json.trim();
-    if trimmed.len() > MAX_OPTIONS_BYTES {
+    if options_json.len() > MAX_OPTIONS_BYTES {
         return Err(CoreError::InvalidOptions(
             "options payload is too large".to_owned(),
         ));
     }
+    let trimmed = options_json.trim();
     if trimmed.is_empty() {
         return Ok(RandomRequestOptions::default());
     }
