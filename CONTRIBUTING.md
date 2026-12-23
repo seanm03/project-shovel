@@ -8,6 +8,8 @@
   send user data anywhere.
 * All domain logic belongs in `crates/core`; the UI only maps form state to
   DTOs.
+* `docs/launch-checklist.md` is intentionally local-only and ignored by
+  `.gitignore`. Do not commit it.
 
 ## Local loop (frontend only)
 
