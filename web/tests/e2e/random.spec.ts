@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { expectAxeClean } from '../helpers/a11y';
 import { cleanupLargeFixtures, fixturePath, largeFixturePath, watchlistPayload } from '../helpers/fixtures';
 
 const base = process.env.VITE_BASE_PATH || '/';
@@ -11,7 +11,7 @@ test.afterEach(() => {
 test.describe('Random picker', () => {
   test('picks a film and rolls again', async ({ page }) => {
     await page.goto('random/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pick a film for me');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Random Movie Picker');
 
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary').filter({ hasText: 'Found 5 film(s)' })).toBeVisible();
@@ -21,6 +21,7 @@ test.describe('Random picker', () => {
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#result-heading-0')).toBeFocused();
     await expect(page.getByText(/1 of 5 matching films/)).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText('Picked 1 film(s) from 5 matching film(s).');
 
     const firstTitle = await page.locator('#result-heading-0').textContent();
     await page.locator('#roll-again-button').click();
@@ -28,10 +29,7 @@ test.describe('Random picker', () => {
     await expect(page.locator('#result-heading-0')).toBeVisible();
     expect(firstTitle).toBeTruthy();
 
-    const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(accessibilityScanResults.violations).toEqual([]);
+    await expectAxeClean(page);
   });
 
   test('requires inline confirmation for renamed files', async ({ page }) => {
@@ -52,6 +50,7 @@ test.describe('Random picker', () => {
       'This file is watched.csv, not watchlist.csv.',
     );
     await expect(page.locator('#pick-button')).toHaveCount(0);
+    await expect(page.getByRole('status')).toHaveText('');
   });
 
   test('supports a keyboard-only flow and reduced motion', async ({ page }) => {
@@ -74,9 +73,9 @@ test.describe('Random picker', () => {
         - link "Project Shovel Unofficial":
           - /url: ${base}
         - navigation "Tools":
-          - link "Pick for me":
+          - link "Random Movie Picker":
             - /url: ${base}random/
-          - link "Find common films":
+          - link "Group Watchlist Picker":
             - /url: ${base}group/
     `);
   });

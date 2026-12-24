@@ -21,8 +21,8 @@ test.describe('Untrusted CSV content', () => {
     await page.locator('#sample-count').fill('4');
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(4);
-    await expect(page.locator('.results').getByText('<script>window.__xss=1</script>')).toBeVisible();
-    await expect(page.locator('.results').getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+    await expect(page.locator('.results').getByText('<script>window.__xss=1</script>').first()).toBeVisible();
+    await expect(page.locator('.results').getByText('<img src=x onerror=alert(1)>').first()).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss)).toBeUndefined();
     expect(dialogOpened).toBe(false);
     expect(consoleErrors).toEqual([]);

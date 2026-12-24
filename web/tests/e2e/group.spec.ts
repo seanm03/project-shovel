@@ -1,12 +1,11 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { expectAxeClean } from '../helpers/a11y';
 import { fixturePath, watchlistPayload } from '../helpers/fixtures';
-
 
 test.describe('Group picker', () => {
   test('compares three watchlists, sorts the table, and reruns on threshold change', async ({ page }) => {
     await page.goto('group/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Find common films');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Group Watchlist Picker');
 
     await page.setInputFiles('#group-multi-files', [
       watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
@@ -36,10 +35,7 @@ test.describe('Group picker', () => {
     await expect(page.getByRole('heading', { name: /at least 3 of the 3 watchlists/ })).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(2);
 
-    const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(accessibilityScanResults.violations).toEqual([]);
+    await expectAxeClean(page);
   });
 
   test('supports adding and removing participants and gates renamed files', async ({ page }) => {
@@ -102,14 +98,11 @@ test.describe('Group picker', () => {
         - link "Project Shovel Unofficial":
           - /url: ./
         - navigation "Tools":
-          - link "Pick for me":
+          - link "Random Movie Picker":
             - /url: ./random/
-          - link "Find common films":
+          - link "Group Watchlist Picker":
             - /url: ./group/
     `);
-    const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    expect(accessibilityScanResults.violations).toEqual([]);
+    await expectAxeClean(page);
   });
 });

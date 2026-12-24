@@ -1,0 +1,206 @@
+import { expect, test } from '@playwright/test';
+import {
+  expectAxeClean,
+  expectNoHorizontalOverflow,
+  expectSingleMainHeading,
+  expectSingleStatusRegion,
+} from '../helpers/a11y';
+import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
+
+test.describe('Accessibility across pages and states', () => {
+  test('landing and 404 pass axe, landmarks, skip link, and reflow', async ({ page }) => {
+    await page.goto('./');
+    await expectSingleMainHeading(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Project Shovel');
+    await expect(page.locator('.site-header')).toHaveCount(1);
+    await expect(page.locator('.site-footer')).toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.skip-link')).toBeFocused();
+    await expectAxeClean(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectNoHorizontalOverflow(page);
+    await expectAxeClean(page);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('404.html');
+    await expectSingleMainHeading(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+    await expect(page.locator('script')).toHaveCount(0);
+    await expect(page.locator('#home-link')).toBeVisible();
+    await expectAxeClean(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectNoHorizontalOverflow(page);
+    await expectAxeClean(page);
+  });
+
+  test('Random idle, ready, renamed, error, no-films, zero-filter, single, multi, and reroll states', async ({
+    page,
+  }) => {
+    await page.goto('random/');
+    await expectSingleMainHeading(page);
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#main-content')).toBeFocused();
+
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expectAxeClean(page);
+
+    await page.setInputFiles('#random-watchlist-file', fixturePath('my-watchlist.csv'));
+    await expect(page.locator('#random-watchlist-file-confirm')).toBeVisible();
+    await expectAxeClean(page);
+
+    await page.setInputFiles('#random-watchlist-file', {
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('not a csv'),
+    });
+    await expect(page.locator('.error-summary')).toBeVisible();
+    await expectAxeClean(page);
+
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('group_one_empty.csv'));
+    await expect(page.locator('.empty-state')).toContainText('no films to pick from');
+    await expectAxeClean(page);
+
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await page.locator('#filters-section summary').click();
+    await page.locator('#year-from').fill('3000');
+    await expect(page.locator('#zero-filter-state')).toBeVisible();
+    await expectAxeClean(page);
+    await page.locator('#clear-filters-button').click();
+    await expect(page.locator('#zero-filter-state')).toHaveCount(0);
+
+    await page.locator('#sample-count').fill('1');
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(1);
+    await expect(page.locator('#result-heading-0')).toBeFocused();
+    await expectAxeClean(page);
+
+    await page.locator('#sample-count').fill('3');
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(3);
+    await expectAxeClean(page);
+    await page.locator('#roll-again-button').click();
+    await expect(page.locator('#roll-again-button')).toBeFocused();
+    await expectAxeClean(page);
+  });
+
+  test('Group initial, per-row error, renamed, duplicate label, results, sorted, threshold, and start-over states', async ({
+    page,
+  }) => {
+    await page.goto('group/');
+    await expectSingleMainHeading(page);
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.setInputFiles('#participant-file-1', {
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('not a csv'),
+    });
+    await expect(page.locator('.error-summary')).toBeVisible();
+    await expectAxeClean(page);
+
+    await page.setInputFiles('#participant-file-1', watchlistPayload('group_alice.csv', 'watchlist-alice.csv'));
+    await page.setInputFiles('#participant-file-2', fixturePath('my-watchlist.csv'));
+    await expect(page.locator('#participant-file-2-confirm')).toBeVisible();
+    await expectAxeClean(page);
+
+    await page.locator('#participant-file-2-confirm').check();
+    await page.locator('#participant-label-2').fill('watchlist-alice');
+    await page.locator('#compare-button').click();
+    await expect(page.locator('.error-summary')).toContainText('Labels must be unique');
+    await expectAxeClean(page);
+
+    await page.locator('#start-over-button').click();
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+      watchlistPayload('group_carol.csv', 'watchlist-carol.csv'),
+    ]);
+    await expect(page.locator('.stats-summary').filter({ hasText: 'Found 3 film(s)' })).toBeVisible();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expectAxeClean(page);
+
+    await page.getByRole('button', { name: /^Film/ }).click();
+    await expectAxeClean(page);
+
+    await page.locator('#overlap-threshold').fill('3');
+    await page.locator('#overlap-threshold').blur();
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expectAxeClean(page);
+
+    await page.locator('#start-over-button').click();
+    await expect(page.locator('.participant-row')).toHaveCount(2);
+    await expect(page.locator('#group-heading')).toBeFocused();
+    await expectAxeClean(page);
+  });
+
+  test('Group zero-overlap and maximum-participant states', async ({ page }) => {
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload('Date,Name,Year,Letterboxd URI\n2024-01-01,Only A,2000,https://boxd.it/oa01\n'),
+      csvPayload('Date,Name,Year,Letterboxd URI\n2024-01-01,Only B,2001,https://boxd.it/ob02\n'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('.empty-state')).toContainText('No film appears in at least 2');
+    await expectAxeClean(page);
+
+    await page.locator('#start-over-button').click();
+    for (let i = 0; i < 8; i += 1) {
+      await page.locator('#add-participant-button').click();
+    }
+    await expect(page.locator('.participant-row')).toHaveCount(10);
+    await expect(page.locator('#add-participant-button')).toBeDisabled();
+    await expectAxeClean(page);
+  });
+
+  test('reflow at 320px and text-spacing overrides do not overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    const applyTextSpacing = async () => {
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(
+          '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }',
+        );
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
+    };
+
+    await applyTextSpacing();
+    await expectNoHorizontalOverflow(page);
+
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await applyTextSpacing();
+    await expectNoHorizontalOverflow(page);
+  });
+});
