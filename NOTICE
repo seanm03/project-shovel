@@ -24,11 +24,16 @@ Letterboxd Limited. This project does not use Letterboxd branding and is not
 affiliated with or endorsed by Letterboxd.
 
 Bundled fonts (separate works, not relicensed under MIT):
-- Archivo Variable - @fontsource-variable/archivo@5.3.1 - Copyright 2020 The
-  Archivo Project Authors (https://github.com/Omnibus-Type/Archivo) - OFL-1.1.
-- DM Sans Variable - @fontsource-variable/dm-sans@5.3.1 - Copyright 2014 The
-  DM Sans Project Authors (https://github.com/googlefonts/dm-fonts) - OFL-1.1.
+- Archivo Variable - @fontsource-variable/archivo@5.3.1 -
+  Source: https://www.npmjs.com/package/@fontsource-variable/archivo/v/5.3.1 -
+  Copyright 2020 The Archivo Project Authors
+  (https://github.com/Omnibus-Type/Archivo) - OFL-1.1.
+- DM Sans Variable - @fontsource-variable/dm-sans@5.3.1 -
+  Source: https://www.npmjs.com/package/@fontsource-variable/dm-sans/v/5.3.1 -
+  Copyright 2014 The DM Sans Project Authors
+  (https://github.com/googlefonts/dm-fonts) - OFL-1.1.
 - JetBrains Mono Variable - @fontsource-variable/jetbrains-mono@5.3.1 -
+  Source: https://www.npmjs.com/package/@fontsource-variable/jetbrains-mono/v/5.3.1 -
   Copyright 2020 The JetBrains Mono Project Authors
   (https://github.com/JetBrains/JetBrainsMono) - OFL-1.1.
 - Attribution manifest: web/public/licenses/FONTS.txt (served at

@@ -9,14 +9,19 @@
   --color-surface: #1b232b;
   --color-surface-raised: #222d36;
   --color-surface-hover: #293642;
+  --color-surface-active: #18212a;
   --color-surface-selected: #123022;
   --color-surface-disabled: #1a222a;
   --color-table-header: #141b22;
   --color-table-zebra: #1e2932;
+  --color-table-hover: #26333e;
+  --color-table-selected: #123022;
 
   /* Borders */
   --color-border-subtle: #2e3a45;
   --color-border-control: #6b8091;
+  --color-border-control-hover: #8a9fb0;
+  --color-border-control-active: #a9bccb;
   --color-border-disabled: #4b5a67;
 
   /* Text */
@@ -24,31 +29,45 @@
   --color-text-muted: #9aa9b6;
   --color-text-placeholder: #8d9eac;
   --color-text-disabled: #8c9ba8;
+  --color-text-inverse: #06150a;
 
   /* Green */
   --color-accent-green: #00e054;
   --color-accent-green-hover: #31ed75;
+  --color-accent-green-active: #00bd46;
   --color-accent-green-ink: #06150a;
   --color-green-surface: #0e2b1d;
   --color-green-text: #62f28f;
   --color-green-border: #3a9e64;
 
   /* Orange / warning */
+  --color-accent-orange: #ff8000;
+  --color-accent-orange-hover: #ff9c3a;
+  --color-accent-orange-active: #ff7600;
+  --color-accent-orange-ink: #241000;
   --color-warning-surface: #33200d;
   --color-warning-text: #ffb866;
   --color-warning-border: #d47a12;
 
   /* Blue / info */
+  --color-accent-blue: #40bcf4;
+  --color-accent-blue-hover: #73d0f8;
+  --color-accent-blue-active: #1fa6e0;
+  --color-accent-blue-ink: #04131c;
   --color-info-surface: #102a3a;
   --color-info-text: #7fd4ff;
   --color-info-border: #2e99c9;
 
   /* Danger / error */
   --color-danger: #ff7b86;
+  --color-danger-hover: #ffa0a8;
+  --color-danger-active: #ff6b76;
   --color-danger-border: #ff6b76;
   --color-danger-surface: #351a1d;
   --color-danger-text-soft: #ffb3b3;
   --color-danger-border-soft: #d44a58;
+  --color-danger-fill: #ff5f6d;
+  --color-danger-ink: #2b060a;
 
   /* Chips and links */
   --color-chip-bg: #26323d;
@@ -56,6 +75,10 @@
   --color-chip-border: #6f8394;
   --color-link: #ffffff;
   --color-link-active: #dbe4ea;
+  --color-link-green: #00e054;
+  --color-link-orange: #ff8000;
+  --color-link-blue: #40bcf4;
+  --color-link-danger: #ff7b86;
 
   /* Focus */
   --color-focus-ring: #ffffff;
@@ -67,22 +90,68 @@
   --gradient-hero-scrim: linear-gradient(90deg, var(--color-bg) 0%, rgba(15, 20, 25, 0.94) 48%, rgba(15, 20, 25, 0.72) 78%, rgba(15, 20, 25, 0.55) 100%);
   --gradient-hero-base: linear-gradient(135deg, var(--color-bg-elevated), var(--color-surface));
   --gradient-panel: linear-gradient(160deg, var(--color-surface), var(--color-bg-elevated));
+  --gradient-grain: repeating-linear-gradient(0deg, var(--color-hero-sprocket) 0, var(--color-hero-sprocket) 1px, transparent 1px, transparent 3px);
 
   /* Typography */
-  --font-display: 'Archivo Variable', 'Segoe UI', Roboto, Arial, 'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
+  --font-display: 'Archivo Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-body: 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Mono', monospace;
-  --text-display: clamp(2.5rem, 7vw + 0.5rem, 4.5rem);
-  --text-h1: clamp(2rem, 5vw + 0.5rem, 3.5rem);
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Mono', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
+  --text-display: clamp(2.5rem, 10vw, 3rem);
+  --text-h1: clamp(2rem, 8vw, 2.5rem);
   --text-h2: clamp(1.5rem, 2.2vw, 2rem);
   --text-h3: clamp(1.25rem, 1.8vw, 1.5rem);
-  --text-lead: 1.125rem;
+  --text-lead: 1.0625rem;
+  --text-body: 1rem;
   --text-small: 0.875rem;
   --text-caption: 0.8125rem;
   --text-kicker: 0.75rem;
-  --text-button: 0.8125rem;
+  --text-button: 0.875rem;
   --text-table-head: 0.75rem;
   --text-input: 1rem;
+  --text-brand: 1.25rem;
+  --text-button-sm: 0.8125rem;
+  --text-step: 1.25rem;
+  --text-poster-kicker: 0.6875rem;
+  --tracking-nav: 0.08em;
+  --tracking-participant: 0.12em;
+  --decoration-thickness: 0.08em;
+  --decoration-thickness-hover: 0.14em;
+  --decoration-offset: 0.18em;
+  --border-control-dashed: var(--border-width-strong) dashed var(--color-border-control);
+  --border-empty: var(--border-width) dashed var(--color-border-control);
+  --border-transparent: var(--border-width) solid transparent;
+  --border-danger-soft: var(--border-width) solid var(--color-danger-border-soft);
+  --border-green: var(--border-width) solid var(--color-green-border);
+  --border-warning-strong: var(--border-width) solid var(--color-warning-border);
+  --border-warning-left: var(--border-width-warning) solid var(--color-warning-border);
+  --border-danger-left: var(--border-width-accent) solid var(--color-danger-border);
+  --border-accent-left: var(--border-width-accent) solid var(--color-accent-green);
+  --border-subtle: var(--border-width) solid var(--color-border-subtle);
+  --not-found-min-height: 50vh;
+  --row-hover: var(--color-table-hover);
+  --text-poster-title: clamp(1.25rem, 7.5cqw, 2.25rem);
+  --text-poster-thumb: clamp(0.68rem, 12cqw, 0.8rem);
+  --text-poster-narrow: 0.68rem;
+  --tracking-display: -0.035em;
+  --tracking-h1: -0.03em;
+  --tracking-h2: -0.02em;
+  --tracking-h3: -0.015em;
+  --tracking-brand: -0.02em;
+  --tracking-button: 0.08em;
+  --tracking-kicker: 0.14em;
+  --tracking-table-head: 0.1em;
+  --tracking-poster: -0.01em;
+  --tracking-poster-kicker: 0.14em;
+  --tracking-poster-year: 0.08em;
+  --tracking-none: 0;
+  --leading-display: 1;
+  --leading-tight: 1.04;
+  --leading-heading: 1.15;
+  --leading-snug: 1.2;
+  --leading-body: 1.6;
+  --leading-caption: 1.45;
+  --leading-poster: 0.95;
+  --leading-single: 1;
 
   /* Spacing */
   --space-1: 0.25rem;
@@ -92,33 +161,149 @@
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
   --space-section: clamp(2rem, 5vw, 4rem);
+  --space-hero: clamp(1.5rem, 4vw, 3rem);
+  --space-panel: clamp(1rem, 3vw, 1.5rem);
+  --space-chip-y: 0.1rem;
+  --space-chip-x: 0.5rem;
+  --space-badge-x: 0.45rem;
+  --space-poster: clamp(12px, 6cqw, 22px);
+  --space-none: 0;
 
   /* Radii, borders, shadows */
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-hero: 16px;
   --radius-pill: 999px;
-  --border-hairline: 1px solid var(--color-border-subtle);
+  --border-width: 1px;
+  --border-width-strong: 2px;
+  --border-width-accent: 4px;
+  --border-width-warning: 3px;
+  --border-hairline: var(--border-width) solid var(--color-border-subtle);
+  --border-control: var(--border-width) solid var(--color-border-control);
+  --border-control-hover: var(--border-width) solid var(--color-border-control-hover);
+  --border-warning: var(--border-width) solid var(--color-warning-border);
+  --border-info: var(--border-width) solid var(--color-info-border);
+  --border-danger: var(--border-width) solid var(--color-danger-border);
+  --border-accent: var(--border-width-accent) solid var(--color-accent-green);
   --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px rgba(0, 0, 0, 0.28);
   --shadow-hero: 0 24px 64px rgba(0, 0, 0, 0.45);
+  --shadow-focus: 0 0 0 5px var(--color-focus-ring);
+  --glow-green: 0 0 28px rgba(0, 224, 84, 0.16);
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+  --focus-ring-inset: -3px;
+  --focus-ring-contrast-width: 3px;
+  --focus-ring-contrast-offset: -3px;
+  --motion-kill: 0.01ms;
+
+  /* Component dimensions */
+  --brand-mark-size: 32px;
+  --checkbox-size: 24px;
+  --badge-height: 1.5rem;
+  --status-min-height: 1.25rem;
+  --mini-art-size: 72px;
+  --not-found-panel-max: 720px;
+  --not-found-art-size: 220px;
+  --not-found-art-offset: -24px;
+  --poster-stack-width: 68px;
+  --poster-thumb-width: 56px;
+  --poster-thumb-mobile-width: 40px;
+  --monogram-size: 44px;
+  --table-min-width: 640px;
+  --hero-min-height: 240px;
+  --hero-landing-min-height: 360px;
+  --hero-content-max: 44rem;
+  --grain-opacity: 0.35;
+  --grain-size: 3px;
+  --workspace-min: 320px;
+  --workspace-max: 380px;
+  --inline-control-min: 180px;
+  --batch-file-min: 220px;
+  --stepper-input-width: 5rem;
+  --preview-guidance-max: 32ch;
+  --result-card-col-min: 86px;
+  --result-card-col-max: 112px;
+  --result-card-single-min: 132px;
+  --result-card-single-max: 210px;
+  --result-card-compact-min: 64px;
+  --result-card-compact-max: 84px;
+  --off-canvas-offset: -9999px;
+  --hero-art-mobile-shift: -18%;
+  --hero-art-mobile-width: 150%;
+  --hero-art-mobile-opacity: 0.5;
+  --not-found-art-opacity: 0.55;
+  --hero-stop-mid-opacity: 0.24;
+  --hero-stop-end-opacity: 0.14;
+  --sprocket-opacity: 0.55;
+
+  /* Poster geometry */
+  --poster-orb-inset: -18% -20% auto auto;
+  --poster-orb-size: 68%;
+  --poster-orb-opacity: 0.22;
+  --poster-orb-blur: 18px;
+  --poster-rule-inline: 12%;
+  --poster-rule-start: 10%;
+  --poster-rule-width: 3px;
+  --poster-rule-opacity: 0.8;
+  --poster-frame-inset: 9%;
+  --poster-content-gap: 6px;
+  --poster-thumb-gap: 2px;
+  --poster-thumb-padding: 8px;
+  --poster-gradient-angle: 155deg;
 
   /* Layout */
   --content-max: 1180px;
   --content-text: 68ch;
+  --content-narrow: 44rem;
+  --position-center: 50%;
+  --radius-circle: 50%;
   --gutter: clamp(1rem, 4vw, 2rem);
   --grid-gap: clamp(1rem, 2.5vw, 1.5rem);
+  --bp-sm: 640px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+  --bp-xl: 1280px;
 
   /* Layers and targets */
   --z-decor: 0;
   --z-content: 10;
+  --z-sticky: 100;
   --z-header: 200;
   --z-skip: 300;
+  --z-overlay: 400;
   --target-min: 44px;
   --target-cta: 48px;
 
   /* Motion */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 280ms;
+  --duration-reveal: 360ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-control: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  --transition-surface: border-color var(--duration-base) var(--ease-standard), background-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-display: clamp(3rem, 5.5vw, 4.5rem);
+    --text-h1: clamp(2.25rem, 4vw, 3.5rem);
+    --text-lead: 1.125rem;
+    --text-button: 0.8125rem;
+  }
+}
+
+:root {
 
   /* Poster palettes (decorative only; never encode metadata) */
   --poster-0-a: #071b15; --poster-0-b: #123b2a; --poster-0-accent: #00e054; --poster-0-ink: #f5f7f8;

@@ -1,4 +1,4 @@
-<p class="ps-guidance">
+<p class="hint ps-guidance">
   Export your watchlist from Letterboxd, unzip the export, and upload watchlist.csv.
 </p>
 

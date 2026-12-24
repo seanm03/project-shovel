@@ -9,7 +9,7 @@ html {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-body);
-  line-height: 1.6;
+  line-height: var(--leading-body);
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
@@ -35,20 +35,20 @@ h3 {
 h1 {
   font-size: var(--text-h1);
   font-weight: 800;
-  line-height: 1.04;
-  letter-spacing: -0.03em;
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-h1);
 }
 
 h2 {
   font-size: var(--text-h2);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  line-height: var(--leading-heading);
+  letter-spacing: var(--tracking-h2);
 }
 
 h3 {
   font-size: var(--text-h3);
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  line-height: var(--leading-snug);
+  letter-spacing: var(--tracking-h3);
 }
 
 p {
@@ -70,19 +70,20 @@ svg {
 a {
   color: var(--color-link);
   text-decoration: underline;
-  text-decoration-thickness: 0.08em;
-  text-underline-offset: 0.18em;
+  text-decoration-thickness: var(--decoration-thickness);
+  text-underline-offset: var(--decoration-offset);
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 a:hover {
   color: var(--color-link-active);
-  text-decoration-thickness: 0.14em;
+  text-decoration-thickness: var(--decoration-thickness-hover);
 }
 
 :focus-visible,
 [tabindex='-1']:focus {
-  outline: 3px solid var(--color-focus-ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 [dir='auto'] {
@@ -105,6 +106,13 @@ a:hover {
 
 button,
 .ps-btn {
+  --btn-bg: var(--color-accent-green);
+  --btn-bg-hover: var(--color-accent-green-hover);
+  --btn-bg-active: var(--color-accent-green-active);
+  --btn-border: var(--color-accent-green);
+  --btn-border-hover: var(--color-accent-green-hover);
+  --btn-color: var(--color-accent-green-ink);
+  --btn-color-hover: var(--color-accent-green-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -115,36 +123,47 @@ button,
   font-family: var(--font-mono);
   font-size: var(--text-button);
   font-weight: 600;
-  letter-spacing: 0.05em;
-  line-height: 1.2;
+  letter-spacing: var(--tracking-button);
+  line-height: var(--leading-snug);
   text-align: center;
   text-decoration: none;
-  color: var(--color-accent-green-ink);
-  background: var(--color-accent-green);
-  border: 1px solid var(--color-accent-green);
+  color: var(--btn-color);
+  background: var(--btn-bg);
+  border: var(--border-width) solid var(--btn-border);
   border-radius: var(--radius-control);
   cursor: pointer;
+  transition: var(--transition-control);
 }
 
-button:hover:not(:disabled),
+button:hover:not(:disabled):not([aria-disabled='true']),
 .ps-btn:hover {
-  color: var(--color-accent-green-ink);
-  background: var(--color-accent-green-hover);
-  border-color: var(--color-accent-green-hover);
+  color: var(--btn-color-hover);
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
+}
+
+button:active:not(:disabled):not([aria-disabled='true']),
+.ps-btn:active {
+  background: var(--btn-bg-active);
+  border-color: var(--btn-bg-active);
 }
 
 button:focus-visible,
 .ps-btn:focus-visible {
-  outline: 3px solid var(--color-focus-ring-contrast);
-  outline-offset: -3px;
-  box-shadow: 0 0 0 5px var(--color-focus-ring);
+  outline: var(--focus-ring-contrast-width) solid var(--color-focus-ring-contrast);
+  outline-offset: var(--focus-ring-contrast-offset);
+  box-shadow: var(--shadow-focus);
 }
 
 button.secondary,
 .ps-btn--secondary {
-  color: var(--color-text);
-  background: var(--color-surface-raised);
-  border-color: var(--color-border-control);
+  --btn-bg: var(--color-surface-raised);
+  --btn-bg-hover: var(--color-surface-hover);
+  --btn-bg-active: var(--color-surface-active);
+  --btn-border: var(--color-border-control);
+  --btn-border-hover: var(--color-border-control-hover);
+  --btn-color: var(--color-text);
+  --btn-color-hover: var(--color-text);
 }
 
 button.primary,
@@ -159,15 +178,20 @@ button.primary,
 button.ps-btn--danger,
 #remove-file-button,
 button[id^='remove-participant-'] {
-  color: var(--color-danger);
-  background: transparent;
-  border-color: var(--color-danger-border);
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--color-danger-surface);
+  --btn-bg-active: var(--color-danger-surface);
+  --btn-border: var(--color-danger-border);
+  --btn-border-hover: var(--color-danger-hover);
+  --btn-color: var(--color-danger);
+  --btn-color-hover: var(--color-danger-hover);
 }
 
 button:disabled,
 button.ps-btn--danger:disabled,
 #remove-file-button:disabled,
-button[id^='remove-participant-']:disabled {
+button[id^='remove-participant-']:disabled,
+button[aria-disabled='true'] {
   color: var(--color-text-disabled);
   background: var(--color-surface-disabled);
   border-color: var(--color-border-disabled);
@@ -188,8 +212,19 @@ input[type='number'] {
   line-height: 1.4;
   color: var(--color-text);
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-control);
+  border: var(--border-control);
   border-radius: var(--radius-control);
+  transition: var(--transition-control);
+}
+
+input[type='text']:hover,
+input[type='number']:hover {
+  border-color: var(--color-border-control-hover);
+}
+
+input[type='text']:focus,
+input[type='number']:focus {
+  border-color: var(--color-border-control-active);
 }
 
 input::placeholder {
@@ -199,12 +234,12 @@ input::placeholder {
 
 input[aria-invalid='true'] {
   border-color: var(--color-danger-border);
-  box-shadow: inset 0 0 0 1px var(--color-danger-border);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-danger-border);
 }
 
 input[type='checkbox'] {
-  width: 24px;
-  height: 24px;
+  width: var(--checkbox-size);
+  height: var(--checkbox-size);
   margin: 0;
   accent-color: var(--color-accent-green);
   flex: none;
@@ -218,8 +253,9 @@ input[type='file'] {
   font-size: var(--text-small);
   color: var(--color-text);
   background: var(--color-surface-raised);
-  border: 2px dashed var(--color-border-control);
+  border: var(--border-control-dashed);
   border-radius: var(--radius-control);
+  transition: var(--transition-control);
 }
 
 input[type='file']::file-selector-button {
@@ -231,9 +267,14 @@ input[type='file']::file-selector-button {
   font-weight: 600;
   color: var(--color-text);
   background: var(--color-surface-hover);
-  border: 1px solid var(--color-border-control);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: var(--transition-control);
+}
+
+input[type='file']::file-selector-button:hover {
+  border-color: var(--color-border-control-hover);
 }
 
 @media (forced-colors: active) {
@@ -241,8 +282,8 @@ input[type='file']::file-selector-button {
   [tabindex='-1']:focus,
   button:focus-visible,
   .ps-btn:focus-visible {
-    outline: 3px solid Highlight;
-    outline-offset: 2px;
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: var(--focus-ring-offset);
   }
 }
 
@@ -250,9 +291,9 @@ input[type='file']::file-selector-button {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: var(--motion-kill) !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: var(--motion-kill) !important;
     scroll-behavior: auto !important;
   }
 

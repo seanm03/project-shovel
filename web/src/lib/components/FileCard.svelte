@@ -82,6 +82,10 @@
     <p class="filename" dir="auto">{displayName}</p>
   {/if}
 
+  {#if status === 'ready'}
+    <span class="ps-file-status">Ready</span>
+  {/if}
+
   {#if status === 'reading'}
     <p class="hint">Reading file…</p>
   {/if}
@@ -112,7 +116,7 @@
 
   {#if status === 'ready' && stats?.requires_confirmation}
     <fieldset class="confirm">
-      <legend>This file is named {displayName}, not watchlist.csv.</legend>
+      <legend>This file is named <span class="confirm__legend-name" dir="auto">{displayName}</span>, not watchlist.csv.</legend>
       <p id={`${inputId}-confirm-help`}>
         Letterboxd exports also include watched.csv and likes/films.csv, which use the same columns.
         Confirm this is the watchlist file from your Letterboxd export ZIP.

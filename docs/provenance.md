@@ -47,9 +47,13 @@ Film enrichment metadata is intentionally absent because it is not present in
 the uploaded CSV export and the project makes no external metadata requests.
 The UI does not show real poster images, director, cast, tagline, synopsis,
 runtime, genres, ratings, release dates, IMDb or TMDb data, usernames, or API
-and scraping results. Only the CSV title and year, a validated Letterboxd link,
-and CSV-derived counts are displayed. The typographic poster placeholders are
-generated locally from a finite decorative palette and never encode metadata.
+and scraping results. Displayed data is limited to the CSV title and year, a
+validated Letterboxd link, CSV-derived counts, the uploaded filename, and
+user-entered participant labels; all of it stays in memory and is never logged
+or transmitted. The typographic poster placeholders and monograms are generated
+locally from a finite decorative palette: their hash uses only the visible title
+and year to vary the visuals, and palettes never represent genre, rating, or
+other metadata or fetch external data.
 
 ## Bundled fonts
 

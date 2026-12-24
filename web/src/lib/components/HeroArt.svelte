@@ -1,7 +1,8 @@
 <script lang="ts">
   let { variant }: { variant: 'decide' | 'compare' } = $props();
-  const beamId = $derived(`ps-beam-${variant}`);
-  const sprocketId = $derived(`ps-sprocket-${variant}`);
+  const uid = $props.id();
+  const beamId = $derived(`ps-beam-${variant}-${uid}`);
+  const sprocketId = $derived(`ps-sprocket-${variant}-${uid}`);
 </script>
 
 <div class="ps-hero__art" aria-hidden="true">
