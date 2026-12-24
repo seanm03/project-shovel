@@ -12,6 +12,12 @@ export default defineConfig({
   },
   build: {
     sourcemap: false,
+    minify: 'terser',
+    terserOptions: {
+      compress: {
+        pure_funcs: ['console.log', 'console.debug', 'console.info'],
+      },
+    },
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
@@ -20,8 +26,5 @@ export default defineConfig({
         notFound: resolve(import.meta.dirname, '404.html'),
       },
     },
-  },
-  esbuild: {
-    pure: ['console.log', 'console.debug', 'console.info'],
   },
 });
