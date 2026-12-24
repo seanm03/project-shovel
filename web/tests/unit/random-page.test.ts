@@ -237,6 +237,21 @@ describe('RandomPage', () => {
     expect(document.activeElement).toBe(rollAgainButton());
   });
 
+  it('uses non-local privacy copy when the client does not run locally', () => {
+    const remoteClient = new Proxy(new FakeCoreClient(), {
+      get(target, property) {
+        if (property === 'runsLocally') {
+          return false;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const { container } = renderPage(remoteClient);
+    expect(container.textContent).toContain('configured application service');
+    expect(container.textContent).not.toContain('nothing is uploaded or stored');
+  });
+
   it('exports displayed picks as a fixed-name CSV and announces the export', async () => {
     const blobs: Blob[] = [];
     const revoked: string[] = [];

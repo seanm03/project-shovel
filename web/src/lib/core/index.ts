@@ -1,5 +1,6 @@
 import type { CoreClient } from './client';
 import { FakeCoreClient } from './fake';
+import { HttpCoreClient } from './http';
 import { WasmCoreClient } from './wasm';
 
 export function createCoreClient(): CoreClient {
@@ -7,12 +8,20 @@ export function createCoreClient(): CoreClient {
   if (mode === 'fake') {
     return new FakeCoreClient();
   }
+  if (mode === 'http') {
+    return new HttpCoreClient();
+  }
   return new WasmCoreClient();
 }
 
 export * from './client';
 export * from './uri';
 export { FakeCoreClient } from './fake';
+export {
+  HttpCoreClient,
+  resolveApiUrl,
+  resolveDefaultApiBaseUrl,
+} from './http';
 export {
   resolveWasmModuleUrl,
   resolveWasmWorkerUrl,

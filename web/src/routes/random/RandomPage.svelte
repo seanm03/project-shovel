@@ -75,6 +75,11 @@
   });
   const sampleAtMin = $derived(validSampleCount === 1);
   const sampleAtMax = $derived(validSampleCount === MAX_SAMPLE_COUNT);
+  const heroSubtitle = $derived(
+    client.runsLocally
+      ? 'Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored.'
+      : 'Upload one watchlist CSV exported from Letterboxd. The file is sent to the configured application service for this draw.',
+  );
 
   function stepSample(delta: number) {
     const raw = Number(sampleCount);
@@ -442,7 +447,7 @@
   <Hero
     kicker="Decide"
     title="Random Movie Picker"
-    subtitle="Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored."
+    subtitle={heroSubtitle}
     variant="decide"
   />
 
