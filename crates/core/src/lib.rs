@@ -24,5 +24,5 @@ pub use model::{
     RandomPickerOutput, RandomRequestOptions, ResultFilm, WatchlistStats,
 };
 pub use overlap::{ParticipantInput, compare_watchlists, parse_group_options_json};
-pub use sample::{parse_random_options_json, pick_random};
+pub use sample::{count_eligible, parse_random_options_json, pick_random};
 pub use seed::{NativeSeedSource, SeedError, SeedSource};

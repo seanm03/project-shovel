@@ -8,7 +8,7 @@ use crate::csv_parse::{Film, ParsedWatchlist};
 use crate::error::CoreError;
 use crate::filters::FilterSpec;
 use crate::limits::{DEFAULT_SAMPLE_COUNT, MAX_OPTIONS_BYTES, MAX_SAMPLE_COUNT};
-use crate::model::{RandomPickerOutput, RandomRequestOptions, ResultFilm};
+use crate::model::{Filters, RandomPickerOutput, RandomRequestOptions, ResultFilm};
 use crate::seed::{SeedSource, format_seed, parse_seed};
 
 pub fn parse_random_options_json(options_json: &str) -> Result<RandomRequestOptions, CoreError> {
@@ -23,6 +23,14 @@ pub fn parse_random_options_json(options_json: &str) -> Result<RandomRequestOpti
     }
     serde_json::from_str(trimmed)
         .map_err(|_| CoreError::InvalidOptions("options could not be parsed".to_owned()))
+}
+
+pub fn count_eligible(
+    parsed: &ParsedWatchlist,
+    filters: Option<&Filters>,
+) -> Result<usize, CoreError> {
+    let filters = FilterSpec::from_filters(filters)?;
+    Ok(parsed.films.iter().filter(|film| filters.matches(film)).count())
 }
 
 pub fn pick_random(
@@ -186,6 +194,45 @@ mod tests {
         );
         assert!(parse_random_options_json("").is_ok());
         assert!(parse_random_options_json("{\"sample_count\":2}").is_ok());
+    }
+
+    #[test]
+    fn golden_fixed_seed_ordering() {
+        let parsed = parse_watchlist(VALID_SMALL, "watchlist.csv").unwrap();
+        let options = RandomRequestOptions {
+            sample_count: Some(3),
+            seed: Some("123456789".to_owned()),
+            filters: None,
+        };
+        let output = pick_random(&parsed, &options, &FixedSeed(1)).unwrap();
+        let titles: Vec<&str> = output.results.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, vec!["First Light", "Fourth Estate", "Second Wind"]);
+    }
+
+    #[test]
+    fn count_eligible_applies_filters_and_validates() {
+        let parsed = parse_watchlist(VALID_SMALL, "watchlist.csv").unwrap();
+        assert_eq!(count_eligible(&parsed, None).unwrap(), 5);
+        let filters = Filters {
+            year_from: Some(2003),
+            year_to: Some(2004),
+            ..Filters::default()
+        };
+        assert_eq!(count_eligible(&parsed, Some(&filters)).unwrap(), 2);
+        let empty = Filters {
+            title_contains: Some("zzzz-no-match".to_owned()),
+            ..Filters::default()
+        };
+        assert_eq!(count_eligible(&parsed, Some(&empty)).unwrap(), 0);
+        let invalid = Filters {
+            year_from: Some(2004),
+            year_to: Some(2000),
+            ..Filters::default()
+        };
+        assert_eq!(
+            count_eligible(&parsed, Some(&invalid)).unwrap_err().code(),
+            "INVALID_OPTIONS"
+        );
     }
 
     #[test]

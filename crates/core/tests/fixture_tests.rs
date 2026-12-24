@@ -34,6 +34,7 @@ fn accepts_bom_line_endings_and_no_trailing_newline() {
         "crlf.csv",
         "mixed_line_endings.csv",
         "no_trailing_newline.csv",
+        "trailing_blank_lines.csv",
     ] {
         let parsed = parse(name).unwrap_or_else(|e| panic!("{name} failed: {}", e.message()));
         assert!(!parsed.films.is_empty(), "{name}");

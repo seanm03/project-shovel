@@ -82,14 +82,28 @@ fn is_known_wrong_filename(hint: &str) -> Option<&'static str> {
 
 fn has_unterminated_quote(bytes: &[u8]) -> bool {
     let mut in_quotes = false;
+    let mut at_field_start = true;
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'"' {
-            if in_quotes && i + 1 < bytes.len() && bytes[i + 1] == b'"' {
-                i += 2;
-                continue;
+        let byte = bytes[i];
+        if in_quotes {
+            if byte == b'"' {
+                if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                    i += 2;
+                    continue;
+                }
+                in_quotes = false;
             }
-            in_quotes = !in_quotes;
+            i += 1;
+            continue;
+        }
+        match byte {
+            b',' | b'\n' | b'\r' => at_field_start = true,
+            b'"' if at_field_start => {
+                in_quotes = true;
+                at_field_start = false;
+            }
+            _ => at_field_start = false,
         }
         i += 1;
     }
@@ -132,9 +146,26 @@ fn is_strict_date(raw: &str) -> bool {
     if !digits_ok {
         return false;
     }
+    let year = trimmed[0..4].parse::<u32>().unwrap_or(0);
     let month = trimmed[5..7].parse::<u8>().unwrap_or(0);
     let day = trimmed[8..10].parse::<u8>().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return false,
+    };
+    day <= max_day
 }
 
 pub fn parse_watchlist(bytes: &[u8], filename_hint: &str) -> Result<ParsedWatchlist, CoreError> {
@@ -498,5 +529,63 @@ mod tests {
         let bytes = format!("Date,Name,Year\n2024-01-01,{secret},2000\n");
         let err = parse_watchlist(bytes.as_bytes(), "watchlist.csv").unwrap_err();
         assert!(!err.message().contains(secret));
+    }
+
+    #[test]
+    fn literal_quotes_in_unquoted_fields_are_not_unterminated_quotes() {
+        let bytes =
+            b"Date,Name,Year,Letterboxd URI\n2024-01-01,A \"B\" Film,2000,https://boxd.it/q3\n";
+        let parsed = parse_watchlist(bytes, "watchlist.csv").unwrap();
+        assert_eq!(parsed.films[0].title, "A \"B\" Film");
+    }
+
+    #[test]
+    fn strict_dates_respect_calendar_months_and_leap_years() {
+        let bad = b"Date,Name,Year,Letterboxd URI\n2024-02-31,Film,2000,https://boxd.it/a1\n";
+        assert_eq!(parse_watchlist(bad, "renamed.csv").unwrap_err().code(), "WRONG_EXPORT_TYPE");
+        let not_leap = b"Date,Name,Year,Letterboxd URI\n2023-02-29,Film,2000,https://boxd.it/a1\n";
+        assert_eq!(
+            parse_watchlist(not_leap, "renamed.csv").unwrap_err().code(),
+            "WRONG_EXPORT_TYPE"
+        );
+        let leap = b"Date,Name,Year,Letterboxd URI\n2024-02-29,Film,2000,https://boxd.it/a1\n";
+        let parsed = parse_watchlist(leap, "renamed.csv").unwrap();
+        assert!(parsed.stats.requires_confirmation);
+    }
+
+    #[test]
+    fn raw_file_and_column_limits_are_enforced() {
+        let oversized = vec![b'a'; MAX_FILE_BYTES + 1];
+        assert_eq!(
+            parse_watchlist(&oversized, "watchlist.csv")
+                .unwrap_err()
+                .code(),
+            "FILE_TOO_LARGE"
+        );
+
+        let mut many_columns = String::from("Date,Name,Year,Letterboxd URI");
+        for index in 0..(MAX_COLUMNS - 3) {
+            many_columns.push_str(&format!(",Extra{index}"));
+        }
+        many_columns.push('\n');
+        assert_eq!(
+            parse_watchlist(many_columns.as_bytes(), "watchlist.csv")
+                .unwrap_err()
+                .code(),
+            "MALFORMED_CSV"
+        );
+
+        let mut many_rows = String::from("Date,Name,Year,Letterboxd URI\n");
+        for index in 0..=MAX_ROWS_PER_FILE {
+            many_rows.push_str(&format!(
+                "2024-01-01,Film {index},2000,https://boxd.it/r{index:05}\n"
+            ));
+        }
+        assert_eq!(
+            parse_watchlist(many_rows.as_bytes(), "watchlist.csv")
+                .unwrap_err()
+                .code(),
+            "TOO_MANY_ROWS"
+        );
     }
 }

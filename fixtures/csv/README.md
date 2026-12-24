@@ -15,6 +15,7 @@ Canonical header: `Date,Name,Year,Letterboxd URI`.
 | `crlf.csv` | W-03 | CRLF accepted |
 | `mixed_line_endings.csv` | W-04 | Mixed CRLF/LF accepted |
 | `no_trailing_newline.csv` | W-05 | Accepted without trailing newline |
+| `trailing_blank_lines.csv` | W-06 | Multiple trailing blank lines ignored; accepted |
 | `quoted_commas_quotes.csv` | W-07, W-08 | Quoted commas, doubled quotes, quoted newline parsed |
 | `unicode_titles.csv` | W-09..W-12 | Unicode titles preserved; one blank-year future entry not present |
 | `missing_year.csv` | W-13 | Blank year becomes `null`; `missing_year_rows` = 2 |
@@ -39,15 +40,15 @@ Canonical header: `Date,Name,Year,Letterboxd URI`.
 | `uri_variants.csv` | W-32 | Accepted; scheme/host/trailing slash/whitespace normalized |
 | `bad_uri_scheme.csv` | W-33 | Rows fall back to title+year or are counted as `invalid_uri_rows` |
 | `whitespace_fields.csv` | W-34 | Fields trimmed deterministically |
-| `watched.csv` | W-35 | Rejected by filename (`WRONG_EXPORT_TYPE`) |
+| `watched.csv` | W-35, W-36 | Rejected by filename (`WRONG_EXPORT_TYPE`); also covers the `likes/films.csv` path-hint rejection |
 | `ratings.csv` | W-37 | Rejected by filename and `Rating` column |
 | `diary.csv` | W-38 | Rejected by filename and diary columns |
 | `reviews.csv` | W-39 | Rejected by filename and `Review` column |
 | `comments.csv` | W-40 | Rejected with `WRONG_EXPORT_TYPE` |
 | `profile.csv` | W-40 | Rejected; never ingested or logged |
-| `lists_sample.csv` | W-41 | Rejected with `MALFORMED_CSV` or `INVALID_HEADER` |
-| `deleted_sample.csv` | W-42 | Valid CSV shape; filename not a known wrong name; used only as a group input fixture |
-| `orphaned_sample.csv` | W-42 | Valid CSV shape; filename not a known wrong name; used only as a group input fixture |
+| `lists_sample.csv` | W-41 | Rejected with `MISSING_COLUMNS` (list export columns `Title`/`Description`/`URL`) |
+| `deleted_sample.csv` | W-42 | Rejected with `WRONG_EXPORT_TYPE` when uploaded with a `deleted/` path hint |
+| `orphaned_sample.csv` | W-42 | Rejected with `WRONG_EXPORT_TYPE` when uploaded with an `orphaned/` path hint |
 | `cross_namespace_slug.csv`, `cross_namespace_code.csv` | W-43 | Different URI namespaces; fallback title+year used across namespaces |
 | `same_titleyear_different_codes.csv` | W-44 | Two distinct codes are never merged by fallback |
 | `group_alice.csv`, `group_bob.csv`, `group_carol.csv` | Group | Charlie Meridian and Delta Orchard in 3 lists; Bravo Junction in 2 |
@@ -55,7 +56,7 @@ Canonical header: `Date,Name,Year,Letterboxd URI`.
 | `watchlist-synthetic-user-2026-12-22.csv` | Renamed | Accepted variant filename (`watchlist*.csv`); no confirmation needed |
 | `my-watchlist.csv`, `export.csv` | Renamed | Valid renamed files; parse succeeds with `requires_confirmation = true` |
 | `renamed_extra_column.csv` | Renamed | Confirmation not offered; strict verification fails (`INVALID_HEADER`) |
-| `renamed_bad_uri.csv` | Renamed | Confirmation not offered; `WRONG_EXPORT_TYPE` or `MISSING_COLUMNS` |
+| `renamed_bad_uri.csv` | Renamed | Confirmation not offered; strict verification fails with `WRONG_EXPORT_TYPE` |
 | `renamed_bad_date.csv` | Renamed | Confirmation not offered; strict verification fails |
 | `renamed_bad_year.csv` | Renamed | Confirmation not offered; strict verification fails |
 | `renamed_blank_name.csv` | Renamed | Confirmation not offered; strict verification fails |
@@ -64,4 +65,5 @@ Canonical header: `Date,Name,Year,Letterboxd URI`.
 | `long_field.csv` | Limits | Rejected with `FIELD_TOO_LONG` |
 
 Large fixtures (10,000 rows and 50,000 rows) are generated deterministically in
-test code instead of being committed.
+test code instead of being committed. This directory contains 58 tracked CSV
+fixtures plus this catalog.
