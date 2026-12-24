@@ -77,7 +77,13 @@
           </td>
           <td class="ps-year">{match.year !== null ? match.year : 'Year unknown'}</td>
           <td><span class="ps-overlap__badge">{match.overlap_count} of {participantCount}</span></td>
-          <td>{#each match.participants as participant, participantIndex}{#if participantIndex > 0}<span class="ps-who__sep">{', '}</span>{/if}<span class="ps-chip">{participant}</span>{/each}</td>
+          <td>
+            <ul class="ps-who" aria-label="Participants">
+              {#each match.participants as participant, participantIndex (participantIndex)}
+                <li class="ps-chip">{participant}</li>
+              {/each}
+            </ul>
+          </td>
         </tr>
       {/each}
     </tbody>

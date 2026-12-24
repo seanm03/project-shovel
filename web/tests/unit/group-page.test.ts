@@ -174,10 +174,18 @@ describe('GroupPage', () => {
       Array.from(container.querySelectorAll('tbody tr')).map((row) => row.textContent ?? '');
     expect(rows().length).toBe(3);
     expect(rows()[0]).toContain('Charlie Meridian');
-    expect(rows()[0]).toContain('watchlist-alice, watchlist-bob, watchlist-carol');
     expect(rows()[1]).toContain('Delta Orchard');
     expect(rows()[2]).toContain('Bravo Junction');
-    expect(rows()[2]).toContain('watchlist-alice, watchlist-bob');
+    const whoLists = Array.from(container.querySelectorAll('tbody tr td ul.ps-who[aria-label="Participants"]'));
+    expect(whoLists.length).toBe(3);
+    const whoNames = (index: number) =>
+      Array.from(whoLists[index].querySelectorAll(':scope > li.ps-chip')).map(
+        (item) => item.textContent,
+      );
+    expect(whoNames(0)).toEqual(['watchlist-alice', 'watchlist-bob', 'watchlist-carol']);
+    expect(whoNames(1)).toEqual(['watchlist-alice', 'watchlist-bob', 'watchlist-carol']);
+    expect(whoNames(2)).toEqual(['watchlist-alice', 'watchlist-bob']);
+    expect(container.querySelector('.ps-who__sep')).toBeNull();
     expect(thresholdInput().value).toBe('2');
     expect(container.querySelector('caption')?.textContent).toContain(
       'Films that appear in at least 2 of 3 watchlists',
@@ -425,6 +433,211 @@ describe('GroupPage', () => {
     expect(container.querySelector('.error-summary')?.textContent).toContain(
       '1 file(s) were not added',
     );
+  });
+
+  it('accumulates invalid-file, overflow, and parse errors in one multi-file batch', async () => {
+    const { container } = renderPage();
+    const multi = byId<HTMLInputElement>(container, 'group-multi-files');
+    const valid = 'Date,Name,Year,Letterboxd URI\n2024-01-01,A,2000,https://boxd.it/a1\n';
+    const files = [
+      textFile('notes.txt', 'not csv'),
+      textFile('broken.csv', ''),
+      ...Array.from({ length: 9 }, (_, index) =>
+        textFile(`watchlist-${index}.csv`, valid),
+      ),
+    ];
+    await selectFiles(multi, files);
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'The file is empty or contains only whitespace.',
+      );
+    });
+    const summary = container.querySelector('.error-summary');
+    expect(summary?.textContent).toContain('Choose a .csv file exported from Letterboxd.');
+    expect(summary?.textContent).toContain('1 file(s) were not added');
+    expect(summary?.textContent).toContain('The file is empty or contains only whitespace.');
+    expect(summary?.querySelectorAll('li').length).toBe(3);
+  });
+
+  it('retains the cleared-results notice through row file and error paths', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+
+    await selectFiles(rowFileInput(1), [fixtureFile('group_carol.csv', 'watchlist-carol.csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Loaded');
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    await selectFiles(rowFileInput(2), [textFile('notes.txt', 'not csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'Choose a .csv file exported from Letterboxd.',
+      );
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+  });
+
+  it('retains the cleared-results notice through confirm toggle and participant removal', async () => {
+    const { container, rowFileInput, compareButton, addButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'renamed-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'renamed-bob.csv')]);
+    await fireEvent.click(addButton());
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(3);
+    });
+    await selectFiles(rowFileInput(3), [fixtureFile('group_carol.csv', 'renamed-carol.csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('#participant-file-3-confirm')).not.toBeNull();
+    });
+    for (const id of [1, 2, 3]) {
+      await fireEvent.click(byId<HTMLInputElement>(container, `participant-file-${id}-confirm`));
+    }
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+
+    await fireEvent.click(byId<HTMLInputElement>(container, 'participant-file-1-confirm'));
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+
+    await fireEvent.click(byId<HTMLInputElement>(container, 'participant-file-1-confirm'));
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'remove-participant-3'));
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain('Participant removed.');
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+  });
+
+  it('moves focus to the error target when activating ErrorSummary links', async () => {
+    class GroupFailingClient extends FakeCoreClient {
+      override async compareWatchlists(): Promise<GroupWatchlistOutput> {
+        throw new CoreError('INTERNAL_ERROR', 'The comparison could not be completed.');
+      }
+    }
+    const { container, rowFileInput, rowLabelInput, compareButton } = renderPage(
+      new GroupFailingClient(),
+    );
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await setInputValue(rowLabelInput(1), '   ');
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')).not.toBeNull();
+    });
+    const labelLink = container.querySelector<HTMLAnchorElement>(
+      '.error-summary a[href="#participant-label-1"]',
+    );
+    expect(labelLink).not.toBeNull();
+    await fireEvent.click(labelLink!);
+    expect(document.activeElement?.id).toBe('participant-label-1');
+
+    await setInputValue(rowLabelInput(1), 'Alice');
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary a[href="#group-controls"]')).not.toBeNull();
+    });
+    const controlsLink = container.querySelector<HTMLAnchorElement>(
+      '.error-summary a[href="#group-controls"]',
+    );
+    await fireEvent.click(controlsLink!);
+    expect(document.activeElement?.id).toBe('group-controls');
+
+    await selectFiles(rowFileInput(2), [textFile('notes.txt', 'not csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary a[href="#participant-file-2"]')).not.toBeNull();
+    });
+    const fileLink = container.querySelector<HTMLAnchorElement>(
+      '.error-summary a[href="#participant-file-2"]',
+    );
+    await fireEvent.click(fileLink!);
+    expect(document.activeElement?.id).toBe('participant-file-2');
+  });
+
+  it('preserves the sort order and threshold focus when re-comparing on threshold change', async () => {
+    const { container, rowFileInput, compareButton, thresholdInput, addButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await fireEvent.click(addButton());
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(3);
+    });
+    await selectFiles(rowFileInput(3), [fixtureFile('group_carol.csv', 'watchlist-carol.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    const headers = Array.from(container.querySelectorAll('thead th'));
+    const titleButton = headers[0].querySelector<HTMLButtonElement>('button')!;
+    await fireEvent.click(titleButton);
+    await waitFor(() => {
+      expect(headers[0].getAttribute('aria-sort')).toBe('ascending');
+    });
+    const threshold = thresholdInput();
+    threshold.focus();
+    await setInputValue(threshold, '3');
+    await waitFor(() => {
+      expect(container.querySelector('caption')?.textContent).toContain(
+        'Films that appear in at least 3 of 3 watchlists',
+      );
+    });
+    expect(headers[0].getAttribute('aria-sort')).toBe('ascending');
+    const filmTitles = Array.from(
+      container.querySelectorAll('tbody tr td:first-child .ps-film-cell__title [dir="auto"]'),
+    ).map((cell) => (cell.textContent ?? '').trim());
+    expect(filmTitles.length).toBeGreaterThan(0);
+    expect(filmTitles[0]).toBe('Charlie Meridian');
+    expect(filmTitles).toEqual(
+      [...filmTitles].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)),
+    );
+    expect(document.activeElement?.id).toBe('overlap-threshold');
   });
 
   it('gates compare until every renamed file is confirmed', async () => {

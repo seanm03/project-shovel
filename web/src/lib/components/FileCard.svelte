@@ -43,7 +43,6 @@
   function handleChange(event: Event) {
     const target = event.currentTarget as HTMLInputElement;
     const selected = target.files?.[0] ?? null;
-    onconfirm(false);
     if (!selected) {
       onfile(null);
       return;

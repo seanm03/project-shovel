@@ -21,6 +21,16 @@
       lastErrors = undefined;
     }
   });
+
+  function focusTarget(event: MouseEvent) {
+    const anchor = event.currentTarget as HTMLAnchorElement;
+    const targetId = anchor.getAttribute('href')?.replace(/^#/, '');
+    const target = targetId ? document.getElementById(targetId) : null;
+    if (target) {
+      event.preventDefault();
+      target.focus();
+    }
+  }
 </script>
 
 {#if errors.length > 0}
@@ -28,7 +38,7 @@
     <h2>{heading}</h2>
     <ul>
       {#each errors as error (error.id + ':' + error.text)}
-        <li><a href={`#${error.id}`}>{error.text}</a></li>
+        <li><a href={`#${error.id}`} onclick={focusTarget}>{error.text}</a></li>
       {/each}
     </ul>
   </div>

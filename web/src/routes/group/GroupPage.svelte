@@ -155,17 +155,28 @@
 
   const CLEARED_NOTICE = 'Results cleared. Compare again to refresh.';
 
+  let resultsInvalidated = $state(false);
+
   function withClearNotice(message: string, cleared: boolean): string {
-    return cleared ? `${message} ${CLEARED_NOTICE}` : message;
+    return cleared || resultsInvalidated ? `${message} ${CLEARED_NOTICE}` : message;
   }
 
   function invalidateResults(): boolean {
     if (output) {
       output = null;
+      resultsInvalidated = true;
       statusMessage = CLEARED_NOTICE;
-      return true;
     }
-    return false;
+    return resultsInvalidated;
+  }
+
+  function mergeError(id: string, text: string) {
+    const index = errors.findIndex((error) => error.id === id);
+    if (index >= 0) {
+      errors[index] = { id, text };
+    } else {
+      errors = [...errors, { id, text }];
+    }
   }
 
   function clampThreshold() {
@@ -258,8 +269,8 @@
       }
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
       updateRow(id, { bytes: null, stats: null, status: 'error', error: message });
-      errors = [{ id: `participant-file-${id}`, text: message }];
-      statusMessage = '';
+      mergeError(`participant-file-${id}`, message);
+      statusMessage = cleared ? CLEARED_NOTICE : '';
     }
   }
 
@@ -312,7 +323,7 @@
       error: message,
       confirmed: false,
     });
-    errors = [{ id: `participant-file-${id}`, text: message }];
+    mergeError(`participant-file-${id}`, message);
     statusMessage = cleared ? CLEARED_NOTICE : '';
   }
 
@@ -520,6 +531,7 @@
       }));
       const result = await client.compareWatchlists(participants, { threshold: thresholdNumber });
       output = result;
+      resultsInvalidated = false;
       if (moveFocus || !hadOutput) {
         sortKey = 'overlap';
         sortDir = 'descending';
@@ -561,6 +573,7 @@
     rows = [makeRow(), makeRow()];
     threshold = DEFAULT_THRESHOLD;
     output = null;
+    resultsInvalidated = false;
     errors = [];
     comparing = false;
     sortKey = 'overlap';
