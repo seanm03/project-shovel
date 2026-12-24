@@ -5,6 +5,8 @@
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
   import ExportGuidance from '../../lib/components/ExportGuidance.svelte';
   import FileCard from '../../lib/components/FileCard.svelte';
+  import FilmPoster from '../../lib/components/FilmPoster.svelte';
+  import Hero from '../../lib/components/Hero.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
   import {
     CoreError,
@@ -56,6 +58,19 @@
       filteredCount !== 0,
   );
   const displayFilename = $derived(stats?.filename_display || capDisplayName(file?.name ?? ''));
+  const validSampleCount = $derived.by(() => {
+    const count = Number(sampleCount);
+    return Number.isInteger(count) && count >= 1 && count <= MAX_SAMPLE_COUNT ? count : null;
+  });
+  const sampleAtMin = $derived(validSampleCount === 1);
+  const sampleAtMax = $derived(validSampleCount === MAX_SAMPLE_COUNT);
+
+  function stepSample(delta: number) {
+    const raw = Number(sampleCount);
+    const base =
+      validSampleCount ?? (Number.isFinite(raw) && raw > MAX_SAMPLE_COUNT ? MAX_SAMPLE_COUNT : 1);
+    sampleCount = Math.min(MAX_SAMPLE_COUNT, Math.max(1, base + delta));
+  }
 
   function fieldError(id: string): string | undefined {
     return errors.find((error) => error.id === id)?.text;
@@ -164,7 +179,7 @@
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
       fileError = message;
       errors = [{ id: 'random-watchlist-file', text: message }];
-      statusMessage = `Could not read the file: ${message}`;
+      statusMessage = '';
     }
   }
 
@@ -179,7 +194,7 @@
     resetFilterCount();
     fileError = message;
     errors = [{ id: 'random-watchlist-file', text: message }];
-    statusMessage = `The file was not accepted: ${message}`;
+    statusMessage = '';
   }
 
   function handleConfirm(value: boolean) {
@@ -299,7 +314,7 @@
     const { options, validation } = buildOptions();
     if (!options) {
       errors = validation;
-      statusMessage = 'Fix the highlighted options and try again.';
+      statusMessage = '';
       return;
     }
     errors = [];
@@ -310,7 +325,10 @@
       const pickedTitles = result.results
         .map((film) => `${film.title} (${film.year !== null ? film.year : 'Year unknown'})`)
         .join(', ');
-      statusMessage = `${prefix}Picked ${result.results.length} film(s) from ${result.eligible_count} matching film(s): ${pickedTitles}.`;
+      const countMessage = `Picked ${result.results.length} film(s) from ${result.eligible_count} matching film(s)`;
+      statusMessage = moveFocus
+        ? `${prefix}${countMessage}.`
+        : `${prefix}${countMessage}: ${pickedTitles}.`;
       if (moveFocus) {
         await tick();
         focusFirstResultHeading('result-heading-');
@@ -331,7 +349,7 @@
               filteredCount = 0;
               filterCountAnnounced = true;
               errors = [{ id: 'year-from', text: 'No films match these filters.' }];
-              statusMessage = 'No films match these filters.';
+              statusMessage = '';
               return;
             }
           } catch {
@@ -345,7 +363,7 @@
           text: message,
         },
       ];
-      statusMessage = `Pick failed: ${message}`;
+      statusMessage = '';
     } finally {
       picking = false;
     }
@@ -361,180 +379,215 @@
 </script>
 
 <AppShell {client} current="random">
-  <h1>Pick a film for me</h1>
-  <p>
-    Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser and
-    nothing is uploaded or stored.
-  </p>
-
-  <ErrorSummary {errors} />
-  <StatusRegion message={statusMessage} />
-  <ExportGuidance />
-
-  <FileCard
-    inputId="random-watchlist-file"
-    label="Watchlist CSV"
-    {file}
-    {status}
-    {stats}
-    error={fileError}
-    {confirmed}
-    onfile={handleFile}
-    onerror={handleFileError}
-    onconfirm={handleConfirm}
+  <Hero
+    kicker="Decide"
+    title="Random Movie Picker"
+    subtitle="Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored."
+    variant="decide"
   />
 
-  {#if file}
-    <div class="actions">
-      <button type="button" class="secondary" id="remove-file-button" onclick={removeFile}>
-        Remove file
-      </button>
-    </div>
-  {/if}
+  <div class="ps-workspace">
+    <div class="ps-panel">
+      <ErrorSummary {errors} />
+      <StatusRegion message={statusMessage} />
+      <ExportGuidance />
 
-  {#if status === 'ready' && stats}
-    {#if !hasFilms}
-      <p class="empty-state">
-        This watchlist has no films to pick from. Export a watchlist with at least one film and try
-        again.
-      </p>
-    {/if}
-
-    {#if hasFilms && filteredCount === 0}
-      <div class="empty-state" id="zero-filter-state">
-        <p>No films match these filters.</p>
-        <button type="button" class="secondary" id="clear-filters-button" onclick={clearFilters}>
-          Clear filters
-        </button>
-      </div>
-    {/if}
-
-    <details id="filters-section">
-      <summary>Filters</summary>
-      <div class="inline-controls">
-        <div class="field-group">
-          <label for="year-from">Released from</label>
-          <input
-            id="year-from"
-            type="number"
-            min="0"
-            max="9999"
-            placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
-            bind:value={yearFrom}
-            aria-invalid={fieldError('year-from') ? 'true' : undefined}
-            aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
-          />
-          {#if fieldError('year-from')}
-            <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
-          {/if}
-        </div>
-        <div class="field-group">
-          <label for="year-to">Released to</label>
-          <input
-            id="year-to"
-            type="number"
-            min="0"
-            max="9999"
-            placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
-            bind:value={yearTo}
-            aria-invalid={fieldError('year-to') ? 'true' : undefined}
-            aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
-          />
-          {#if fieldError('year-to')}
-            <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
-          {/if}
-        </div>
-        <div class="field-group">
-          <label for="title-contains">Title contains</label>
-          <input
-            id="title-contains"
-            type="text"
-            maxlength="100"
-            bind:value={titleContains}
-            aria-invalid={fieldError('title-contains') ? 'true' : undefined}
-            aria-describedby={fieldError('title-contains') ? 'title-contains-error' : undefined}
-          />
-          {#if fieldError('title-contains')}
-            <p id="title-contains-error" class="field-error">{fieldError('title-contains')}</p>
-          {/if}
-        </div>
-      </div>
-      <div class="field-group">
-        <label for="require-known-year">
-          <input id="require-known-year" type="checkbox" bind:checked={requireKnownYear} />
-          Only films with a known year
-        </label>
-      </div>
-      <p class="hint">
-        Watchlist years run from {stats.year_min ?? 'unknown'} to {stats.year_max ?? 'unknown'} and
-        options apply when you pick.
-      </p>
-      <p class="hint" id="filter-match-count">
-        {filteredCount !== null
-          ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
-          : ''}
-      </p>
-    </details>
-
-    <div class="field-group">
-      <label for="sample-count">How many films? (1–{MAX_SAMPLE_COUNT})</label>
-      <input
-        id="sample-count"
-        type="number"
-        min="1"
-        max={MAX_SAMPLE_COUNT}
-        step="1"
-        bind:value={sampleCount}
-        aria-describedby={fieldError('sample-count') ? 'sample-count-hint sample-count-error' : 'sample-count-hint'}
-        aria-invalid={fieldError('sample-count') ? 'true' : undefined}
+      <FileCard
+        inputId="random-watchlist-file"
+        label="Watchlist CSV"
+        {file}
+        {status}
+        {stats}
+        error={fileError}
+        {confirmed}
+        onfile={handleFile}
+        onerror={handleFileError}
+        onconfirm={handleConfirm}
       />
-      <p id="sample-count-hint" class="hint">
-        Default is 1. Each roll is an independent random draw, not a rotation through the list.
-      </p>
-      {#if fieldError('sample-count')}
-        <p id="sample-count-error" class="field-error">{fieldError('sample-count')}</p>
-      {/if}
-    </div>
 
-    <div class="actions">
-      <button type="button" id="pick-button" onclick={handlePick} disabled={!canPick}>
-        {picking ? 'Picking…' : 'Pick for me!'}
-      </button>
-      {#if needsConfirmation && !confirmed}
-        <p class="hint">Confirm the renamed file above to enable picking.</p>
-      {/if}
-    </div>
-
-    {#if output}
-      <section class="results" aria-labelledby="results-heading">
-        <h2 id="results-heading">
-          Your pick{output.results.length > 1 ? 's' : ''}
-        </h2>
-        {#each output.results as result, index}
-          <article class="result-card">
-            <h2 id={`result-heading-${index}`} tabindex="-1">
-              {result.title} ({result.year !== null ? result.year : 'Year unknown'})
-            </h2>
-            {#if result.letterboxd_uri}
-              {#if isSafeLetterboxdUri(result.letterboxd_uri)}
-                <p>
-                  <a
-                    href={result.letterboxd_uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >View on Letterboxd <span class="visually-hidden">(opens in a new tab)</span></a>
-                </p>
-              {:else}
-                <p>{result.letterboxd_uri}</p>
-              {/if}
-            {/if}
-            <p class="hint">from {displayFilename} · {index + 1} of {output.eligible_count} matching films</p>
-          </article>
-        {/each}
+      {#if file}
         <div class="actions">
-          <button type="button" id="roll-again-button" onclick={rollAgain}>Roll again</button>
+          <button type="button" class="secondary ps-btn--danger" id="remove-file-button" onclick={removeFile}>
+            Remove file
+          </button>
         </div>
-      </section>
-    {/if}
-  {/if}
+      {/if}
+
+      {#if status === 'ready' && stats}
+        {#if !hasFilms}
+          <p class="empty-state">
+            This watchlist has no films to pick from. Export a watchlist with at least one film and try
+            again.
+          </p>
+        {/if}
+
+        {#if hasFilms && filteredCount === 0}
+          <div class="empty-state" id="zero-filter-state">
+            <p>No films match these filters.</p>
+            <button type="button" class="secondary" id="clear-filters-button" onclick={clearFilters}>
+              Clear filters
+            </button>
+          </div>
+        {/if}
+
+        <details id="filters-section">
+          <summary>Filters</summary>
+          <div class="inline-controls">
+            <div class="field-group">
+              <label for="year-from">Released from</label>
+              <input
+                id="year-from"
+                type="number"
+                min="0"
+                max="9999"
+                placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
+                bind:value={yearFrom}
+                aria-invalid={fieldError('year-from') ? 'true' : undefined}
+                aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
+              />
+              {#if fieldError('year-from')}
+                <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
+              {/if}
+            </div>
+            <div class="field-group">
+              <label for="year-to">Released to</label>
+              <input
+                id="year-to"
+                type="number"
+                min="0"
+                max="9999"
+                placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
+                bind:value={yearTo}
+                aria-invalid={fieldError('year-to') ? 'true' : undefined}
+                aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
+              />
+              {#if fieldError('year-to')}
+                <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
+              {/if}
+            </div>
+            <div class="field-group">
+              <label for="title-contains">Title contains</label>
+              <input
+                id="title-contains"
+                type="text"
+                maxlength="100"
+                bind:value={titleContains}
+                aria-invalid={fieldError('title-contains') ? 'true' : undefined}
+                aria-describedby={fieldError('title-contains') ? 'title-contains-error' : undefined}
+              />
+              {#if fieldError('title-contains')}
+                <p id="title-contains-error" class="field-error">{fieldError('title-contains')}</p>
+              {/if}
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="require-known-year" class="ps-check">
+              <input id="require-known-year" type="checkbox" bind:checked={requireKnownYear} />
+              <span>Only films with a known year</span>
+            </label>
+          </div>
+          <p class="hint">
+            Watchlist years run from {stats.year_min ?? 'unknown'} to {stats.year_max ?? 'unknown'} and
+            options apply when you pick.
+          </p>
+          <p class="hint" id="filter-match-count">
+            {filteredCount !== null
+              ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
+              : ''}
+          </p>
+        </details>
+
+        <div class="field-group">
+          <label for="sample-count">How many films? (1–{MAX_SAMPLE_COUNT})</label>
+          <div class="ps-stepper">
+            <button
+              type="button"
+              class="ps-stepper__btn"
+              aria-label="Decrease sample count"
+              aria-disabled={sampleAtMin ? 'true' : undefined}
+              onclick={() => stepSample(-1)}>−</button
+            >
+            <input
+              id="sample-count"
+              type="number"
+              min="1"
+              max={MAX_SAMPLE_COUNT}
+              step="1"
+              bind:value={sampleCount}
+              aria-describedby={fieldError('sample-count') ? 'sample-count-hint sample-count-error' : 'sample-count-hint'}
+              aria-invalid={fieldError('sample-count') ? 'true' : undefined}
+            />
+            <button
+              type="button"
+              class="ps-stepper__btn"
+              aria-label="Increase sample count"
+              aria-disabled={sampleAtMax ? 'true' : undefined}
+              onclick={() => stepSample(1)}>+</button
+            >
+          </div>
+          <p id="sample-count-hint" class="hint">
+            Default is 1. Each roll is an independent random draw, not a rotation through the list.
+          </p>
+          {#if fieldError('sample-count')}
+            <p id="sample-count-error" class="field-error">{fieldError('sample-count')}</p>
+          {/if}
+        </div>
+
+        <div class="ps-pick-action">
+          <button type="button" id="pick-button" class="primary" onclick={handlePick} disabled={!canPick}>
+            {picking ? 'Picking…' : 'Pick for me!'}
+          </button>
+          {#if needsConfirmation && !confirmed}
+            <p class="hint">Confirm the renamed file above to enable picking.</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <section class="results" aria-labelledby="results-heading">
+      <h2 id="results-heading">{output && output.results.length > 1 ? 'Your picks' : 'Your pick'}</h2>
+      {#if output}
+        <div
+          class={output.results.length > 4 ? 'ps-result-grid ps-result-grid--compact' : 'ps-result-grid'}
+          data-result-count={output.results.length}
+        >
+          {#each output.results as result, index}
+            <article class="result-card">
+              <div class="result-card__poster">
+                <FilmPoster title={result.title} year={result.year} />
+              </div>
+              <div class="result-card__body">
+                <h3 id={`result-heading-${index}`} tabindex="-1">
+                  <span dir="auto">{result.title}</span> ({result.year !== null ? result.year : 'Year unknown'})
+                </h3>
+                {#if result.letterboxd_uri}
+                  {#if isSafeLetterboxdUri(result.letterboxd_uri)}
+                    <p>
+                      <a
+                        class="result-card__link"
+                        href={result.letterboxd_uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >View on Letterboxd <span class="visually-hidden">(opens in a new tab)</span></a>
+                    </p>
+                  {:else}
+                    <p class="hint">{result.letterboxd_uri}</p>
+                  {/if}
+                {/if}
+                <p class="hint result-card__meta">from {displayFilename} · {index + 1} of {output.eligible_count} matching films</p>
+              </div>
+            </article>
+          {/each}
+        </div>
+        <div class="actions">
+          <button type="button" id="roll-again-button" class="primary" onclick={rollAgain}>Roll again</button>
+        </div>
+      {:else}
+        <div class="ps-preview">
+          <div class="ps-poster-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p class="ps-preview__guidance">Upload a watchlist and press Pick for me.</p>
+        </div>
+      {/if}
+    </section>
+  </div>
 </AppShell>

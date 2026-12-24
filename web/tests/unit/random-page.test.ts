@@ -354,4 +354,98 @@ describe('RandomPage', () => {
     });
     expect(input().value).toBe('');
   });
+
+  it('uses h3 result headings under a persistent h2 results heading', async () => {
+    const { input, pickButton, container } = renderPage();
+    const resultsHeading = container.querySelector<HTMLHeadingElement>('#results-heading');
+    expect(resultsHeading?.tagName).toBe('H2');
+    expect(container.querySelector('.result-card')).toBeNull();
+
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    const resultHeading = container.querySelector<HTMLHeadingElement>('#result-heading-0');
+    expect(resultHeading?.tagName).toBe('H3');
+    expect(container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]')).not.toBeNull();
+    expect(container.querySelector('.result-card .film-poster')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('announces a concise count-only status on the primary pick but titles on reroll', async () => {
+    const { input, pickButton, rollAgainButton, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    const pickedTitle = container.querySelector('#result-heading-0')?.textContent ?? '';
+    const status = screen.getByRole('status').textContent ?? '';
+    expect(status).toBe('Picked 1 film(s) from 5 matching film(s).');
+    expect(status).not.toContain(pickedTitle);
+
+    rollAgainButton().focus();
+    await fireEvent.click(rollAgainButton());
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Rolled again.');
+    });
+    expect(screen.getByRole('status').textContent).toMatch(/Rolled again\. Picked 1 film\(s\) from 5 matching film\(s\): .+\./);
+    expect(document.activeElement).toBe(rollAgainButton());
+  });
+
+  it('does not echo errors into the polite status region', async () => {
+    const { input, pickButton, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('watched.csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')).not.toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toBe('');
+
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2004');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2000');
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'The "from" year must not be after the "to" year.',
+      );
+    });
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('provides labelled sample-count steppers that clamp at 1 and 10', async () => {
+    const { input, sampleInput, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    const decrease = screen.getByRole('button', { name: 'Decrease sample count' });
+    const increase = screen.getByRole('button', { name: 'Increase sample count' });
+    expect(sampleInput().hidden).toBe(false);
+    expect(sampleInput().type).toBe('number');
+    expect(decrease.getAttribute('aria-disabled')).toBe('true');
+    expect(decrease.hasAttribute('disabled')).toBe(false);
+
+    await fireEvent.click(increase);
+    await fireEvent.click(increase);
+    expect(sampleInput().value).toBe('3');
+    expect(decrease.getAttribute('aria-disabled')).toBeNull();
+
+    await setInputValue(sampleInput(), '10');
+    await waitFor(() => {
+      expect(increase.getAttribute('aria-disabled')).toBe('true');
+    });
+    await fireEvent.click(increase);
+    expect(sampleInput().value).toBe('10');
+    expect(increase.hasAttribute('disabled')).toBe(false);
+  });
 });
