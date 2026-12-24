@@ -24,6 +24,7 @@
     type SummaryError,
     type WatchlistStats,
   } from '../../lib/core';
+  import { buildGroupCsv, downloadCsv, GROUP_EXPORT_FILENAME } from '../../lib/export/csv';
 
   type RowStatus = 'empty' | 'reading' | 'ready' | 'error';
   type SortKey = 'overlap' | 'title' | 'year';
@@ -568,6 +569,14 @@
     statusMessage = `Sorted by ${label}, ${sortDir}.`;
   }
 
+  function exportResults() {
+    if (!output || output.match_count === 0) {
+      return;
+    }
+    downloadCsv(GROUP_EXPORT_FILENAME, buildGroupCsv(sortedMatches));
+    statusMessage = `Exported ${sortedMatches.length} film(s) to ${GROUP_EXPORT_FILENAME}.`;
+  }
+
   async function startOver() {
     parseTokens.clear();
     rows = [makeRow(), makeRow()];
@@ -714,6 +723,22 @@
           .map((participant) => `${participant.label} (${participant.unique_film_count})`)
           .join(', ')}
       </p>
+
+      {#if output.match_count > 0}
+        <div class="actions">
+          <button
+            type="button"
+            id="export-group-csv"
+            class="secondary"
+            aria-describedby="export-group-hint"
+            onclick={exportResults}>Export results (.csv)</button
+          >
+          <p id="export-group-hint" class="hint">
+            Exports the table in its current sort order. Formula-leading cells are prefixed for
+            safety.
+          </p>
+        </div>
+      {/if}
 
       {#if output.match_count === 0}
         <div class="empty-state">

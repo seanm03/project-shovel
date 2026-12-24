@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import GroupPage from '../../src/routes/group/GroupPage.svelte';
 import {
@@ -759,6 +759,85 @@ describe('GroupPage', () => {
     expect(screen.getByRole('status').textContent).toContain(
       'Results cleared. Compare again to refresh.',
     );
+  });
+
+  it('exports the visible sorted table order and refreshes it on recompare', async () => {
+    const blobs: Blob[] = [];
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: (blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:group-export';
+      },
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const { container, rowFileInput, compareButton, thresholdInput } = renderPage();
+      const exportButton = () => container.querySelector<HTMLButtonElement>('#export-group-csv');
+      await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+      await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+      await waitFor(() => {
+        expect(compareButton().disabled).toBe(false);
+      });
+      expect(exportButton()).toBeNull();
+
+      await fireEvent.click(compareButton());
+      await waitFor(() => {
+        expect(container.querySelector('table')).not.toBeNull();
+      });
+      expect(exportButton()).not.toBeNull();
+      expect(exportButton()!.getAttribute('aria-describedby')).toBe('export-group-hint');
+
+      await fireEvent.click(exportButton()!);
+      expect(screen.getByRole('status').textContent).toBe(
+        'Exported 3 film(s) to project-shovel-group-common-films.csv.',
+      );
+      const firstCsv = await blobs[0].text();
+      const firstLines = firstCsv.split('\r\n');
+      expect(firstLines[0]).toBe('Title,Year,Letterboxd URI,Overlap Count,Participants');
+      expect(firstLines[1]).toContain('"Bravo Junction"');
+      expect(firstLines[1]).toContain('"2"');
+      expect(firstLines[1]).toContain('"watchlist-alice; watchlist-bob"');
+      expect(firstLines[2]).toContain('"Charlie Meridian"');
+
+      const titleButton = container.querySelector<HTMLButtonElement>('thead th button')!;
+      await fireEvent.click(titleButton);
+      await waitFor(() => {
+        expect(container.querySelector('thead th')?.getAttribute('aria-sort')).toBe('ascending');
+      });
+      await fireEvent.click(titleButton);
+      await waitFor(() => {
+        expect(container.querySelector('thead th')?.getAttribute('aria-sort')).toBe('descending');
+      });
+      await fireEvent.click(exportButton()!);
+      const sortedLines = (await blobs[1].text()).split('\r\n');
+      expect(sortedLines[1]).toContain('"Delta Orchard"');
+
+      await setInputValue(thresholdInput(), '2');
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toContain(
+          '3 film(s) appear in at least 2 of 2 watchlists.',
+        );
+      });
+      await fireEvent.click(exportButton()!);
+      const refreshedLines = (await blobs[2].text()).split('\r\n').filter((line) => line !== '');
+      expect(refreshedLines).toHaveLength(4);
+    } finally {
+      clickSpy.mockRestore();
+      if (createDescriptor) {
+        Object.defineProperty(URL, 'createObjectURL', createDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      }
+      if (revokeDescriptor) {
+        Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
   });
 
   it('renders decorative poster thumbnails in the table without img or svg', async () => {

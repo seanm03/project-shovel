@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import RandomPage from '../../src/routes/random/RandomPage.svelte';
 import {
@@ -235,6 +235,80 @@ describe('RandomPage', () => {
     });
     expect(screen.getByRole('status').textContent).toContain('Rolled again. Picked 1 film(s)');
     expect(document.activeElement).toBe(rollAgainButton());
+  });
+
+  it('exports displayed picks as a fixed-name CSV and announces the export', async () => {
+    const blobs: Blob[] = [];
+    const revoked: string[] = [];
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: (blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:random-export';
+      },
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: (url: string) => revoked.push(url),
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const { input, pickButton, container } = renderPage();
+      await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+      await waitFor(() => {
+        expect(container.textContent).toContain('Found 5 film(s)');
+      });
+      expect(container.querySelector('#export-random-csv')).toBeNull();
+
+      await fireEvent.click(pickButton());
+      await waitFor(() => {
+        expect(container.querySelector('.result-card')).not.toBeNull();
+      });
+      const exportButton = byId<HTMLButtonElement>(container, 'export-random-csv');
+      expect(exportButton.getAttribute('aria-describedby')).toBe('export-random-hint');
+      exportButton.focus();
+      await fireEvent.click(exportButton);
+      expect(screen.getByRole('status').textContent).toBe(
+        'Exported 1 film(s) to project-shovel-random-picks.csv.',
+      );
+      expect(blobs).toHaveLength(1);
+      expect(blobs[0].type).toBe('text/csv;charset=utf-8');
+      const csv = await blobs[0].text();
+      const [header, row] = csv.split('\r\n');
+      expect(header).toBe('Title,Year,Letterboxd URI');
+      const pickedTitle = container.querySelector('#result-heading-0 [dir="auto"]')?.textContent ?? '';
+      expect(row).toContain(`"${pickedTitle}"`);
+      expect(document.activeElement).toBe(exportButton);
+
+      await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toContain('Rolled again');
+      });
+      await fireEvent.click(byId<HTMLButtonElement>(container, 'export-random-csv'));
+      expect(blobs).toHaveLength(2);
+      await waitFor(() => {
+        expect(revoked).toContain('blob:random-export');
+      });
+
+      await fireEvent.click(byId<HTMLButtonElement>(container, 'remove-file-button'));
+      await waitFor(() => {
+        expect(container.querySelector('#export-random-csv')).toBeNull();
+      });
+    } finally {
+      clickSpy.mockRestore();
+      if (createDescriptor) {
+        Object.defineProperty(URL, 'createObjectURL', createDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      }
+      if (revokeDescriptor) {
+        Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
   });
 
   it('validates filters and sample count in the error summary with focus', async () => {

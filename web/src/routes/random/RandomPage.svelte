@@ -23,6 +23,7 @@
     type SummaryError,
     type WatchlistStats,
   } from '../../lib/core';
+  import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
 
   let { client = createCoreClient() }: { client?: CoreClient } = $props();
 
@@ -376,6 +377,14 @@
   function rollAgain() {
     void pick(false, 'Rolled again. ');
   }
+
+  function exportResults() {
+    if (!output || output.results.length === 0) {
+      return;
+    }
+    downloadCsv(RANDOM_EXPORT_FILENAME, buildRandomCsv(output.results));
+    statusMessage = `Exported ${output.results.length} film(s) to ${RANDOM_EXPORT_FILENAME}.`;
+  }
 </script>
 
 <AppShell {client} current="random">
@@ -581,7 +590,18 @@
         </div>
         <div class="actions">
           <button type="button" id="roll-again-button" class="primary" onclick={rollAgain}>Roll again</button>
+          <button
+            type="button"
+            id="export-random-csv"
+            class="secondary"
+            aria-describedby="export-random-hint"
+            onclick={exportResults}>Export results (.csv)</button
+          >
         </div>
+        <p id="export-random-hint" class="hint">
+          Generated locally as CSV. Cells that could run as spreadsheet formulas are prefixed for
+          safety.
+        </p>
       {:else}
         <div class="ps-preview">
           <div class="ps-poster-stack" aria-hidden="true"><span></span><span></span><span></span></div>
