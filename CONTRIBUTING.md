@@ -53,6 +53,15 @@ If you change `Cargo.toml` dependencies, regenerate `Cargo.lock` with the
 `bootstrap-lockfile` workflow, download the `cargo-lockfile` artifact, and
 commit it.
 
+## Base path and custom domain readiness
+
+The site is built for a repository base path by default (`/<repository-name>/`).
+Set the repository variable `VITE_BASE_PATH` to `/` when serving from a custom
+domain or origin root, and keep the deployed `robots.txt` reachable at the
+origin root. No domain-specific hostname, verification token, or `CNAME` file is
+committed to this repository; domain and search-console steps remain owner
+operations.
+
 ## Tests
 
 * Rust unit, property, and fixture tests live beside the modules they cover

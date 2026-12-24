@@ -100,8 +100,10 @@ jobs:
       - name: Production build with WASM and Pages base path
         env:
           VITE_CORE_MODE: wasm
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
         run: npm --prefix web run build
+      - name: Check built distribution
+        run: node scripts/check-dist.mjs --base=${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
       - name: Check WASM bundle budget
         run: node scripts/check-wasm-budget.mjs
 
@@ -111,7 +113,7 @@ jobs:
     timeout-minutes: 15
     env:
       VITE_CORE_MODE: wasm
-      VITE_BASE_PATH: /${{ github.event.repository.name }}/
+      VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
