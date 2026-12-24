@@ -28,8 +28,22 @@ impl UriKey {
 /// NFKC-normalized, whitespace-collapsed, Unicode-lowercased title.
 ///
 /// Punctuation and symbols are kept exactly; there is no accent stripping and
-/// no fuzzy matching.
+/// no fuzzy matching. Normalization repeats until stable because lowercasing
+/// can produce combining sequences that NFKC composes (for example `W` plus
+/// U+030A) on the next pass.
 pub fn normalize_title(title: &str) -> String {
+    let mut current = normalize_title_once(title);
+    for _ in 0..16 {
+        let next = normalize_title_once(&current);
+        if next == current {
+            return current;
+        }
+        current = next;
+    }
+    current
+}
+
+fn normalize_title_once(title: &str) -> String {
     let trimmed = title.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
     let nfkc: String = trimmed.nfkc().collect();
     let mut out = String::with_capacity(nfkc.len());
@@ -222,7 +236,13 @@ mod tests {
 
     #[test]
     fn normalization_is_idempotent() {
-        for sample in ["  Amélie ", "WALL·E", "Ｆｕｌｌ　Ｗｉｄｔｈ", "A\u{00A0}B"] {
+        for sample in [
+            "  Amélie ",
+            "WALL·E",
+            "Ｆｕｌｌ　Ｗｉｄｔｈ",
+            "A\u{00A0}B",
+            "https:xn--erHboTTPSqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq:/Mu/B.0xX\u{0}W\u{030A}DXSd000com/",
+        ] {
             let once = normalize_title(sample);
             assert_eq!(once, normalize_title(&once));
         }
