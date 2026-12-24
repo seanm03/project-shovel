@@ -6,14 +6,35 @@ This project is an independent, unofficial implementation inspired by Toolboxd
 affiliated with, endorsed by, or sponsored by Daniel Quandt, Toolboxd, or
 Letterboxd Limited.
 
+The redesigned interface takes high-level cinematic design-language inspiration
+from watchlist tools such as Letterboxd and Toolboxd. No Letterboxd or Toolboxd
+source code, CSS, markup, copy, logos, wordmarks, icons, posters, stills,
+screenshots, fonts, or trade dress are reused. Project Shovel's mark, art, and
+component design are original. The local reference screenshot under
+.copilot-tracking/ is gitignored and is never shipped or committed.
+
 No source code, UI assets, film metadata, poster images, user data, or model
 files from Toolboxd or Letterboxd are included. Users supply their own CSV
 export files; uploads are processed in memory and are not persisted or sent to
-third parties.
+third parties. The frontend self-hosts its fonts and assets with no third-party
+font, script, or CDN requests.
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not
 affiliated with or endorsed by Letterboxd.
+
+Bundled fonts (separate works, not relicensed under MIT):
+- Archivo Variable - @fontsource-variable/archivo@5.3.1 - Copyright 2020 The
+  Archivo Project Authors (https://github.com/Omnibus-Type/Archivo) - OFL-1.1.
+- DM Sans Variable - @fontsource-variable/dm-sans@5.3.1 - Copyright 2014 The
+  DM Sans Project Authors (https://github.com/googlefonts/dm-fonts) - OFL-1.1.
+- JetBrains Mono Variable - @fontsource-variable/jetbrains-mono@5.3.1 -
+  Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono) - OFL-1.1.
+- Attribution manifest: web/public/licenses/FONTS.txt (served at
+  /licenses/FONTS.txt under the deployed base path).
+- Full SIL Open Font License 1.1 text: web/public/licenses/OFL-1.1.txt (served
+  at /licenses/OFL-1.1.txt under the deployed base path).
 
 Third-party dependencies:
 - Rust crates (csv, serde, serde_json, rand, rand_chacha, getrandom, thiserror,

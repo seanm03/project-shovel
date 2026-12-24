@@ -18,6 +18,8 @@ storage.
 * The deployed pages carry a Content Security Policy that restricts scripts,
   styles, and connections to the same origin.
 * The application does not log file contents, titles, labels, or filenames.
+* The frontend is self-hosted and same-origin: there are no third-party fonts,
+  CDNs, or runtime assets, and no third-party network requests are made.
 
 Out of scope: issues that require a modified browser, extensions, or a
 compromised device; vulnerabilities in GitHub Pages itself.

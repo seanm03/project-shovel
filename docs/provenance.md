@@ -1,7 +1,8 @@
 # Provenance
 
-Project Shovel is a clean-room implementation. This record documents the public
-sources inspected while deciding scope and the boundaries kept to preserve an
+Project Shovel is a clean-room implementation of both its code and its redesigned
+"Midnight Watchlist" user interface. This record documents the public sources
+inspected while deciding scope and the boundaries kept to preserve an
 MIT-licensed codebase.
 
 ## Sources inspected
@@ -13,21 +14,70 @@ MIT-licensed codebase.
 * The archived `letterboxd.tools` site - no license or terms found. Inspected
   for behavior notes only; no UI, CSS, JavaScript, or assets were reused.
 
+## Design-language references
+
+The redesigned interface takes high-level design-language inspiration from
+cinematic watchlist tools such as Letterboxd and Toolboxd: dark surfaces,
+poster-forward layout, and a film-focused editorial mood. That inspiration is
+limited to visual conventions and does not copy any protected expression.
+
+* No Letterboxd or Toolboxd code, CSS, markup, copy, logos, wordmarks, icons,
+  posters, stills, screenshots, fonts, or trade dress are reused.
+* The display names `Random Movie Picker` and `Group Watchlist Picker` are
+  generic product descriptions. The brand remains `Project Shovel`.
+* The Project Shovel mark, hero art, film-strip motifs, poster placeholders, and
+  component styling are original work authored for this repository.
+* The local reference screenshot at
+  `.copilot-tracking/research/2026-12-24/toolboxd-ui-reference.png` stays under
+  the gitignored `.copilot-tracking/` directory. It is never shipped, committed,
+  or reused as an asset.
+
 ## What was not reused
 
 * No source code, snippets, comments, or test data from either repository.
 * No `film_data.p`, `user_data.p`, or `model.p` files.
-* No UI markup, styles, scripts, logos, or demo snapshots from the archived
-  site.
+* No UI markup, styles, scripts, logos, demo snapshots, design tokens, or
+  component code from the archived site or from Letterboxd or Toolboxd.
 * No real user watchlists, usernames, or Letterboxd demo data. All fixtures in
   `fixtures/csv/` are synthetic.
+
+## Deliberately skipped metadata
+
+Film enrichment metadata is intentionally absent because it is not present in
+the uploaded CSV export and the project makes no external metadata requests.
+The UI does not show real poster images, director, cast, tagline, synopsis,
+runtime, genres, ratings, release dates, IMDb or TMDb data, usernames, or API
+and scraping results. Only the CSV title and year, a validated Letterboxd link,
+and CSV-derived counts are displayed. The typographic poster placeholders are
+generated locally from a finite decorative palette and never encode metadata.
+
+## Bundled fonts
+
+Three variable font families are self-hosted as unmodified WOFF2 files copied
+from pinned Fontsource packages. All three are licensed under the SIL Open Font
+License, Version 1.1 (OFL-1.1), which is separate from and does not relicense
+the fonts under the project's MIT license.
+
+| Family | Package | Copyright | License |
+|---|---|---|---|
+| Archivo Variable | `@fontsource-variable/archivo@5.3.1` | Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo) | OFL-1.1 |
+| DM Sans Variable | `@fontsource-variable/dm-sans@5.3.1` | Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts) | OFL-1.1 |
+| JetBrains Mono Variable | `@fontsource-variable/jetbrains-mono@5.3.1` | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 |
+
+* Shipped attribution manifest: `web/public/licenses/FONTS.txt`.
+* Shipped full OFL-1.1 text: `web/public/licenses/OFL-1.1.txt`.
+* Per-package license copies: `web/src/assets/fonts/LICENSE-Archivo.txt`,
+  `LICENSE-DM-Sans.txt`, and `LICENSE-JetBrains-Mono.txt`.
+* The fonts are not sold by themselves, are not renamed, and are not modified.
 
 ## License posture
 
 Because no GPL-licensed code is copied or adapted, the combined work is not a
 GPL derivative and is released under the MIT license (see `LICENSE`). The
 user-facing behaviors (single-file random draw, group overlap table) are
-independently reimplemented in Rust, Svelte, and TypeScript.
+independently reimplemented in Rust, Svelte, and TypeScript. The bundled fonts
+remain under OFL-1.1 in their own license files; `LICENSE` covers the project
+code and original design assets only.
 
 The product codename is Project Shovel. The UI carries an explicit unofficial
 and unaffiliated notice, and no Letterboxd or Toolboxd branding is used.

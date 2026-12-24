@@ -8,8 +8,23 @@
   send user data anywhere.
 * All domain logic belongs in `crates/core`; the UI only maps form state to
   DTOs.
+* Clean-room rule: do not copy code, CSS, markup, copy, logos, wordmarks, icons,
+  art, screenshots, stills, posters, fonts, or trade dress from Letterboxd,
+  Toolboxd, or any third-party site. Original art and posters are authored here.
+* Never add remote assets, remote fonts, or CDNs. The site is self-hosted and
+  same-origin only.
+* Third-party assets must use a compatible license (for example OFL-1.1 for
+  fonts or Apache-2.0) and keep their license text and attribution records.
+  Never relicense bundled fonts under MIT; keep `web/public/licenses/FONTS.txt`
+  and `OFL-1.1.txt` current, and retain per-package license copies under
+  `web/src/assets/fonts/`.
 * `docs/launch-checklist.md` is intentionally local-only and ignored by
   `.gitignore`. Do not commit it.
+* Local-only UI governance and planning artifacts
+  (`.github/skills/project-shovel-ui/`, `.copilot-tracking/`,
+  `project-architecture-doc.md`, and `.github/copilot-instructions.md`) stay
+  ignored and out of commits.
+* Never commit the local reference screenshot under `.copilot-tracking/`.
 
 ## Local loop (frontend only)
 
