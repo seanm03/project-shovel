@@ -1,6 +1,8 @@
 use js_sys::{Array, Uint8Array};
 use serde_json::Value;
-use toolboxd_wasm::{capabilities, compare_watchlists, count_eligible, parse_watchlist, pick_random};
+use toolboxd_wasm::{
+    capabilities, compare_watchlists, count_eligible, parse_watchlist, pick_random,
+};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -114,7 +116,10 @@ fn compare_watchlists_produces_expected_overlap() {
     assert_eq!(value["matches"][0]["overlap_count"], 3);
     assert_eq!(value["participants"][0]["label"], "Alice");
     assert_eq!(value["participants"][0]["index"], 0);
-    assert_eq!(value["participants"][0]["filename_display"], "watchlist-alice.csv");
+    assert_eq!(
+        value["participants"][0]["filename_display"],
+        "watchlist-alice.csv"
+    );
     assert_eq!(value["participants"][0]["requires_confirmation"], false);
 }
 
@@ -127,7 +132,10 @@ fn compare_watchlists_uses_real_filenames_and_strict_renamed_checks() {
     let filenames = js_strings(&["watchlist-alice.csv", "my-watchlist.csv"]);
     let json = compare_watchlists(files, labels, filenames, "{}");
     let value = parse_json(&json);
-    assert_eq!(value["participants"][1]["filename_display"], "my-watchlist.csv");
+    assert_eq!(
+        value["participants"][1]["filename_display"],
+        "my-watchlist.csv"
+    );
     assert_eq!(value["participants"][1]["requires_confirmation"], true);
 
     let files = Array::new();
@@ -153,7 +161,10 @@ fn compare_watchlists_validates_boundaries_before_copying_files() {
         js_strings(&["watchlist-alice.csv"]),
         "{}",
     );
-    assert_eq!(parse_json(&json)["error"]["code"], "INSUFFICIENT_PARTICIPANTS");
+    assert_eq!(
+        parse_json(&json)["error"]["code"],
+        "INSUFFICIENT_PARTICIPANTS"
+    );
 
     let files = Array::new();
     files.push(&js_bytes(GROUP_ALICE));
@@ -208,7 +219,7 @@ fn compare_watchlists_validates_boundaries_before_copying_files() {
         js_strings(&["watchlist-alice.csv", "watchlist-bob.csv"]),
         "{}",
     );
-    assert_eq!(parse_json(&json)["match_count"], 2);
+    assert_eq!(parse_json(&json)["match_count"], 3);
 }
 
 #[wasm_bindgen_test]

@@ -542,7 +542,10 @@ mod tests {
     #[test]
     fn strict_dates_respect_calendar_months_and_leap_years() {
         let bad = b"Date,Name,Year,Letterboxd URI\n2024-02-31,Film,2000,https://boxd.it/a1\n";
-        assert_eq!(parse_watchlist(bad, "renamed.csv").unwrap_err().code(), "WRONG_EXPORT_TYPE");
+        assert_eq!(
+            parse_watchlist(bad, "renamed.csv").unwrap_err().code(),
+            "WRONG_EXPORT_TYPE"
+        );
         let not_leap = b"Date,Name,Year,Letterboxd URI\n2023-02-29,Film,2000,https://boxd.it/a1\n";
         assert_eq!(
             parse_watchlist(not_leap, "renamed.csv").unwrap_err().code(),

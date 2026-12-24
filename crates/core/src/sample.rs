@@ -30,7 +30,11 @@ pub fn count_eligible(
     filters: Option<&Filters>,
 ) -> Result<usize, CoreError> {
     let filters = FilterSpec::from_filters(filters)?;
-    Ok(parsed.films.iter().filter(|film| filters.matches(film)).count())
+    Ok(parsed
+        .films
+        .iter()
+        .filter(|film| filters.matches(film))
+        .count())
 }
 
 pub fn pick_random(

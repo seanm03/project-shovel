@@ -4,7 +4,7 @@
 
 use js_sys::{Array, Uint8Array};
 use toolboxd_core::limits::{
-    MAX_FILES_GROUP, MAX_FILE_BYTES, MAX_TOTAL_ROWS_GROUP, MIN_FILES_GROUP,
+    MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_TOTAL_ROWS_GROUP, MIN_FILES_GROUP,
 };
 use toolboxd_core::{
     CoreError, CoreErrorBody, ParticipantInput, SeedError, SeedSource,

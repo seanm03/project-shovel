@@ -581,8 +581,11 @@ mod tests {
     #[test]
     fn cross_namespace_matching_is_order_independent_when_multiple_codes_conflict() {
         let rows: &[(&str, &str, &str)] = &[("Ambiguous Film", "2000", "https://boxd.it/aaa1")];
-        let slug: &[(&str, &str, &str)] =
-            &[("Ambiguous Film", "2000", "https://letterboxd.com/film/ambiguous-film/")];
+        let slug: &[(&str, &str, &str)] = &[(
+            "Ambiguous Film",
+            "2000",
+            "https://letterboxd.com/film/ambiguous-film/",
+        )];
         let code_b: &[(&str, &str, &str)] = &[("Ambiguous Film", "2000", "https://boxd.it/bbb2")];
         let permutations: [[(&str, &[(&str, &str, &str)]); 3]; 3] = [
             [("A", rows), ("Slug", slug), ("B", code_b)],
@@ -600,8 +603,11 @@ mod tests {
     #[test]
     fn cross_namespace_single_code_and_slug_merge_regardless_of_order() {
         let code: &[(&str, &str, &str)] = &[("Parasite", "2019", "https://boxd.it/para19")];
-        let slug: &[(&str, &str, &str)] =
-            &[("Parasite", "2019", "https://letterboxd.com/film/parasite-2019/")];
+        let slug: &[(&str, &str, &str)] = &[(
+            "Parasite",
+            "2019",
+            "https://letterboxd.com/film/parasite-2019/",
+        )];
         let first = compare_rows(&[("A", code), ("B", slug)]);
         let second = compare_rows(&[("B", slug), ("A", code)]);
         assert_eq!(first.unique_film_count, 1);
@@ -624,7 +630,13 @@ mod tests {
         let keys: Vec<(&str, Option<u16>, &str)> = output
             .matches
             .iter()
-            .map(|m| (m.title.as_str(), m.year, m.letterboxd_uri.as_deref().unwrap_or("")))
+            .map(|m| {
+                (
+                    m.title.as_str(),
+                    m.year,
+                    m.letterboxd_uri.as_deref().unwrap_or(""),
+                )
+            })
             .collect();
         assert_eq!(
             keys,
