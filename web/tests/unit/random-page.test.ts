@@ -139,6 +139,104 @@ describe('RandomPage', () => {
     expect(screen.getByRole('status').textContent).toContain('Rolled again');
   });
 
+  it('shows Picking…, disables the primary button, and guards re-entry while a pick is in flight', async () => {
+    class DeferredClient extends FakeCoreClient {
+      calls = 0;
+      release: (() => void) | null = null;
+
+      override async pickRandom(
+        input: WatchlistFileInput,
+        options: RandomRequestOptions,
+      ): Promise<RandomPickerOutput> {
+        this.calls += 1;
+        const real = await super.pickRandom(input, { ...options, seed: '1' });
+        await new Promise<void>((resolve) => {
+          this.release = resolve;
+        });
+        return {
+          ...real,
+          results: [{ title: 'Pending Pick', year: 2001, letterboxd_uri: 'https://boxd.it/aa01' }],
+        };
+      }
+    }
+    const client = new DeferredClient();
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(client.calls).toBe(1);
+    });
+    expect(pickButton().textContent).toBe('Picking…');
+    expect(pickButton().disabled).toBe(true);
+    await fireEvent.click(pickButton());
+    expect(client.calls).toBe(1);
+    expect(container.querySelector('.result-card')).toBeNull();
+
+    client.release?.();
+    await waitFor(() => {
+      expect(container.textContent).toContain('Pending Pick (2001)');
+    });
+    expect(screen.getByRole('status').textContent).toContain('Picked 1 film(s)');
+  });
+
+  it('keeps roll-again enabled and focused while pending and guards re-entry', async () => {
+    class DeferredRerollClient extends FakeCoreClient {
+      calls = 0;
+      release: (() => void) | null = null;
+
+      override async pickRandom(
+        input: WatchlistFileInput,
+        options: RandomRequestOptions,
+      ): Promise<RandomPickerOutput> {
+        this.calls += 1;
+        const real = await super.pickRandom(input, { ...options, seed: '1' });
+        if (this.calls === 1) {
+          return {
+            ...real,
+            results: [{ title: 'First Pick', year: 2001, letterboxd_uri: 'https://boxd.it/aa01' }],
+          };
+        }
+        await new Promise<void>((resolve) => {
+          this.release = resolve;
+        });
+        return {
+          ...real,
+          results: [{ title: 'Second Pick', year: 2002, letterboxd_uri: 'https://boxd.it/bb02' }],
+        };
+      }
+    }
+    const client = new DeferredRerollClient();
+    const { input, pickButton, rollAgainButton, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.textContent).toContain('First Pick (2001)');
+    });
+    const rollAgain = rollAgainButton();
+    rollAgain.focus();
+    await fireEvent.click(rollAgain);
+    await waitFor(() => {
+      expect(client.calls).toBe(2);
+    });
+    expect(rollAgain.disabled).toBe(false);
+    expect(document.activeElement).toBe(rollAgain);
+    await fireEvent.click(rollAgain);
+    expect(client.calls).toBe(2);
+
+    client.release?.();
+    await waitFor(() => {
+      expect(container.textContent).toContain('Second Pick (2002)');
+    });
+    expect(screen.getByRole('status').textContent).toContain('Rolled again. Picked 1 film(s)');
+    expect(document.activeElement).toBe(rollAgainButton());
+  });
+
   it('validates filters and sample count in the error summary with focus', async () => {
     const { input, pickButton, sampleInput, container } = renderPage();
     await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
