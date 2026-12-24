@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FilmMonogram from './FilmMonogram.svelte';
   import FilmPoster from './FilmPoster.svelte';
   import { isSafeLetterboxdUri, type GroupMatch } from '../core';
+  import { shouldUseMonogram } from '../poster';
 
   type SortKey = 'overlap' | 'title' | 'year';
   type SortDirection = 'ascending' | 'descending';
@@ -20,6 +22,8 @@
     sortDir: SortDirection;
     ontoggle: (key: SortKey) => void;
   } = $props();
+
+  const useMonogram = $derived(shouldUseMonogram(matches.length));
 
   function ariaSort(key: SortKey): SortDirection | 'none' {
     return sortKey === key ? sortDir : 'none';
@@ -62,7 +66,11 @@
         <tr>
           <td>
             <div class="ps-film-cell">
-              <FilmPoster title={match.title} year={match.year} variant="thumb" />
+              {#if useMonogram}
+                <FilmMonogram title={match.title} year={match.year} />
+              {:else}
+                <FilmPoster title={match.title} year={match.year} variant="thumb" />
+              {/if}
               <span class="ps-film-cell__title">
                 {#if isSafeLetterboxdUri(match.letterboxd_uri)}
                   <a href={match.letterboxd_uri} target="_blank" rel="noopener noreferrer">

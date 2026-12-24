@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
+import FilmMonogram from '../../src/lib/components/FilmMonogram.svelte';
 import FilmPoster from '../../src/lib/components/FilmPoster.svelte';
-import { POSTER_PALETTE_COUNT, posterPaletteIndex } from '../../src/lib/poster';
+import ResultsTable from '../../src/lib/components/ResultsTable.svelte';
+import {
+  GROUP_MONOGRAM_ROW_THRESHOLD,
+  POSTER_PALETTE_COUNT,
+  monogramInitials,
+  posterPaletteIndex,
+  shouldUseMonogram,
+} from '../../src/lib/poster';
 
 describe('posterPaletteIndex', () => {
   it('matches the deterministic FNV-1a reference values', () => {
@@ -61,5 +69,64 @@ describe('FilmPoster', () => {
     expect(poster?.querySelector('.film-poster__title')?.textContent).toBe('—');
     expect(poster?.querySelector('.film-poster__year')?.textContent).toBe('—');
     expect(screen.queryByRole('img')).toBeNull();
+  });
+});
+
+describe('FilmMonogram', () => {
+  it('switches to monograms only above the 1,000-row threshold', () => {
+    expect(GROUP_MONOGRAM_ROW_THRESHOLD).toBe(1000);
+    expect(shouldUseMonogram(0)).toBe(false);
+    expect(shouldUseMonogram(1000)).toBe(false);
+    expect(shouldUseMonogram(1001)).toBe(true);
+    expect(shouldUseMonogram(10_000)).toBe(true);
+  });
+
+  it('derives deterministic initials for latin, unicode, and empty titles', () => {
+    expect(monogramInitials('amélie')).toBe('A');
+    expect(monogramInitials('Star Wars')).toBe('SW');
+    expect(monogramInitials('千と千尋の神隠し')).toBe('千');
+    expect(monogramInitials('🎬 Synthetic Emoji')).toBe('🎬S');
+    expect(monogramInitials('   ')).toBe('?');
+  });
+
+  it('renders a decorative palette-matched monogram without img, svg, or inline styles', () => {
+    const { container } = render(FilmMonogram, { props: { title: 'Amélie', year: 2001 } });
+    const monogram = container.querySelector('.film-monogram');
+    expect(monogram).not.toBeNull();
+    expect(monogram?.getAttribute('aria-hidden')).toBe('true');
+    expect(monogram?.getAttribute('data-poster-palette')).toBe('5');
+    expect(monogram?.getAttribute('data-poster-monogram')).toBe('true');
+    expect(monogram?.textContent).toBe('A');
+    expect(container.querySelector('img, svg, [style]')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('uses monograms instead of posters in the results table above 1,000 rows', () => {
+    const matches = Array.from({ length: 1001 }, (_, index) => ({
+      title: `Film ${index}`,
+      year: 2000,
+      letterboxd_uri: null,
+      overlap_count: 2,
+      participants: ['Alice', 'Bob'],
+      originalIndex: index,
+    }));
+    const { container } = render(ResultsTable, {
+      props: {
+        matches,
+        threshold: 2,
+        participantCount: 2,
+        sortKey: 'overlap',
+        sortDir: 'descending',
+        ontoggle: () => {},
+      },
+    });
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1001);
+    expect(container.querySelectorAll('.film-monogram')).toHaveLength(1001);
+    expect(container.querySelectorAll('.film-poster')).toHaveLength(0);
+    expect(container.querySelector('table caption')?.textContent).toContain(
+      'Films that appear in at least 2 of 2 watchlists',
+    );
+    expect(container.querySelector('table')).not.toBeNull();
+    expect(container.querySelector('table img, table svg, table [style]')).toBeNull();
   });
 });

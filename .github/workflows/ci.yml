@@ -102,6 +102,8 @@ jobs:
           VITE_CORE_MODE: wasm
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
         run: npm --prefix web run build
+      - name: Check WASM bundle budget
+        run: node scripts/check-wasm-budget.mjs
 
   e2e:
     needs: wasm
