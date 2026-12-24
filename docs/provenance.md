@@ -83,5 +83,16 @@ independently reimplemented in Rust, Svelte, and TypeScript. The bundled fonts
 remain under OFL-1.1 in their own license files; `LICENSE` covers the project
 code and original design assets only.
 
+## Optional API and fuzz dependencies
+
+The optional, un-deployed Axum API adapter in `crates/api` uses permissive
+MIT/Apache-2.0 Rust crates (axum, tokio, tower, tower-http, tower_governor,
+tracing, tracing-subscriber, and test-only http-body-util); the static WASM
+site remains the default build and deployment. The CI-only nightly fuzz
+workspace uses `libfuzzer-sys` under `(MIT OR Apache-2.0) AND NCSA` and is
+excluded from the main workspace and `deny.toml` policy. Neither adds runtime
+third-party data, analytics, remote assets, or user-data transmission to the
+shipped static site.
+
 The product codename is Project Shovel. The UI carries an explicit unofficial
 and unaffiliated notice, and no Letterboxd or Toolboxd branding is used.

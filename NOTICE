@@ -45,6 +45,13 @@ Third-party dependencies:
 - Rust crates (csv, serde, serde_json, rand, rand_chacha, getrandom, thiserror,
   url, unicode-normalization, wasm-bindgen, js-sys; dev-only proptest,
   wasm-bindgen-test) - MIT and/or Apache-2.0 - see each crate's own license.
+- Optional Axum API adapter (`crates/api`, not deployed by default): axum,
+  tokio, tower, tower-http, tower_governor, tracing, tracing-subscriber, and
+  dev/test http-body-util - MIT and/or Apache-2.0 - see each crate's own
+  license and Cargo.lock.
+- Nightly fuzz workspace (`fuzz/`, GitHub Actions only, excluded from the main
+  workspace): libfuzzer-sys 0.4.13 - (MIT OR Apache-2.0) AND NCSA - see the
+  crate's own license; it is outside the main `deny.toml` policy.
 - Svelte, Vite, TypeScript, Vitest, Playwright, axe-core and testing-library
   packages (development and build-time only) - MIT and/or Apache-2.0 - see each
   package's own license.
