@@ -66,7 +66,7 @@
   }
 </script>
 
-<div class="upload-card">
+<div class={error ? 'upload-card upload-card--error' : 'upload-card'}>
   <label for={inputId}>{label}</label>
   <input
     id={inputId}
@@ -79,7 +79,7 @@
   />
 
   {#if file}
-    <p class="filename">{displayName}</p>
+    <p class="filename" dir="auto">{displayName}</p>
   {/if}
 
   {#if status === 'reading'}
@@ -117,7 +117,7 @@
         Letterboxd exports also include watched.csv and likes/films.csv, which use the same columns.
         Confirm this is the watchlist file from your Letterboxd export ZIP.
       </p>
-      <label for={`${inputId}-confirm`}>
+      <label for={`${inputId}-confirm`} class="ps-check">
         <input
           id={`${inputId}-confirm`}
           type="checkbox"

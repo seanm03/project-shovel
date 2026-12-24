@@ -7,13 +7,78 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="referrer" content="no-referrer" />
     <title>Page not found - Project Shovel</title>
-    <script type="module" src="/src/404.ts"></script>
+    <link rel="stylesheet" href="/src/styles/global.css" />
   </head>
   <body>
-    <main class="page-content">
-      <h1>Page not found</h1>
-      <p>The page you requested does not exist.</p>
-      <p><a id="home-link" href="./">Back to Project Shovel</a></p>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="site-header">
+      <div class="ps-shell ps-header__inner">
+        <a class="brand" href="%BASE_URL%">
+          <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+            <rect class="brand-mark__frame" x="3" y="5" width="26" height="22" rx="5" />
+            <path class="brand-mark__blade" d="M9 21.5 17.5 9.5l4.5 3.2-8.5 12z" />
+            <path class="brand-mark__handle" d="M19 22 26.5 26" />
+            <rect class="brand-mark__notch" x="6.5" y="8" width="3" height="2.4" rx="0.8" />
+            <rect class="brand-mark__notch" x="22.5" y="8" width="3" height="2.4" rx="0.8" />
+          </svg>
+          <span class="brand-wordmark">Project Shovel</span>
+          <span class="badge">Unofficial</span>
+        </a>
+        <nav class="site-nav" aria-label="Tools">
+          <a href="%BASE_URL%random/">Random Movie Picker</a>
+          <a href="%BASE_URL%group/">Group Watchlist Picker</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main-content" class="page-content" tabindex="-1">
+      <div class="privacy-strip">
+        <div class="ps-shell"><p>Runs entirely in your browser. Files never leave this tab.</p></div>
+      </div>
+      <div class="ps-not-found">
+        <div class="ps-not-found__panel">
+        <svg class="ps-not-found__art" viewBox="0 0 220 180" aria-hidden="true" focusable="false">
+          <g class="ps-hero-art__line">
+            <circle cx="110" cy="90" r="64" />
+            <circle cx="110" cy="90" r="14" />
+            <path d="M110 26v128M46 90h128M65 45l90 90M155 45l-90 90" />
+          </g>
+          <g class="ps-hero-art__sprocket">
+            <rect x="12" y="24" width="16" height="12" rx="4" />
+            <rect x="12" y="60" width="16" height="12" rx="4" />
+            <rect x="12" y="96" width="16" height="12" rx="4" />
+            <rect x="12" y="132" width="16" height="12" rx="4" />
+            <rect x="192" y="24" width="16" height="12" rx="4" />
+            <rect x="192" y="60" width="16" height="12" rx="4" />
+            <rect x="192" y="96" width="16" height="12" rx="4" />
+            <rect x="192" y="132" width="16" height="12" rx="4" />
+          </g>
+        </svg>
+        <div class="ps-not-found__content">
+          <p class="ps-kicker">404</p>
+          <h1>Page not found</h1>
+          <p class="ps-lead">The page you requested does not exist. Head back to the projector and choose a tool.</p>
+          <div class="ps-not-found__actions">
+            <a id="home-link" class="ps-btn ps-btn--primary" href="%BASE_URL%">Back to Project Shovel</a>
+            <a class="ps-btn ps-btn--secondary" href="%BASE_URL%random/">Random Movie Picker</a>
+            <a class="ps-btn ps-btn--secondary" href="%BASE_URL%group/">Group Watchlist Picker</a>
+          </div>
+        </div>
+      </div>
+      </div>
     </main>
+
+    <footer class="site-footer">
+      <div class="ps-shell ps-footer__inner">
+        <p>
+          Project Shovel is an independent, unofficial project. It is not affiliated with, endorsed by,
+          or sponsored by Toolboxd or Letterboxd Limited. Letterboxd is a trademark of Letterboxd
+          Limited.
+        </p>
+        <p>Files are processed in your browser and never uploaded. Nothing is stored or sent to any third party.</p>
+        <p class="ps-footer__links">
+          <a href="%BASE_URL%licenses/FONTS.txt">Licenses</a>
+        </p>
+      </div>
+    </footer>
   </body>
 </html>
