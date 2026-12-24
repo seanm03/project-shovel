@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import GroupPage from '../../src/routes/group/GroupPage.svelte';
-import { FakeCoreClient } from '../../src/lib/core';
+import {
+  CoreError,
+  FakeCoreClient,
+  type GroupRequestOptions,
+  type GroupWatchlistOutput,
+  type ParsedWatchlistSummary,
+  type ParticipantFileInput,
+  type WatchlistFileInput,
+} from '../../src/lib/core';
 import { byId, fixtureFile, selectFiles, setInputValue, textFile } from './helpers';
 
 function renderPage(client = new FakeCoreClient()) {
@@ -166,8 +174,11 @@ describe('GroupPage', () => {
       Array.from(container.querySelectorAll('tbody tr')).map((row) => row.textContent ?? '');
     expect(rows().length).toBe(3);
     expect(rows()[0]).toContain('Charlie Meridian');
+    expect(rows()[0]).toContain('watchlist-alice, watchlist-bob, watchlist-carol');
     expect(rows()[1]).toContain('Delta Orchard');
     expect(rows()[2]).toContain('Bravo Junction');
+    expect(rows()[2]).toContain('watchlist-alice, watchlist-bob');
+    expect(thresholdInput().value).toBe('2');
     expect(container.querySelector('caption')?.textContent).toContain(
       'Films that appear in at least 2 of 3 watchlists',
     );
@@ -188,6 +199,7 @@ describe('GroupPage', () => {
       expect(headers[0].getAttribute('aria-sort')).toBe('ascending');
     });
     expect(rows()[0]).toContain('Bravo Junction');
+    expect(screen.getByRole('status').textContent).toContain('Sorted by film title, ascending.');
     await fireEvent.click(buttons[0]);
     await waitFor(() => {
       expect(headers[0].getAttribute('aria-sort')).toBe('descending');
@@ -300,5 +312,195 @@ describe('GroupPage', () => {
       expect(container.querySelectorAll('.participant-row').length).toBe(2);
     });
     expect(document.activeElement?.id).toBe('group-heading');
+  });
+
+  it('re-clamps the threshold when a participant is removed and invalidates stale results', async () => {
+    const { container, rowFileInput, compareButton, thresholdInput, addButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(addButton());
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(3);
+    });
+    await selectFiles(rowFileInput(3), [fixtureFile('group_carol.csv', 'watchlist-carol.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    await setInputValue(thresholdInput(), '3');
+    expect(thresholdInput().value).toBe('3');
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'remove-participant-3'));
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(2);
+    });
+    expect(thresholdInput().value).toBe('2');
+    expect(container.querySelector('table')).toBeNull();
+    expect(compareButton().disabled).toBe(false);
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    expect(container.querySelector('caption')?.textContent).toContain(
+      'Films that appear in at least 2 of 2 watchlists',
+    );
+  });
+
+  it('invalidates comparison results when participant inputs change', async () => {
+    const { container, rowFileInput, rowLabelInput, compareButton, addButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    await setInputValue(rowLabelInput(1), 'Alice');
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    await fireEvent.click(addButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+  });
+
+  it('deduplicates labels at the 50-character cap without truncating the suffix', async () => {
+    const { container, rowLabelInput } = renderPage();
+    const multi = byId<HTMLInputElement>(container, 'group-multi-files');
+    const name = `${'x'.repeat(50)}.csv`;
+    await selectFiles(multi, [
+      textFile(name, 'Date,Name,Year,Letterboxd URI\n2024-01-01,A,2000,https://boxd.it/a1\n'),
+      textFile(name, 'Date,Name,Year,Letterboxd URI\n2024-01-01,B,2001,https://boxd.it/b1\n'),
+    ]);
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(2);
+    });
+    const first = rowLabelInput(1).value;
+    const second = rowLabelInput(2).value;
+    expect(first).not.toBe(second);
+    expect(first.length).toBeLessThanOrEqual(50);
+    expect(second.length).toBeLessThanOrEqual(50);
+    expect(first).toBe('x'.repeat(50));
+    expect(second).toBe(`${'x'.repeat(46)} (2)`);
+  });
+
+  it('validates multi-file uploads before reading and reports overflow files', async () => {
+    const { container } = renderPage();
+    const multi = byId<HTMLInputElement>(container, 'group-multi-files');
+    const valid = 'Date,Name,Year,Letterboxd URI\n2024-01-01,A,2000,https://boxd.it/a1\n';
+    await selectFiles(multi, [
+      textFile('notes.txt', 'not csv'),
+      textFile('watchlist-bad.csv', valid),
+    ]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Choose a .csv file exported from Letterboxd.');
+    });
+    expect(container.querySelector('.error-summary')).not.toBeNull();
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'start-over-button'));
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(2);
+    });
+    const files = Array.from({ length: 11 }, (_, index) =>
+      textFile(`watchlist-${index}.csv`, valid),
+    );
+    await selectFiles(multi, files);
+    await waitFor(() => {
+      expect(container.querySelectorAll('.participant-row').length).toBe(10);
+    });
+    expect(container.querySelector('.error-summary')?.textContent).toContain(
+      '1 file(s) were not added',
+    );
+  });
+
+  it('gates compare until every renamed file is confirmed', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('my-watchlist.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('export.csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('#participant-file-1-confirm')).not.toBeNull();
+      expect(container.querySelector('#participant-file-2-confirm')).not.toBeNull();
+    });
+    expect(compareButton().disabled).toBe(true);
+    await fireEvent.click(byId<HTMLInputElement>(container, 'participant-file-1-confirm'));
+    expect(compareButton().disabled).toBe(true);
+    await fireEvent.click(byId<HTMLInputElement>(container, 'participant-file-2-confirm'));
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+  });
+
+  it('maps threshold errors from the core to the threshold field', async () => {
+    class ThresholdFailingClient extends FakeCoreClient {
+      override async compareWatchlists(
+        _participants: ParticipantFileInput[],
+        _options: GroupRequestOptions,
+      ): Promise<GroupWatchlistOutput> {
+        throw new CoreError(
+          'THRESHOLD_EXCEEDS_PARTICIPANTS',
+          'The threshold 3 exceeds the participant count 2.',
+        );
+      }
+    }
+    const { container, rowFileInput, compareButton } = renderPage(new ThresholdFailingClient());
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'The threshold 3 exceeds the participant count 2.',
+      );
+    });
+    expect(container.querySelector('.error-summary a')?.getAttribute('href')).toBe(
+      '#overlap-threshold',
+    );
+  });
+
+  it('ignores stale per-row parse results', async () => {
+    class RaceClient extends FakeCoreClient {
+      calls = 0;
+      release: (() => void) | null = null;
+
+      override async parseWatchlist(input: WatchlistFileInput): Promise<ParsedWatchlistSummary> {
+        this.calls += 1;
+        if (this.calls === 1) {
+          await new Promise<void>((resolve) => {
+            this.release = resolve;
+          });
+        }
+        return super.parseWatchlist(input);
+      }
+    }
+    const client = new RaceClient();
+    const { container, rowFileInput } = renderPage(client);
+    await selectFiles(rowFileInput(1), [fixtureFile('valid_small.csv', 'watchlist-one.csv')]);
+    await waitFor(() => {
+      expect(client.calls).toBe(1);
+    });
+    await selectFiles(rowFileInput(1), [fixtureFile('missing_year.csv', 'watchlist-two.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    client.release?.();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.textContent).toContain('Found 3 film(s)');
+    expect(container.textContent).not.toContain('Found 5 film(s)');
   });
 });

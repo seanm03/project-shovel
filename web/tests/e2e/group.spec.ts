@@ -37,13 +37,9 @@ test.describe('Group picker', () => {
     await expect(page.locator('tbody tr')).toHaveCount(2);
 
     const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
-    expect(
-      accessibilityScanResults.violations.filter(
-        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
-      ),
-    ).toEqual([]);
+    expect(accessibilityScanResults.violations).toEqual([]);
   });
 
   test('supports adding and removing participants and gates renamed files', async ({ page }) => {
@@ -74,8 +70,6 @@ test.describe('Group picker', () => {
 
   test('shows distinct empty states for disjoint and empty watchlists', async ({ page }) => {
     await page.goto('group/');
-    await page.setInputFiles('#participant-file-1', fixturePath('watched.csv'));
-    // watched.csv is rejected; use valid disjoint files instead
     await page.setInputFiles('#participant-file-1', {
       name: 'watchlist-a.csv',
       mimeType: 'text/csv',
@@ -114,12 +108,8 @@ test.describe('Group picker', () => {
             - /url: ./group/
     `);
     const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
-    expect(
-      accessibilityScanResults.violations.filter(
-        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
-      ),
-    ).toEqual([]);
+    expect(accessibilityScanResults.violations).toEqual([]);
   });
 });

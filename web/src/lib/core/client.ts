@@ -109,6 +109,7 @@ export interface CoreClient {
   readonly runsLocally: boolean;
   capabilities(): Promise<Capabilities>;
   parseWatchlist(input: WatchlistFileInput): Promise<ParsedWatchlistSummary>;
+  countEligible(input: WatchlistFileInput, filters?: Filters): Promise<number>;
   pickRandom(input: WatchlistFileInput, options: RandomRequestOptions): Promise<RandomPickerOutput>;
   compareWatchlists(
     participants: ParticipantFileInput[],
@@ -147,13 +148,27 @@ export function decodeCoreResponse<T>(raw: string): T {
 }
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_ROWS_PER_FILE = 10_000;
 export const MAX_TOTAL_ROWS_GROUP = 50_000;
+export const MAX_COLUMNS = 64;
+export const MAX_FIELD_BYTES = 4_096;
+export const MAX_OPTIONS_BYTES = 16 * 1024;
 export const MAX_SAMPLE_COUNT = 10;
 export const MIN_FILES_GROUP = 2;
 export const MAX_FILES_GROUP = 10;
 export const MAX_LABEL_CHARS = 50;
 export const MAX_DISPLAY_FILENAME_CHARS = 100;
 export const DEFAULT_THRESHOLD = 2;
+
+export function unicodeLower(value: string): string {
+  return Array.from(value)
+    .map((char) => char.toLowerCase())
+    .join('');
+}
+
+export function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
 
 export function capDisplayName(name: string): string {
   return Array.from(name).slice(0, MAX_DISPLAY_FILENAME_CHARS).join('');

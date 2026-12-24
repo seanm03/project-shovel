@@ -1,8 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { fixturePath, largeFixturePath, watchlistPayload } from '../helpers/fixtures';
+import { cleanupLargeFixtures, fixturePath, largeFixturePath, watchlistPayload } from '../helpers/fixtures';
 
 const base = process.env.VITE_BASE_PATH || '/';
+
+test.afterEach(() => {
+  cleanupLargeFixtures();
+});
 
 test.describe('Random picker', () => {
   test('picks a film and rolls again', async ({ page }) => {
@@ -16,7 +20,7 @@ test.describe('Random picker', () => {
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#result-heading-0')).toBeFocused();
-    await expect(page.getByText(/1 of 5 matching film\(s\)/)).toBeVisible();
+    await expect(page.getByText(/1 of 5 matching films/)).toBeVisible();
 
     const firstTitle = await page.locator('#result-heading-0').textContent();
     await page.locator('#roll-again-button').click();
@@ -25,13 +29,9 @@ test.describe('Random picker', () => {
     expect(firstTitle).toBeTruthy();
 
     const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
       .analyze();
-    expect(
-      accessibilityScanResults.violations.filter(
-        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
-      ),
-    ).toEqual([]);
+    expect(accessibilityScanResults.violations).toEqual([]);
   });
 
   test('requires inline confirmation for renamed files', async ({ page }) => {

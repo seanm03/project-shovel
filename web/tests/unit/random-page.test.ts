@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import RandomPage from '../../src/routes/random/RandomPage.svelte';
 import {
+  CoreError,
   FakeCoreClient,
+  type ParsedWatchlistSummary,
   type RandomPickerOutput,
   type RandomRequestOptions,
   type WatchlistFileInput,
@@ -36,6 +38,7 @@ describe('RandomPage', () => {
       expect(container.textContent).toContain('This file is watched.csv, not watchlist.csv.');
     });
     expect(container.querySelector('#pick-button')).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector('.error-summary'));
   });
 
   it('rejects non-CSV and oversized files before reading', async () => {
@@ -178,10 +181,124 @@ describe('RandomPage', () => {
     await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '1');
     await fireEvent.click(pickButton());
     await waitFor(() => {
-      expect(container.textContent).toContain('1 of 2 matching film(s)');
+      expect(container.textContent).toContain('1 of 2 matching films');
     });
     const heading = container.querySelector<HTMLElement>('#result-heading-0');
     expect(heading?.textContent).toMatch(/Third Coast|Fourth Estate/);
+  });
+
+  it('announces the live filter match count and recovers from zero matches', async () => {
+    const { input, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('2 of 5 film(s) match your filters.');
+    });
+    expect(container.querySelector('#filter-match-count')?.textContent).toContain('2 of 5');
+
+    await setInputValue(byId<HTMLInputElement>(container, 'title-contains'), 'no-such-title');
+    await waitFor(() => {
+      expect(container.querySelector('#zero-filter-state')).not.toBeNull();
+    });
+    expect(container.textContent).toContain('No films match these filters.');
+    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(true);
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'clear-filters-button'));
+    await waitFor(() => {
+      expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+      expect(container.querySelector('#zero-filter-state')).toBeNull();
+      expect(screen.getByRole('status').textContent).toContain('5 of 5 film(s) match your filters.');
+    });
+  });
+
+  it('maps a zero-eligible pick failure to the zero-match state', async () => {
+    class ZeroEligibleClient extends FakeCoreClient {
+      calls = 0;
+
+      override async countEligible(): Promise<number> {
+        this.calls += 1;
+        return this.calls === 1 ? 5 : 0;
+      }
+
+      override async pickRandom(): Promise<RandomPickerOutput> {
+        throw new CoreError(
+          'INSUFFICIENT_ELIGIBLE_FILMS',
+          'Only 0 matching film(s) are available, but 1 were requested.',
+        );
+      }
+    }
+    const { input, pickButton, container } = renderPage(new ZeroEligibleClient());
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.querySelector('#filter-match-count')?.textContent).toContain('5 of 5');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#zero-filter-state')).not.toBeNull();
+    });
+    expect(container.textContent).toContain('No films match these filters.');
+  });
+
+  it('maps pick failures to the sample count anchor', async () => {
+    class FailingPickClient extends FakeCoreClient {
+      override async pickRandom(): Promise<RandomPickerOutput> {
+        throw new CoreError(
+          'INSUFFICIENT_ELIGIBLE_FILMS',
+          'Only 2 matching film(s) are available, but 3 were requested.',
+        );
+      }
+    }
+    const { input, pickButton, container } = renderPage(new FailingPickClient());
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '3');
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'Only 2 matching film(s) are available',
+      );
+    });
+    expect(container.querySelector('.error-summary a')?.getAttribute('href')).toBe('#sample-count');
+  });
+
+  it('ignores stale parse results from an earlier file selection', async () => {
+    class RaceClient extends FakeCoreClient {
+      calls = 0;
+      release: (() => void) | null = null;
+
+      override async parseWatchlist(
+        input: WatchlistFileInput,
+      ): Promise<ParsedWatchlistSummary> {
+        this.calls += 1;
+        if (this.calls === 1) {
+          await new Promise<void>((resolve) => {
+            this.release = resolve;
+          });
+        }
+        return super.parseWatchlist(input);
+      }
+    }
+    const client = new RaceClient();
+    const { input, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(client.calls).toBe(1);
+    });
+    await selectFiles(input(), [fixtureFile('missing_year.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    client.release?.();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.textContent).toContain('Found 3 film(s)');
+    expect(container.textContent).not.toContain('Found 5 film(s)');
   });
 
   it('renders unknown years and unicode titles without HTML injection', async () => {

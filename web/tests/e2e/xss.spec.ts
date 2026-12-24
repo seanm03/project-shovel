@@ -10,14 +10,19 @@ test.describe('Untrusted CSV content', () => {
     });
     const consoleErrors: string[] = [];
     page.on('pageerror', (error) => consoleErrors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        consoleErrors.push(message.text());
+      }
+    });
 
     await page.goto('random/');
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('xss_titles.csv'));
     await page.locator('#sample-count').fill('4');
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(4);
-    await expect(page.getByText('<script>window.__xss=1</script>')).toBeVisible();
-    await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+    await expect(page.locator('.results').getByText('<script>window.__xss=1</script>')).toBeVisible();
+    await expect(page.locator('.results').getByText('<img src=x onerror=alert(1)>')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss)).toBeUndefined();
     expect(dialogOpened).toBe(false);
     expect(consoleErrors).toEqual([]);
@@ -26,6 +31,13 @@ test.describe('Untrusted CSV content', () => {
   });
 
   test('never renders javascript URIs as links', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on('pageerror', (error) => consoleErrors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        consoleErrors.push(message.text());
+      }
+    });
     await page.goto('random/');
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('bad_uri_scheme.csv'));
     await page.locator('#sample-count').fill('4');
@@ -33,5 +45,6 @@ test.describe('Untrusted CSV content', () => {
     await expect(page.locator('.result-card')).toHaveCount(4);
     await expect(page.locator('.result-card a')).toHaveCount(0);
     await expect(page.locator('a[href^="javascript"]')).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
   });
 });

@@ -16,6 +16,17 @@ export function focusFirstResultHeading(prefix: string): boolean {
   return false;
 }
 
+export function announce(
+  message: string,
+  region: HTMLElement | null = document.querySelector<HTMLElement>('.status-region'),
+): boolean {
+  if (!region) {
+    return false;
+  }
+  region.textContent = message;
+  return true;
+}
+
 export function prefersReducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&

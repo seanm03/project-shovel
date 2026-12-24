@@ -6,13 +6,19 @@
 import {
   CoreError,
   DEFAULT_THRESHOLD,
+  MAX_COLUMNS,
   MAX_DISPLAY_FILENAME_CHARS,
+  MAX_FIELD_BYTES,
   MAX_FILES_GROUP,
   MAX_FILE_BYTES,
   MAX_LABEL_CHARS,
+  MAX_OPTIONS_BYTES,
+  MAX_ROWS_PER_FILE,
   MAX_SAMPLE_COUNT,
   MAX_TOTAL_ROWS_GROUP,
   MIN_FILES_GROUP,
+  asciiLower,
+  unicodeLower,
   type Capabilities,
   type CoreClient,
   type Filters,
@@ -26,10 +32,6 @@ import {
   type RandomRequestOptions,
   type WatchlistFileInput,
 } from './client';
-
-const MAX_ROWS_PER_FILE = 10_000;
-const MAX_FIELD_BYTES = 4_096;
-const MAX_COLUMNS = 64;
 
 const KNOWN_WRONG_COLUMNS = new Set([
   'rating',
@@ -73,7 +75,7 @@ function capName(name: string): string {
 }
 
 function knownWrongFilename(hint: string): string | null {
-  const normalized = hint.trim().replace(/\\/g, '/').toLowerCase();
+  const normalized = asciiLower(hint.trim().replace(/\\/g, '/'));
   if (normalized.startsWith('deleted/') || normalized.includes('/deleted/')) {
     return 'deleted/*.csv';
   }
@@ -99,11 +101,12 @@ function knownWrongFilename(hint: string): string | null {
 }
 
 function normalizeTitle(title: string): string {
-  return title
-    .normalize('NFKC')
-    .replace(/[\s\uFEFF]+/gu, ' ')
-    .trim()
-    .toLowerCase();
+  return unicodeLower(
+    title
+      .normalize('NFKC')
+      .replace(/[\s\uFEFF]+/gu, ' ')
+      .trim(),
+  );
 }
 
 function fallbackKey(title: string, year: number | null): string | null {
@@ -131,7 +134,7 @@ function parseUriKey(raw: string): { namespace: Namespace; key: string } | null 
   if (url.port || url.username || url.password) {
     return null;
   }
-  let host = url.hostname.toLowerCase().replace(/\.$/, '');
+  let host = asciiLower(url.hostname).replace(/\.$/, '');
   if (host.startsWith('www.')) {
     host = host.slice(4);
   }
@@ -146,10 +149,10 @@ function parseUriKey(raw: string): { namespace: Namespace; key: string } | null 
     return { namespace: 'boxd', key: `boxd:${segments[0]}` };
   }
   if (host === 'letterboxd.com') {
-    if (segments.length < 2 || segments[0].toLowerCase() !== 'film' || !segments[1]) {
+    if (segments.length < 2 || asciiLower(segments[0]) !== 'film' || !segments[1]) {
       return null;
     }
-    return { namespace: 'film', key: `film:${segments[1].toLowerCase()}` };
+    return { namespace: 'film', key: `film:${unicodeLower(segments[1])}` };
   }
   return null;
 }
@@ -165,13 +168,13 @@ function isStrictUri(raw: string): boolean {
   if (url.protocol !== 'https:' || url.port || url.username || url.password) {
     return false;
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const host = asciiLower(url.hostname).replace(/\.$/, '');
   const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
   if (host === 'boxd.it') {
     return segments.length === 1 && /^[A-Za-z0-9]+$/.test(segments[0]);
   }
   if (host === 'letterboxd.com' || host === 'www.letterboxd.com') {
-    return segments.length >= 2 && segments[0].toLowerCase() === 'film' && segments[1].length > 0;
+    return segments.length >= 2 && asciiLower(segments[0]) === 'film' && segments[1].length > 0;
   }
   return false;
 }
@@ -242,14 +245,20 @@ function isStrictDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
   }
+  const year = Number(value.slice(0, 4));
   const month = Number(value.slice(5, 7));
   const day = Number(value.slice(8, 10));
-  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  if (month < 1 || month > 12 || day < 1) {
+    return false;
+  }
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const maxDay = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return day <= maxDay;
 }
 
 function parseWatchlistSync(filename: string, bytes: Uint8Array): ParsedFake {
   const base = basename(filename);
-  const baseLower = base.toLowerCase();
+  const baseLower = asciiLower(base);
   const filename_display = capName(base);
 
   const wrong = knownWrongFilename(filename);
@@ -288,7 +297,12 @@ function parseWatchlistSync(filename: string, bytes: Uint8Array): ParsedFake {
   if (headerRow.length > MAX_COLUMNS) {
     throw new CoreError('MALFORMED_CSV', 'Too many columns.');
   }
-  const headers = headerRow.map((value) => value.trim().replace(/^\uFEFF/, '').trim().toLowerCase());
+  if (headerRow.some((field) => new TextEncoder().encode(field).byteLength > MAX_FIELD_BYTES)) {
+    throw new CoreError('FIELD_TOO_LONG', `A field exceeds the ${MAX_FIELD_BYTES}-byte limit.`);
+  }
+  const headers = headerRow.map((value) =>
+    unicodeLower(value.trim().replace(/^\uFEFF/, '').trim()),
+  );
   if (headers.some((name) => name === '')) {
     throw new CoreError('INVALID_HEADER', 'Header contains an empty column name.');
   }
@@ -425,16 +439,6 @@ function parseWatchlistSync(filename: string, bytes: Uint8Array): ParsedFake {
   return { films, stats };
 }
 
-function filmMatches(a: FakeFilm, b: FakeFilm): boolean {
-  if (a.namespace && b.namespace) {
-    if (a.namespace === b.namespace) {
-      return a.key === b.key;
-    }
-    return a.fallback !== null && a.fallback === b.fallback;
-  }
-  return a.fallback !== null && a.fallback === b.fallback;
-}
-
 function normalizeLabel(raw: string): { display: string; lower: string } {
   if (/[\u0000-\u001F\u007F]/.test(raw)) {
     throw new CoreError('INVALID_LABEL', 'Invalid participant label: labels must not contain control characters.');
@@ -454,7 +458,7 @@ function normalizeLabel(raw: string): { display: string; lower: string } {
       `Invalid participant label: labels must be at most ${MAX_LABEL_CHARS} characters.`,
     );
   }
-  return { display, lower: display.toLowerCase() };
+  return { display, lower: unicodeLower(display) };
 }
 
 function generateSeed(): string {
@@ -473,10 +477,11 @@ function parseSeed(seed: string | undefined): { value: bigint; text: string } {
     if (!/^\d+$/.test(trimmed) || BigInt(trimmed) > 18446744073709551615n) {
       throw new CoreError('INVALID_OPTIONS', 'Invalid options: seed must be a decimal unsigned 64-bit integer.');
     }
-    return { value: BigInt(trimmed), text: trimmed };
+    const value = BigInt(trimmed);
+    return { value, text: value.toString() };
   }
-  const generated = generateSeed();
-  return { value: BigInt(generated), text: generated };
+  const value = BigInt(generateSeed());
+  return { value, text: value.toString() };
 }
 
 function mulberry32(seed: number): () => number {
@@ -585,7 +590,7 @@ function capabilities(): Capabilities {
     max_total_rows_group: MAX_TOTAL_ROWS_GROUP,
     max_columns: MAX_COLUMNS,
     max_field_bytes: MAX_FIELD_BYTES,
-    max_options_bytes: 16 * 1024,
+    max_options_bytes: MAX_OPTIONS_BYTES,
     max_label_chars: MAX_LABEL_CHARS,
     max_sample_count: MAX_SAMPLE_COUNT,
     default_sample_count: 1,
@@ -605,10 +610,17 @@ export class FakeCoreClient implements CoreClient {
     return parseWatchlistSync(input.filename, input.bytes).stats;
   }
 
+  async countEligible(input: WatchlistFileInput, filters?: Filters): Promise<number> {
+    const parsed = parseWatchlistSync(input.filename, input.bytes);
+    const validated = validateFilters(filters);
+    return parsed.films.filter((film) => matchesFilters(film, validated)).length;
+  }
+
   async pickRandom(
     input: WatchlistFileInput,
     options: RandomRequestOptions,
   ): Promise<RandomPickerOutput> {
+    const parsed = parseWatchlistSync(input.filename, input.bytes);
     const sampleCount = options.sample_count ?? 1;
     if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > MAX_SAMPLE_COUNT) {
       throw new CoreError(
@@ -618,7 +630,6 @@ export class FakeCoreClient implements CoreClient {
     }
     const filters = validateFilters(options.filters);
     const seed = parseSeed(options.seed);
-    const parsed = parseWatchlistSync(input.filename, input.bytes);
     if (parsed.films.length === 0) {
       throw new CoreError('NO_VALID_FILMS', 'The watchlist contains no valid films.');
     }
@@ -712,58 +723,176 @@ export class FakeCoreClient implements CoreClient {
       year: number | null;
       letterboxd_uri: string | null;
       key: string;
-      fallback: string | null;
-      namespace: Namespace | null;
       normalizedTitle: string;
       participants: number[];
     }
-    const entries: Entry[] = [];
-    const byKey = new Map<string, number>();
-    const byFallback = new Map<string, number[]>();
 
-    parsedParticipants.forEach((participant, participantIndex) => {
+    const uriNode = (film: FakeFilm): string | null =>
+      film.namespace ? `uri:${film.key}` : null;
+    const fallbackNode = (film: FakeFilm): string | null =>
+      film.fallback ? `fb:${film.fallback}` : null;
+    const filmNode = (film: FakeFilm): string | null =>
+      film.namespace ? uriNode(film) : fallbackNode(film);
+
+    const nodeInfo = new Map<string, { boxd: string | null; film: string | null }>();
+    const buckets = new Map<string, Set<string>>();
+    for (const participant of parsedParticipants) {
       for (const film of participant.parsed.films) {
-        let found = byKey.get(film.key);
-        if (found === undefined && film.fallback) {
-          const candidates = byFallback.get(film.fallback) ?? [];
-          for (const candidate of candidates) {
-            if (filmMatches(entries[candidate], film)) {
-              found = candidate;
-              break;
-            }
-          }
+        const node = filmNode(film);
+        if (!node) {
+          continue;
         }
-        let index = found;
-        if (index === undefined) {
-          index = entries.length;
-          entries.push({
-            title: film.title,
-            year: film.year,
-            letterboxd_uri: film.letterboxd_uri,
-            key: film.key,
-            fallback: film.fallback,
-            namespace: film.namespace,
-            normalizedTitle: film.normalizedTitle,
-            participants: [],
-          });
-          byKey.set(film.key, index);
-          if (film.fallback) {
-            const list = byFallback.get(film.fallback) ?? [];
-            list.push(index);
-            byFallback.set(film.fallback, list);
-          }
+        const existing = nodeInfo.get(node) ?? { boxd: null, film: null };
+        if (film.namespace === 'boxd') {
+          existing.boxd = film.key.slice('boxd:'.length);
+        } else if (film.namespace === 'film') {
+          existing.film = film.key.slice('film:'.length);
         }
-        if (!byKey.has(film.key)) {
-          byKey.set(film.key, index);
-        }
-        const entry = entries[index];
-        if (entry.year === null && film.year !== null) {
-          entry.year = film.year;
-        }
-        if (entry.participants[entry.participants.length - 1] !== participantIndex) {
-          entry.participants.push(participantIndex);
+        nodeInfo.set(node, existing);
+        if (film.fallback) {
+          const bucket = buckets.get(film.fallback) ?? new Set<string>();
+          bucket.add(node);
+          buckets.set(film.fallback, bucket);
         }
       }
+    }
+
+    const parent = new Map<string, string>();
+    const rank = new Map<string, number>();
+    for (const node of Array.from(nodeInfo.keys()).sort()) {
+      parent.set(node, node);
+      rank.set(node, 0);
+    }
+    const find = (node: string): string => {
+      let current = node;
+      while (parent.get(current) !== current) {
+        const next = parent.get(current) as string;
+        parent.set(current, parent.get(next) as string);
+        current = next;
+      }
+      return current;
+    };
+    const union = (a: string, b: string): void => {
+      const rootA = find(a);
+      const rootB = find(b);
+      if (rootA === rootB) {
+        return;
+      }
+      const rankA = rank.get(rootA) ?? 0;
+      const rankB = rank.get(rootB) ?? 0;
+      const [root, child] = rankA < rankB ? [rootB, rootA] : [rootA, rootB];
+      parent.set(child, root);
+      if (rankA === rankB) {
+        rank.set(root, rankA + 1);
+      }
+      const rootInfo = nodeInfo.get(root) as { boxd: string | null; film: string | null };
+      const childInfo = nodeInfo.get(child) as { boxd: string | null; film: string | null };
+      if (rootInfo.boxd === null) {
+        rootInfo.boxd = childInfo.boxd;
+      }
+      if (rootInfo.film === null) {
+        rootInfo.film = childInfo.film;
+      }
+    };
+
+    for (const fallback of Array.from(buckets.keys()).sort()) {
+      const nodes = Array.from(buckets.get(fallback) as Set<string>);
+      const roots: string[] = [];
+      for (const node of nodes) {
+        const root = find(node);
+        if (!roots.includes(root)) {
+          roots.push(root);
+        }
+      }
+      if (roots.length <= 1) {
+        continue;
+      }
+      const boxdKeys = new Set<string>();
+      const filmKeys = new Set<string>();
+      for (const root of roots) {
+        const info = nodeInfo.get(root) as { boxd: string | null; film: string | null };
+        if (info.boxd !== null) {
+          boxdKeys.add(info.boxd);
+        }
+        if (info.film !== null) {
+          filmKeys.add(info.film);
+        }
+      }
+      if (boxdKeys.size <= 1 && filmKeys.size <= 1) {
+        for (const root of roots.slice(1)) {
+          union(roots[0], root);
+        }
+      }
+    }
+
+    interface Accumulator {
+      bestParticipant: number;
+      bestFilm: number;
+      bestOrder: [string, number, string, string];
+      minYear: number | null;
+      participants: number[];
+    }
+    const compareOrder = (
+      a: [string, number, string, string],
+      b: [string, number, string, string],
+    ): number => {
+      if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+      if (a[1] !== b[1]) return a[1] - b[1];
+      if (a[2] !== b[2]) return a[2] < b[2] ? -1 : 1;
+      if (a[3] !== b[3]) return a[3] < b[3] ? -1 : 1;
+      return 0;
+    };
+    const groups = new Map<string, Accumulator>();
+    parsedParticipants.forEach((participant, participantIndex) => {
+      participant.parsed.films.forEach((film, filmIndex) => {
+        const node = filmNode(film);
+        if (!node) {
+          return;
+        }
+        const root = find(node);
+        const order: [string, number, string, string] = [
+          film.key,
+          film.year === null ? 1 : 0,
+          film.title,
+          film.letterboxd_uri ?? '',
+        ];
+        let accumulator = groups.get(root);
+        if (!accumulator) {
+          accumulator = {
+            bestParticipant: participantIndex,
+            bestFilm: filmIndex,
+            bestOrder: order,
+            minYear: film.year,
+            participants: [],
+          };
+          groups.set(root, accumulator);
+        }
+        if (compareOrder(order, accumulator.bestOrder) < 0) {
+          accumulator.bestParticipant = participantIndex;
+          accumulator.bestFilm = filmIndex;
+          accumulator.bestOrder = order;
+        }
+        if (film.year !== null && (accumulator.minYear === null || film.year < accumulator.minYear)) {
+          accumulator.minYear = film.year;
+        }
+        if (accumulator.participants[accumulator.participants.length - 1] !== participantIndex) {
+          accumulator.participants.push(participantIndex);
+        }
+      });
+    });
+
+    const sortedRoots = Array.from(groups.keys()).sort();
+    const entries: Entry[] = sortedRoots.map((root) => {
+      const accumulator = groups.get(root) as Accumulator;
+      const film = parsedParticipants[accumulator.bestParticipant].parsed.films[accumulator.bestFilm];
+      return {
+        title: film.title,
+        year: film.year ?? accumulator.minYear,
+        letterboxd_uri: film.letterboxd_uri,
+        key: film.key,
+        normalizedTitle: film.normalizedTitle,
+        participants: accumulator.participants,
+      };
     });
 
     const matched = entries

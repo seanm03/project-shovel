@@ -3,6 +3,7 @@ import {
   decodeCoreResponse,
   type Capabilities,
   type CoreClient,
+  type Filters,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
   type ParsedWatchlistSummary,
@@ -17,8 +18,14 @@ interface WasmModule {
     module_or_path?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module,
   ) => Promise<unknown>;
   parse_watchlist(bytes: Uint8Array, filename: string): string;
+  count_eligible(bytes: Uint8Array, filename: string, optionsJson: string): string;
   pick_random(bytes: Uint8Array, filename: string, optionsJson: string): string;
-  compare_watchlists(files: unknown, labels: unknown, optionsJson: string): string;
+  compare_watchlists(
+    files: unknown,
+    labels: unknown,
+    filenames: unknown,
+    optionsJson: string,
+  ): string;
   capabilities(): string;
 }
 
@@ -67,6 +74,14 @@ export class WasmCoreClient implements CoreClient {
     );
   }
 
+  async countEligible(input: WatchlistFileInput, filters?: Filters): Promise<number> {
+    const mod = await this.load();
+    const options = filters ? { filters } : {};
+    return decodeCoreResponse<number>(
+      mod.count_eligible(input.bytes, input.filename, JSON.stringify(options)),
+    );
+  }
+
   async pickRandom(
     input: WatchlistFileInput,
     options: RandomRequestOptions,
@@ -84,8 +99,9 @@ export class WasmCoreClient implements CoreClient {
     const mod = await this.load();
     const files = participants.map((participant) => participant.bytes);
     const labels = participants.map((participant) => participant.label);
+    const filenames = participants.map((participant) => participant.filename);
     return decodeCoreResponse<GroupWatchlistOutput>(
-      mod.compare_watchlists(files, labels, JSON.stringify(options)),
+      mod.compare_watchlists(files, labels, filenames, JSON.stringify(options)),
     );
   }
 }

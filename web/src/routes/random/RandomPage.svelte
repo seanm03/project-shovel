@@ -39,18 +39,88 @@
   let output = $state<RandomPickerOutput | null>(null);
   let errors = $state<SummaryError[]>([]);
   let statusMessage = $state('');
+  let filteredCount = $state<number | null>(null);
+  let filterCountAnnounced = false;
+  let filterCountToken = 0;
+  let fileToken = 0;
 
   const needsConfirmation = $derived(Boolean(stats?.requires_confirmation));
   const confirmedOk = $derived(!needsConfirmation || confirmed);
   const hasFilms = $derived(stats !== null && stats.unique_film_count > 0);
-  const canPick = $derived(status === 'ready' && stats !== null && hasFilms && confirmedOk && !picking);
+  const canPick = $derived(
+    status === 'ready' &&
+      stats !== null &&
+      hasFilms &&
+      confirmedOk &&
+      !picking &&
+      filteredCount !== 0,
+  );
   const displayFilename = $derived(stats?.filename_display || capDisplayName(file?.name ?? ''));
 
+  function fieldError(id: string): string | undefined {
+    return errors.find((error) => error.id === id)?.text;
+  }
+
+  function resetFilterCount() {
+    filteredCount = null;
+    filterCountAnnounced = false;
+    filterCountToken += 1;
+  }
+
+  async function refreshFilterCount() {
+    if (!file || !bytes || !stats || status !== 'ready') {
+      return;
+    }
+    const { filters, validation } = buildFilters();
+    if (validation.length > 0) {
+      filteredCount = null;
+      return;
+    }
+    const token = ++filterCountToken;
+    try {
+      const count = await client.countEligible(
+        { filename: file.name, bytes },
+        Object.keys(filters).length > 0 ? filters : undefined,
+      );
+      if (token !== filterCountToken) {
+        return;
+      }
+      filteredCount = count;
+      const filtersActive = Object.keys(filters).length > 0;
+      if ((filterCountAnnounced || filtersActive) && stats) {
+        statusMessage =
+          count === 0
+            ? 'No films match these filters.'
+            : `${count} of ${stats.unique_film_count} film(s) match your filters.`;
+      }
+      filterCountAnnounced = true;
+    } catch {
+      if (token === filterCountToken) {
+        filteredCount = null;
+      }
+    }
+  }
+
+  $effect(() => {
+    const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
+    void [status, stats, bytes, file, yearFrom, yearTo, requireKnownYear, titleContains];
+    if (!ready) {
+      filteredCount = null;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void refreshFilterCount();
+    }, 120);
+    return () => clearTimeout(timer);
+  });
+
   async function handleFile(selected: File | null) {
+    const token = ++fileToken;
     errors = [];
     output = null;
     confirmed = false;
     fileError = null;
+    resetFilterCount();
     if (!selected) {
       file = null;
       bytes = null;
@@ -60,15 +130,22 @@
       return;
     }
     file = selected;
+    bytes = null;
     stats = null;
     status = 'reading';
     statusMessage = 'Reading file…';
     try {
       const data = await fileToBytes(selected);
+      if (token !== fileToken) {
+        return;
+      }
       if (data.byteLength > MAX_FILE_BYTES) {
         throw new CoreError('FILE_TOO_LARGE', 'The file exceeds the 2 MiB limit.');
       }
       const summary = await client.parseWatchlist({ filename: selected.name, bytes: data });
+      if (token !== fileToken) {
+        return;
+      }
       bytes = data;
       stats = summary;
       status = 'ready';
@@ -77,23 +154,31 @@
         statusMessage = `Loaded imported file. Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`;
       }
     } catch (err) {
+      if (token !== fileToken) {
+        return;
+      }
       bytes = null;
       stats = null;
       status = 'error';
+      resetFilterCount();
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
       fileError = message;
+      errors = [{ id: 'random-watchlist-file', text: message }];
       statusMessage = `Could not read the file: ${message}`;
     }
   }
 
   function handleFileError(message: string) {
+    fileToken += 1;
     file = null;
     bytes = null;
     stats = null;
     output = null;
     confirmed = false;
     status = 'error';
+    resetFilterCount();
     fileError = message;
+    errors = [{ id: 'random-watchlist-file', text: message }];
     statusMessage = `The file was not accepted: ${message}`;
   }
 
@@ -103,6 +188,7 @@
   }
 
   function removeFile() {
+    fileToken += 1;
     file = null;
     bytes = null;
     stats = null;
@@ -111,6 +197,7 @@
     fileError = null;
     errors = [];
     status = 'idle';
+    resetFilterCount();
     statusMessage = 'File removed.';
     void tick().then(() => focusElement('random-watchlist-file'));
   }
@@ -130,7 +217,7 @@
     return value;
   }
 
-  function buildOptions(): { options: RandomRequestOptions | null; validation: SummaryError[] } {
+  function buildFilters(): { filters: Filters; validation: SummaryError[] } {
     const validation: SummaryError[] = [];
     const from = parseYearField(yearFrom);
     const to = parseYearField(yearTo);
@@ -172,6 +259,11 @@
         filters.title_contains = trimmedTitle;
       }
     }
+    return { filters, validation };
+  }
+
+  function buildOptions(): { options: RandomRequestOptions | null; validation: SummaryError[] } {
+    const { filters, validation } = buildFilters();
     const count = Number(sampleCount);
     if (!Number.isInteger(count) || count < 1 || count > MAX_SAMPLE_COUNT) {
       validation.push({
@@ -189,6 +281,17 @@
     return { options, validation };
   }
 
+  function clearFilters() {
+    yearFrom = '';
+    yearTo = '';
+    requireKnownYear = false;
+    titleContains = '';
+    errors = errors.filter(
+      (error) => !['year-from', 'year-to', 'title-contains'].includes(error.id),
+    );
+    statusMessage = 'Filters cleared.';
+  }
+
   async function pick(moveFocus: boolean, prefix = '') {
     if (picking || !file || !bytes || !stats) {
       return;
@@ -204,7 +307,10 @@
     try {
       const result = await client.pickRandom({ filename: file.name, bytes }, options);
       output = result;
-      statusMessage = `${prefix}Picked ${result.results.length} film(s) from ${result.eligible_count} matching film(s).`;
+      const pickedTitles = result.results
+        .map((film) => `${film.title} (${film.year !== null ? film.year : 'Year unknown'})`)
+        .join(', ');
+      statusMessage = `${prefix}Picked ${result.results.length} film(s) from ${result.eligible_count} matching film(s): ${pickedTitles}.`;
       if (moveFocus) {
         await tick();
         focusFirstResultHeading('result-heading-');
@@ -213,6 +319,26 @@
       output = null;
       const code = err instanceof CoreError ? err.code : 'INTERNAL_ERROR';
       const message = err instanceof CoreError ? err.message : 'The pick could not be completed.';
+      if (code === 'INSUFFICIENT_ELIGIBLE_FILMS') {
+        const { filters, validation: filterValidation } = buildFilters();
+        if (filterValidation.length === 0) {
+          try {
+            const eligible = await client.countEligible(
+              { filename: file.name, bytes },
+              Object.keys(filters).length > 0 ? filters : undefined,
+            );
+            if (eligible === 0) {
+              filteredCount = 0;
+              filterCountAnnounced = true;
+              errors = [{ id: 'year-from', text: 'No films match these filters.' }];
+              statusMessage = 'No films match these filters.';
+              return;
+            }
+          } catch {
+            // Fall through to the generic error mapping below.
+          }
+        }
+      }
       errors = [
         {
           id: code === 'INSUFFICIENT_ELIGIBLE_FILMS' ? 'sample-count' : 'random-watchlist-file',
@@ -274,8 +400,17 @@
       </p>
     {/if}
 
-    <details>
-      <summary>Filters and options</summary>
+    {#if hasFilms && filteredCount === 0}
+      <div class="empty-state" id="zero-filter-state">
+        <p>No films match these filters.</p>
+        <button type="button" class="secondary" id="clear-filters-button" onclick={clearFilters}>
+          Clear filters
+        </button>
+      </div>
+    {/if}
+
+    <details id="filters-section">
+      <summary>Filters</summary>
       <div class="inline-controls">
         <div class="field-group">
           <label for="year-from">Released from</label>
@@ -286,7 +421,12 @@
             max="9999"
             placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
             bind:value={yearFrom}
+            aria-invalid={fieldError('year-from') ? 'true' : undefined}
+            aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
           />
+          {#if fieldError('year-from')}
+            <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
+          {/if}
         </div>
         <div class="field-group">
           <label for="year-to">Released to</label>
@@ -297,11 +437,26 @@
             max="9999"
             placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
             bind:value={yearTo}
+            aria-invalid={fieldError('year-to') ? 'true' : undefined}
+            aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
           />
+          {#if fieldError('year-to')}
+            <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
+          {/if}
         </div>
         <div class="field-group">
           <label for="title-contains">Title contains</label>
-          <input id="title-contains" type="text" maxlength="100" bind:value={titleContains} />
+          <input
+            id="title-contains"
+            type="text"
+            maxlength="100"
+            bind:value={titleContains}
+            aria-invalid={fieldError('title-contains') ? 'true' : undefined}
+            aria-describedby={fieldError('title-contains') ? 'title-contains-error' : undefined}
+          />
+          {#if fieldError('title-contains')}
+            <p id="title-contains-error" class="field-error">{fieldError('title-contains')}</p>
+          {/if}
         </div>
       </div>
       <div class="field-group">
@@ -314,6 +469,11 @@
         Watchlist years run from {stats.year_min ?? 'unknown'} to {stats.year_max ?? 'unknown'} and
         options apply when you pick.
       </p>
+      <p class="hint" id="filter-match-count">
+        {filteredCount !== null
+          ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
+          : ''}
+      </p>
     </details>
 
     <div class="field-group">
@@ -325,11 +485,15 @@
         max={MAX_SAMPLE_COUNT}
         step="1"
         bind:value={sampleCount}
-        aria-describedby="sample-count-hint"
+        aria-describedby={fieldError('sample-count') ? 'sample-count-hint sample-count-error' : 'sample-count-hint'}
+        aria-invalid={fieldError('sample-count') ? 'true' : undefined}
       />
       <p id="sample-count-hint" class="hint">
         Default is 1. Each roll is an independent random draw, not a rotation through the list.
       </p>
+      {#if fieldError('sample-count')}
+        <p id="sample-count-error" class="field-error">{fieldError('sample-count')}</p>
+      {/if}
     </div>
 
     <div class="actions">
@@ -346,7 +510,6 @@
         <h2 id="results-heading">
           Your pick{output.results.length > 1 ? 's' : ''}
         </h2>
-        <p class="hint">{output.results.length} of {output.eligible_count} matching film(s) · from {displayFilename}</p>
         {#each output.results as result, index}
           <article class="result-card">
             <h2 id={`result-heading-${index}`} tabindex="-1">

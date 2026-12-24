@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { playwright } from '@vitest/browser-playwright';
 import type { Plugin } from 'vite';
 import { defineConfig, mergeConfig } from 'vitest/config';
-import viteConfig from './vite.config';
+import viteConfig from './vite.config.ts';
 
 const wasmDir = resolve(import.meta.dirname, 'public/wasm');
 const wasmModule = resolve(wasmDir, 'toolboxd_wasm.js');
@@ -18,9 +18,11 @@ function serveWasmPublic(): Plugin {
     name: 'serve-wasm-public',
     enforce: 'pre',
     resolveId(id) {
-      if (id.startsWith('/wasm/')) {
-        const file = resolve(wasmDir, id.slice('/wasm/'.length));
-        return existsSync(file) ? file : null;
+      for (const prefix of ['/wasm/', '/test-base/wasm/']) {
+        if (id.startsWith(prefix)) {
+          const file = resolve(wasmDir, id.slice(prefix.length));
+          return existsSync(file) ? file : null;
+        }
       }
       return null;
     },
