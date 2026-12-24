@@ -1,11 +1,16 @@
+#![forbid(unsafe_code)]
+
 //! Browser boundary: JSON in, JSON out, no panics across the boundary.
 
 use js_sys::{Array, Uint8Array};
+use toolboxd_core::limits::{
+    MAX_FILES_GROUP, MAX_FILE_BYTES, MAX_TOTAL_ROWS_GROUP, MIN_FILES_GROUP,
+};
 use toolboxd_core::{
     CoreError, CoreErrorBody, ParticipantInput, SeedError, SeedSource,
     capabilities as core_capabilities, compare_watchlists as core_compare_watchlists,
-    parse_group_options_json, parse_random_options_json, parse_watchlist as core_parse_watchlist,
-    pick_random as core_pick_random,
+    count_eligible as core_count_eligible, parse_group_options_json, parse_random_options_json,
+    parse_watchlist as core_parse_watchlist, pick_random as core_pick_random,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -42,6 +47,20 @@ pub fn parse_watchlist(bytes: &[u8], filename: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn count_eligible(bytes: &[u8], filename: &str, options_json: &str) -> String {
+    let result = (|| -> Result<String, CoreError> {
+        let options = parse_random_options_json(options_json)?;
+        let parsed = core_parse_watchlist(bytes, filename)?;
+        let count = core_count_eligible(&parsed, options.filters.as_ref())?;
+        Ok(to_json(&count))
+    })();
+    match result {
+        Ok(json) => json,
+        Err(err) => error_json(&err),
+    }
+}
+
+#[wasm_bindgen]
 pub fn pick_random(bytes: &[u8], filename: &str, options_json: &str) -> String {
     let result = (|| -> Result<String, CoreError> {
         let options = parse_random_options_json(options_json)?;
@@ -61,30 +80,76 @@ fn extract_label(value: &JsValue) -> Result<String, CoreError> {
         .ok_or_else(|| CoreError::InvalidLabel("labels must be text".to_owned()))
 }
 
+fn extract_filename(value: &JsValue) -> Result<String, CoreError> {
+    value
+        .as_string()
+        .ok_or_else(|| CoreError::InvalidMultipart("filenames must be text".to_owned()))
+}
+
 fn extract_bytes(value: &JsValue) -> Result<Vec<u8>, CoreError> {
     let view = value.dyn_ref::<Uint8Array>().ok_or_else(|| {
         CoreError::InvalidMultipart("watchlist files must be byte arrays".to_owned())
     })?;
+    if view.length() as usize > MAX_FILE_BYTES {
+        return Err(CoreError::FileTooLarge {
+            limit: MAX_FILE_BYTES,
+        });
+    }
     Ok(view.to_vec())
 }
 
 #[wasm_bindgen]
-pub fn compare_watchlists(files: Array, labels: Array, options_json: &str) -> String {
+pub fn compare_watchlists(
+    files: Array,
+    labels: Array,
+    filenames: Array,
+    options_json: &str,
+) -> String {
     let result = (|| -> Result<String, CoreError> {
         let file_values: Vec<JsValue> = files.iter().collect();
         let label_values: Vec<JsValue> = labels.iter().collect();
+        let filename_values: Vec<JsValue> = filenames.iter().collect();
         if file_values.len() != label_values.len() {
             return Err(CoreError::LabelCountMismatch {
                 labels: label_values.len(),
                 files: file_values.len(),
             });
         }
+        if file_values.len() != filename_values.len() {
+            return Err(CoreError::InvalidMultipart(
+                "filename count must match file count".to_owned(),
+            ));
+        }
+        if file_values.len() < MIN_FILES_GROUP {
+            return Err(CoreError::InsufficientParticipants {
+                count: file_values.len(),
+                min: MIN_FILES_GROUP,
+            });
+        }
+        if file_values.len() > MAX_FILES_GROUP {
+            return Err(CoreError::TooManyFiles {
+                count: file_values.len(),
+                max: MAX_FILES_GROUP,
+            });
+        }
         let options = parse_group_options_json(options_json)?;
         let mut participants: Vec<ParticipantInput> = Vec::with_capacity(file_values.len());
-        for (file_value, label_value) in file_values.iter().zip(label_values.iter()) {
+        let mut total_rows = 0usize;
+        for ((file_value, label_value), filename_value) in file_values
+            .iter()
+            .zip(label_values.iter())
+            .zip(filename_values.iter())
+        {
             let label = extract_label(label_value)?;
+            let filename = extract_filename(filename_value)?;
             let bytes = extract_bytes(file_value)?;
-            let parsed = core_parse_watchlist(&bytes, "watchlist.csv")?;
+            let parsed = core_parse_watchlist(&bytes, &filename)?;
+            total_rows += parsed.stats.row_count;
+            if total_rows > MAX_TOTAL_ROWS_GROUP {
+                return Err(CoreError::TooManyRows {
+                    limit: MAX_TOTAL_ROWS_GROUP,
+                });
+            }
             participants.push(ParticipantInput { label, parsed });
         }
         let output = core_compare_watchlists(&participants, &options)?;
