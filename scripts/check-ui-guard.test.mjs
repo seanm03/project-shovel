@@ -120,9 +120,11 @@ test('strips HTML comments ending with --> and --!>', () => {
   );
 });
 
-test('recognizes script and style end tags with whitespace in Svelte files', () => {
+test('recognizes script and style end tags with whitespace or attributes in Svelte files', () => {
   const scriptEnd = "<script>const s = 'style: red';</script >\n<p>ok</p>";
   assert.deepEqual(rules(scanSourceFile('web/src/App.svelte', scriptEnd)), []);
+  const scriptAttrs = "<script>const s = 'style: red';</script\t\n bar>\n<p>ok</p>";
+  assert.deepEqual(rules(scanSourceFile('web/src/App.svelte', scriptAttrs)), []);
   const styleEnd = '<p>ok</p>\n<style>.x { color: #ffffff; }</style >';
   assert.deepEqual(rules(scanSourceFile('web/src/App.svelte', styleEnd)), ['raw-color']);
 });

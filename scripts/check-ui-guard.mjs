@@ -215,8 +215,8 @@ export function scanSourceFile(file, content) {
     return findings;
   }
   if (normalizedFile.endsWith('.svelte')) {
-    const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
-    const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+    const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi;
+    const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
     styleRegex.lastIndex = 0;
     let styleMatch;
     while ((styleMatch = styleRegex.exec(rawText)) !== null) {
@@ -227,8 +227,8 @@ export function scanSourceFile(file, content) {
       scanCommonText(normalizedFile, styleLines, findings, rawLines);
     }
     const markup = rawText
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (match) => match.replace(/[^\n]/g, ' '))
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (match) => match.replace(/[^\n]/g, ' '));
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, (match) => match.replace(/[^\n]/g, ' '))
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, (match) => match.replace(/[^\n]/g, ' '));
     const markupLines = stripHtmlComments(markup).split(/\r?\n/);
     scanCommonText(normalizedFile, markupLines, findings, rawLines, { markup: true });
     scriptRegex.lastIndex = 0;
