@@ -224,7 +224,10 @@ pub fn error_code(body: &[u8]) -> String {
 }
 
 pub fn assert_json_content_type(headers: &HeaderMap) {
-    assert_eq!(header_value(headers, "content-type").as_deref(), Some("application/json"));
+    assert_eq!(
+        header_value(headers, "content-type").as_deref(),
+        Some("application/json")
+    );
 }
 
 pub fn assert_error(

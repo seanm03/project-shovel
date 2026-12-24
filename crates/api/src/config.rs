@@ -71,20 +71,30 @@ impl ApiConfig {
 
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.request_timeout.is_zero() {
-            return Err(ConfigError::new("request timeout must be greater than zero"));
+            return Err(ConfigError::new(
+                "request timeout must be greater than zero",
+            ));
         }
         if self.request_body_limit == 0 {
-            return Err(ConfigError::new("request body limit must be greater than zero"));
+            return Err(ConfigError::new(
+                "request body limit must be greater than zero",
+            ));
         }
         if self.max_concurrency == 0 {
-            return Err(ConfigError::new("max concurrency must be greater than zero"));
+            return Err(ConfigError::new(
+                "max concurrency must be greater than zero",
+            ));
         }
         if self.rate_limit_period_seconds == 0 || self.rate_limit_burst == 0 {
-            return Err(ConfigError::new("rate limit period and burst must be greater than zero"));
+            return Err(ConfigError::new(
+                "rate limit period and burst must be greater than zero",
+            ));
         }
         for origin in &self.allowed_origins {
             if !is_valid_origin(origin) {
-                return Err(ConfigError::new("allowed origins must be exact http(s) origins"));
+                return Err(ConfigError::new(
+                    "allowed origins must be exact http(s) origins",
+                ));
             }
         }
         Ok(())
@@ -102,7 +112,9 @@ pub fn parse_allowed_origins(raw: Option<&str>) -> Result<Vec<String>, ConfigErr
             continue;
         }
         if !is_valid_origin(trimmed) {
-            return Err(ConfigError::new("allowed origins must be exact http(s) origins"));
+            return Err(ConfigError::new(
+                "allowed origins must be exact http(s) origins",
+            ));
         }
         if !origins.iter().any(|origin| origin == trimmed) {
             origins.push(trimmed.to_owned());
@@ -181,7 +193,10 @@ mod tests {
             "ftp://app.example.test",
             "not-an-origin",
         ] {
-            assert!(parse_allowed_origins(Some(raw)).is_err(), "expected {raw} failed");
+            assert!(
+                parse_allowed_origins(Some(raw)).is_err(),
+                "expected {raw} failed"
+            );
         }
     }
 

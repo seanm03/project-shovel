@@ -48,10 +48,7 @@ fn parse_request(fixture_name: &str, filename: &str) -> Request<Body> {
 
 fn options_request(path: &str, fixture_name: &str, options: &str) -> Request<Body> {
     let bytes = fixture(fixture_name);
-    let parts = [
-        Part::file("watchlist.csv", &bytes),
-        Part::options(options),
-    ];
+    let parts = [Part::file("watchlist.csv", &bytes), Part::options(options)];
     multipart_request(path, &parts)
 }
 
@@ -80,9 +77,18 @@ async fn health_returns_ok_with_security_headers() {
     assert_eq!(status, StatusCode::OK);
     assert_json_content_type(&headers);
     assert_eq!(json_body(&body), json!({ "status": "ok" }));
-    assert_eq!(header_value(&headers, "cache-control").as_deref(), Some("no-store"));
-    assert_eq!(header_value(&headers, "x-content-type-options").as_deref(), Some("nosniff"));
-    assert_eq!(header_value(&headers, "referrer-policy").as_deref(), Some("no-referrer"));
+    assert_eq!(
+        header_value(&headers, "cache-control").as_deref(),
+        Some("no-store")
+    );
+    assert_eq!(
+        header_value(&headers, "x-content-type-options").as_deref(),
+        Some("nosniff")
+    );
+    assert_eq!(
+        header_value(&headers, "referrer-policy").as_deref(),
+        Some("no-referrer")
+    );
 }
 
 #[tokio::test]
@@ -103,7 +109,10 @@ async fn parse_valid_watchlist_matches_core_stats() {
     let expected = parse_watchlist(&fixture("valid_small.csv"), "watchlist.csv")
         .expect("core parse")
         .stats;
-    assert_eq!(json_body(&body), serde_json::to_value(expected).expect("stats"));
+    assert_eq!(
+        json_body(&body),
+        serde_json::to_value(expected).expect("stats")
+    );
     let parsed = json_body(&body);
     assert_eq!(parsed["row_count"], 5);
     assert_eq!(parsed["requires_confirmation"].as_bool(), Some(false));
@@ -121,7 +130,10 @@ async fn parse_renamed_watchlist_requires_confirmation_and_basename() {
     let request = parse_request("valid_small.csv", "watchlist-2026.csv");
     let (status, _, body) = call_default(request).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(json_body(&body)["requires_confirmation"].as_bool(), Some(false));
+    assert_eq!(
+        json_body(&body)["requires_confirmation"].as_bool(),
+        Some(false)
+    );
 }
 
 #[tokio::test]
@@ -175,8 +187,13 @@ async fn parse_rejects_malformed_and_invalid_inputs() {
         "INVALID_UTF8",
     )
     .await;
-    assert_parse_error("ratings.csv", "ratings.csv", StatusCode::BAD_REQUEST, "WRONG_EXPORT_TYPE")
-        .await;
+    assert_parse_error(
+        "ratings.csv",
+        "ratings.csv",
+        StatusCode::BAD_REQUEST,
+        "WRONG_EXPORT_TYPE",
+    )
+    .await;
     assert_parse_error(
         "missing_uri_column.csv",
         "watchlist.csv",
@@ -190,7 +207,13 @@ async fn parse_rejects_malformed_and_invalid_inputs() {
 async fn parse_missing_columns_has_details_and_never_echoes_input() {
     let request = parse_request("missing_uri_column.csv", "secret-file-name.csv");
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "MISSING_COLUMNS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "MISSING_COLUMNS",
+    );
     let parsed = json_body(&body);
     assert_eq!(parsed["error"]["details"], json!(["Letterboxd URI"]));
     let body_text = text(&body);
@@ -215,7 +238,13 @@ async fn non_multipart_content_type_returns_415() {
 async fn missing_boundary_returns_invalid_multipart() {
     let request = post_request("/api/v1/watchlist/parse", "multipart/form-data", b"");
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_MULTIPART");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_MULTIPART",
+    );
 }
 
 #[tokio::test]
@@ -225,12 +254,24 @@ async fn multipart_field_validation_errors() {
     let parts = [Part::nameless_file(&bytes)];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_MULTIPART");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_MULTIPART",
+    );
 
     let parts = [Part::raw("evil_field", b"secret-value")];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_MULTIPART");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_MULTIPART",
+    );
     assert!(!text(&body).contains("evil_field"));
     assert!(!text(&body).contains("secret-value"));
 
@@ -241,22 +282,46 @@ async fn multipart_field_validation_errors() {
     ];
     let request = multipart_request("/api/v1/random-picker", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "UNEXPECTED_FIELD");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "UNEXPECTED_FIELD",
+    );
 
     let parts = [Part::file("watchlist.csv", &bytes), Part::label("Alice")];
     let request = multipart_request("/api/v1/random-picker", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "UNEXPECTED_FIELD");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "UNEXPECTED_FIELD",
+    );
 
     let parts = [Part::options("{}")];
     let request = multipart_request("/api/v1/random-picker", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "MISSING_REQUIRED_FIELD");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "MISSING_REQUIRED_FIELD",
+    );
 
     let parts = [Part::file("watchlist.csv", &bytes), Part::options("{}")];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "UNEXPECTED_FIELD");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "UNEXPECTED_FIELD",
+    );
 }
 
 #[tokio::test]
@@ -268,7 +333,13 @@ async fn parse_rejects_multiple_watchlist_files() {
     ];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "TOO_MANY_FILES");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "TOO_MANY_FILES",
+    );
 }
 
 #[tokio::test]
@@ -276,7 +347,13 @@ async fn options_over_limit_is_rejected() {
     let options = " ".repeat(MAX_OPTIONS_BYTES + 1);
     let request = options_request("/api/v1/random-picker", "valid_small.csv", &options);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 }
 
 #[tokio::test]
@@ -285,7 +362,13 @@ async fn file_over_limit_returns_413_file_too_large() {
     let parts = [Part::file("watchlist.csv", &data)];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "FILE_TOO_LARGE",
+    );
 }
 
 #[tokio::test]
@@ -296,7 +379,13 @@ async fn request_body_over_limit_returns_413_envelope() {
     };
     let request = parse_request("valid_small.csv", "watchlist.csv");
     let (status, headers, body) = call_with(config, request).await;
-    assert_error(status, &headers, &body, StatusCode::PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "REQUEST_TOO_LARGE",
+    );
 }
 
 #[tokio::test]
@@ -310,13 +399,21 @@ async fn count_eligible_applies_filters() {
     assert_eq!(json_body(&body), json!(5));
 
     let options = "{\"filters\":{\"year_from\":2003,\"year_to\":2004}}";
-    let request = options_request("/api/v1/watchlist/count-eligible", "valid_small.csv", options);
+    let request = options_request(
+        "/api/v1/watchlist/count-eligible",
+        "valid_small.csv",
+        options,
+    );
     let (status, _, body) = call_default(request).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json_body(&body), json!(2));
 
     let options = "{\"filters\":{\"decades\":[1990]}}";
-    let request = options_request("/api/v1/watchlist/count-eligible", "valid_small.csv", options);
+    let request = options_request(
+        "/api/v1/watchlist/count-eligible",
+        "valid_small.csv",
+        options,
+    );
     let (status, _, body) = call_default(request).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json_body(&body), json!(1));
@@ -325,9 +422,19 @@ async fn count_eligible_applies_filters() {
 #[tokio::test]
 async fn count_eligible_rejects_invalid_options() {
     let options = "{\"filters\":{\"year_from\":2004,\"year_to\":2000}}";
-    let request = options_request("/api/v1/watchlist/count-eligible", "valid_small.csv", options);
+    let request = options_request(
+        "/api/v1/watchlist/count-eligible",
+        "valid_small.csv",
+        options,
+    );
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 
     let request = options_request(
         "/api/v1/watchlist/count-eligible",
@@ -335,7 +442,13 @@ async fn count_eligible_rejects_invalid_options() {
         "{not-json}",
     );
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 }
 
 #[tokio::test]
@@ -353,7 +466,10 @@ async fn random_picker_seeded_output_matches_core() {
         filters: None,
     };
     let expected = pick_random(&parsed, &request_options, &NativeSeedSource).expect("core pick");
-    assert_eq!(json_body(&body), serde_json::to_value(&expected).expect("random output"));
+    assert_eq!(
+        json_body(&body),
+        serde_json::to_value(&expected).expect("random output")
+    );
     let output = json_body(&body);
     assert_eq!(output["seed"], "123456789");
     assert_eq!(output["results"].as_array().map(Vec::len), Some(3));
@@ -383,7 +499,13 @@ async fn random_picker_error_paths() {
         "{\"sample_count\":0}",
     );
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 
     let request = options_request(
         "/api/v1/random-picker",
@@ -403,7 +525,13 @@ async fn random_picker_error_paths() {
     let parts = [Part::file("watchlist.csv", &empty)];
     let request = multipart_request("/api/v1/random-picker", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::UNPROCESSABLE_ENTITY, "NO_VALID_FILMS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "NO_VALID_FILMS",
+    );
 }
 
 #[tokio::test]
@@ -436,7 +564,10 @@ async fn group_two_participants_matches_core() {
         &GroupRequestOptions::default(),
     )
     .expect("core compare");
-    assert_eq!(json_body(&body), serde_json::to_value(&expected).expect("group output"));
+    assert_eq!(
+        json_body(&body),
+        serde_json::to_value(&expected).expect("group output")
+    );
     let parsed = json_body(&body);
     assert_eq!(parsed["participant_count"], 2);
     assert_eq!(parsed["match_count"], 3);
@@ -491,7 +622,13 @@ async fn group_rejects_eleven_participants() {
         parts.push(Part::label(&format!("P{index}")));
     }
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "TOO_MANY_FILES");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "TOO_MANY_FILES",
+    );
 }
 
 #[tokio::test]
@@ -505,7 +642,13 @@ async fn group_label_validation_errors() {
         Part::label("Alice"),
     ];
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "LABEL_COUNT_MISMATCH");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "LABEL_COUNT_MISMATCH",
+    );
 
     let parts = [
         Part::file("group_alice.csv", &alice),
@@ -514,11 +657,23 @@ async fn group_label_validation_errors() {
         Part::label("alice"),
     ];
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "DUPLICATE_PARTICIPANT_LABEL");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "DUPLICATE_PARTICIPANT_LABEL",
+    );
 
     let parts = [Part::file("group_alice.csv", &alice), Part::label("A")];
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INSUFFICIENT_PARTICIPANTS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INSUFFICIENT_PARTICIPANTS",
+    );
 
     let long_label = "x".repeat(51);
     let parts = [
@@ -528,7 +683,13 @@ async fn group_label_validation_errors() {
         Part::label("Bob"),
     ];
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_LABEL");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_LABEL",
+    );
     assert!(!text(&body).contains(&long_label));
 }
 
@@ -555,11 +716,23 @@ async fn group_threshold_errors() {
 
     let request = group_request(&parts, Some("{\"threshold\":1}"));
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 
     let request = group_request(&parts, Some("{not json}"));
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "INVALID_OPTIONS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "INVALID_OPTIONS",
+    );
 }
 
 #[tokio::test]
@@ -572,7 +745,13 @@ async fn group_rejects_total_rows_over_limit() {
         parts.push(Part::label(&format!("P{index}")));
     }
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::PAYLOAD_TOO_LARGE, "TOO_MANY_ROWS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "TOO_MANY_ROWS",
+    );
 }
 
 #[tokio::test]
@@ -581,7 +760,13 @@ async fn parse_rejects_file_over_row_limit() {
     let parts = [Part::file("watchlist.csv", &bytes)];
     let request = multipart_request("/api/v1/watchlist/parse", &parts);
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::PAYLOAD_TOO_LARGE, "TOO_MANY_ROWS");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "TOO_MANY_ROWS",
+    );
 }
 
 #[tokio::test]
@@ -597,7 +782,13 @@ async fn group_parse_error_does_not_echo_input() {
         Part::label("Other"),
     ];
     let (status, headers, body) = call_default(group_request(&parts, None)).await;
-    assert_error(status, &headers, &body, StatusCode::BAD_REQUEST, "MALFORMED_CSV");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::BAD_REQUEST,
+        "MALFORMED_CSV",
+    );
     let body_text = text(&body);
     assert!(!body_text.contains("Secret"));
     assert!(!body_text.contains("secret-"));
@@ -612,13 +803,25 @@ async fn unknown_route_returns_404_envelope() {
 #[tokio::test]
 async fn method_not_allowed_returns_405_envelope_with_allow() {
     let (status, headers, body) = call_default(get_request("/api/v1/random-picker")).await;
-    assert_error(status, &headers, &body, StatusCode::METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "METHOD_NOT_ALLOWED",
+    );
     let allow = header_value(&headers, "allow").expect("allow header");
     assert!(allow.contains("POST"));
 
     let request = post_request("/api/v1/health", "application/json", b"{}");
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "METHOD_NOT_ALLOWED",
+    );
     let allow = header_value(&headers, "allow").expect("allow header");
     assert!(allow.contains("GET"));
 }
@@ -628,7 +831,10 @@ async fn request_timeout_returns_408_envelope() {
     let timeout_layer =
         TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_millis(20));
     let app = Router::new()
-        .route("/slow", get(|| async { std::future::pending::<()>().await }))
+        .route(
+            "/slow",
+            get(|| async { std::future::pending::<()>().await }),
+        )
         .layer(
             ServiceBuilder::new()
                 .layer(from_fn(normalize_error_envelopes))
@@ -640,7 +846,13 @@ async fn request_timeout_returns_408_envelope() {
         .body(Body::empty())
         .expect("request builds");
     let (status, headers, body) = send(app, request).await;
-    assert_error(status, &headers, &body, StatusCode::REQUEST_TIMEOUT, "REQUEST_TIMEOUT");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::REQUEST_TIMEOUT,
+        "REQUEST_TIMEOUT",
+    );
 }
 
 #[tokio::test]
@@ -654,7 +866,13 @@ async fn rate_limit_returns_429_json_with_retry_after() {
     let (first_status, _, _) = send(app.clone(), get_request("/api/v1/health")).await;
     assert_eq!(first_status, StatusCode::OK);
     let (second_status, headers, body) = send(app, get_request("/api/v1/health")).await;
-    assert_error(second_status, &headers, &body, StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED");
+    assert_error(
+        second_status,
+        &headers,
+        &body,
+        StatusCode::TOO_MANY_REQUESTS,
+        "RATE_LIMITED",
+    );
     let retry_after = header_value(&headers, "retry-after").expect("retry-after header");
     let seconds: u64 = retry_after.parse().expect("retry-after is numeric");
     assert!(seconds >= 1);
@@ -664,7 +882,13 @@ async fn rate_limit_returns_429_json_with_retry_after() {
 async fn missing_connect_info_returns_internal_error_envelope() {
     let request = get_request_without_connect_info("/api/v1/health");
     let (status, headers, body) = call_default(request).await;
-    assert_error(status, &headers, &body, StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR");
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "INTERNAL_ERROR",
+    );
 }
 
 #[tokio::test]

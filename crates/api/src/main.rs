@@ -20,8 +20,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let bind_addr =
-        std::env::var("API_BIND_ADDR").unwrap_or_else(|_| DEFAULT_BIND_ADDR.to_owned());
+    let bind_addr = std::env::var("API_BIND_ADDR").unwrap_or_else(|_| DEFAULT_BIND_ADDR.to_owned());
     let addr: SocketAddr = match bind_addr.parse() {
         Ok(addr) => addr,
         Err(_) => {
@@ -39,8 +38,11 @@ async fn main() -> ExitCode {
     let (app, cleanup) = build_router_with_state(config, AppState::default());
     spawn_rate_limit_cleanup(cleanup);
     tracing::info!(target: "toolboxd_api", "api listening");
-    let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal());
+    let serve = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal());
     if serve.await.is_err() {
         tracing::error!(target: "toolboxd_api", "API server stopped with an error");
         return ExitCode::FAILURE;
@@ -64,9 +66,11 @@ fn init_tracing() {
 fn spawn_rate_limit_cleanup(cleanup: RateLimitCleanup) {
     let result = std::thread::Builder::new()
         .name("rate-limit-cleanup".to_owned())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(60));
-            cleanup.retain_recent();
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+                cleanup.retain_recent();
+            }
         });
     if result.is_err() {
         tracing::warn!(target: "toolboxd_api", "rate limit cleanup thread unavailable");

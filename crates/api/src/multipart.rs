@@ -6,7 +6,7 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use toolboxd_core::CoreError;
 use toolboxd_core::limits::{
-    MAX_FILES_GROUP, MAX_FILES_RANDOM, MAX_FILE_BYTES, MAX_LABEL_CHARS, MAX_OPTIONS_BYTES,
+    MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_FILES_RANDOM, MAX_LABEL_CHARS, MAX_OPTIONS_BYTES,
     MAX_REQUEST_BODY_BYTES, MIN_FILES_GROUP,
 };
 
@@ -107,7 +107,11 @@ pub fn require_multipart(
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .map(|media_type| media_type.trim().eq_ignore_ascii_case("multipart/form-data"))
+        .map(|media_type| {
+            media_type
+                .trim()
+                .eq_ignore_ascii_case("multipart/form-data")
+        })
         .unwrap_or(false);
     if !is_multipart {
         return Err(CoreError::UnsupportedMediaType);
@@ -135,7 +139,9 @@ pub async fn read_form(
             break;
         };
         let Some(name) = field.name().map(|name| name.to_owned()) else {
-            return Err(CoreError::InvalidMultipart("multipart field name is missing".to_owned()));
+            return Err(CoreError::InvalidMultipart(
+                "multipart field name is missing".to_owned(),
+            ));
         };
         match name.as_str() {
             "watchlist" => {
@@ -207,7 +213,9 @@ pub async fn read_form(
                 options = Some(text);
             }
             _ => {
-                return Err(CoreError::InvalidMultipart("unknown multipart field".to_owned()));
+                return Err(CoreError::InvalidMultipart(
+                    "unknown multipart field".to_owned(),
+                ));
             }
         }
     }

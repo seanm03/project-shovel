@@ -142,8 +142,14 @@ pub async fn add_security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     response
 }
 
@@ -217,10 +223,14 @@ pub fn normalize_error_response(response: Response, body_limit: usize) -> Respon
     let message = status_error_message(status, body_limit);
     let mut normalized = error_envelope(status, code, &message, Vec::new());
     if let Some(allow) = parts.headers.get(header::ALLOW) {
-        normalized.headers_mut().insert(header::ALLOW, allow.clone());
+        normalized
+            .headers_mut()
+            .insert(header::ALLOW, allow.clone());
     }
     if let Some(retry_after) = parts.headers.get(header::RETRY_AFTER) {
-        normalized.headers_mut().insert(header::RETRY_AFTER, retry_after.clone());
+        normalized
+            .headers_mut()
+            .insert(header::RETRY_AFTER, retry_after.clone());
     }
     normalized
 }
@@ -284,8 +294,14 @@ mod tests {
     #[test]
     fn endpoint_names_are_static_allowlist() {
         assert_eq!(static_endpoint("/api/v1/health"), "health");
-        assert_eq!(static_endpoint("/api/v1/random-picker?title=SecretTitle"), "unknown");
-        assert_eq!(static_endpoint("//evil.example/secret-filename.csv"), "unknown");
+        assert_eq!(
+            static_endpoint("/api/v1/random-picker?title=SecretTitle"),
+            "unknown"
+        );
+        assert_eq!(
+            static_endpoint("//evil.example/secret-filename.csv"),
+            "unknown"
+        );
     }
 
     #[test]
@@ -315,7 +331,10 @@ mod tests {
         assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(is_json_response(&unavailable));
         assert_eq!(
-            unavailable.extensions().get::<ErrorCodeTag>().map(|tag| tag.0),
+            unavailable
+                .extensions()
+                .get::<ErrorCodeTag>()
+                .map(|tag| tag.0),
             Some(CODE_SERVICE_UNAVAILABLE)
         );
     }
@@ -325,7 +344,10 @@ mod tests {
         let json = error_envelope(StatusCode::NOT_FOUND, CODE_NOT_FOUND, "static", Vec::new());
         let normalized = normalize_error_response(json, MAX_REQUEST_BODY_BYTES);
         assert_eq!(
-            normalized.extensions().get::<ErrorCodeTag>().map(|tag| tag.0),
+            normalized
+                .extensions()
+                .get::<ErrorCodeTag>()
+                .map(|tag| tag.0),
             Some(CODE_NOT_FOUND)
         );
 
@@ -343,7 +365,10 @@ mod tests {
             Some("POST")
         );
         assert_eq!(
-            normalized.extensions().get::<ErrorCodeTag>().map(|tag| tag.0),
+            normalized
+                .extensions()
+                .get::<ErrorCodeTag>()
+                .map(|tag| tag.0),
             Some(CODE_METHOD_NOT_ALLOWED)
         );
     }

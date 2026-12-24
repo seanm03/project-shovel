@@ -28,9 +28,15 @@ pub fn build_router_with_state(config: ApiConfig, state: AppState) -> (Router, R
     let max_concurrency = config.max_concurrency.max(1);
     let processing = Router::new()
         .route("/api/v1/watchlist/parse", post(handlers::parse_watchlist))
-        .route("/api/v1/watchlist/count-eligible", post(handlers::count_eligible))
+        .route(
+            "/api/v1/watchlist/count-eligible",
+            post(handlers::count_eligible),
+        )
         .route("/api/v1/random-picker", post(handlers::pick_random))
-        .route("/api/v1/group-watchlist", post(handlers::compare_watchlists))
+        .route(
+            "/api/v1/group-watchlist",
+            post(handlers::compare_watchlists),
+        )
         .layer(ConcurrencyLimitLayer::new(max_concurrency));
 
     let router = Router::new()

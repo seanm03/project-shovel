@@ -110,10 +110,8 @@ pub async fn compare_watchlists(
         let mut inputs: Vec<ParticipantInput> = Vec::with_capacity(participants.len());
         let mut total_rows = 0usize;
         for participant in participants {
-            let parsed = core_parse_watchlist(
-                &participant.upload.bytes,
-                &participant.upload.filename,
-            )?;
+            let parsed =
+                core_parse_watchlist(&participant.upload.bytes, &participant.upload.filename)?;
             total_rows += parsed.stats.row_count;
             if total_rows > MAX_TOTAL_ROWS_GROUP {
                 return Err(CoreError::TooManyRows {
