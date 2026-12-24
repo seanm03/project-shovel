@@ -1,0 +1,132 @@
+/* Canonical design tokens: the only source of raw values for Project Shovel UI.
+   A future light theme can override these semantic roles; v1 is dark-first only. */
+:root {
+  color-scheme: dark;
+
+  /* Canvas and surfaces */
+  --color-bg: #0f1419;
+  --color-bg-elevated: #141b22;
+  --color-surface: #1b232b;
+  --color-surface-raised: #222d36;
+  --color-surface-hover: #293642;
+  --color-surface-selected: #123022;
+  --color-surface-disabled: #1a222a;
+  --color-table-header: #141b22;
+  --color-table-zebra: #1e2932;
+
+  /* Borders */
+  --color-border-subtle: #2e3a45;
+  --color-border-control: #6b8091;
+  --color-border-disabled: #4b5a67;
+
+  /* Text */
+  --color-text: #f5f7f8;
+  --color-text-muted: #9aa9b6;
+  --color-text-placeholder: #8d9eac;
+  --color-text-disabled: #8c9ba8;
+
+  /* Green */
+  --color-accent-green: #00e054;
+  --color-accent-green-hover: #31ed75;
+  --color-accent-green-ink: #06150a;
+  --color-green-surface: #0e2b1d;
+  --color-green-text: #62f28f;
+  --color-green-border: #3a9e64;
+
+  /* Orange / warning */
+  --color-warning-surface: #33200d;
+  --color-warning-text: #ffb866;
+  --color-warning-border: #d47a12;
+
+  /* Blue / info */
+  --color-info-surface: #102a3a;
+  --color-info-text: #7fd4ff;
+  --color-info-border: #2e99c9;
+
+  /* Danger / error */
+  --color-danger: #ff7b86;
+  --color-danger-border: #ff6b76;
+  --color-danger-surface: #351a1d;
+  --color-danger-text-soft: #ffb3b3;
+  --color-danger-border-soft: #d44a58;
+
+  /* Chips and links */
+  --color-chip-bg: #26323d;
+  --color-chip-text: #dbe4ea;
+  --color-chip-border: #6f8394;
+  --color-link: #ffffff;
+  --color-link-active: #dbe4ea;
+
+  /* Focus */
+  --color-focus-ring: #ffffff;
+  --color-focus-ring-contrast: #06150a;
+  --color-poster-frame: rgba(255, 255, 255, 0.14);
+  --color-hero-line: rgba(245, 247, 248, 0.18);
+  --color-hero-sprocket: rgba(245, 247, 248, 0.12);
+  --gradient-page: radial-gradient(120% 80% at 100% 0%, rgba(0, 224, 84, 0.06), transparent 55%), var(--color-bg);
+  --gradient-hero-scrim: linear-gradient(90deg, var(--color-bg) 0%, rgba(15, 20, 25, 0.94) 48%, rgba(15, 20, 25, 0.72) 78%, rgba(15, 20, 25, 0.55) 100%);
+  --gradient-hero-base: linear-gradient(135deg, var(--color-bg-elevated), var(--color-surface));
+  --gradient-panel: linear-gradient(160deg, var(--color-surface), var(--color-bg-elevated));
+
+  /* Typography */
+  --font-display: 'Archivo Variable', 'Segoe UI', Roboto, Arial, 'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
+  --font-body: 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans Mono', monospace;
+  --text-display: clamp(2.5rem, 7vw + 0.5rem, 4.5rem);
+  --text-h1: clamp(2rem, 5vw + 0.5rem, 3.5rem);
+  --text-h2: clamp(1.5rem, 2.2vw, 2rem);
+  --text-h3: clamp(1.25rem, 1.8vw, 1.5rem);
+  --text-lead: 1.125rem;
+  --text-small: 0.875rem;
+  --text-caption: 0.8125rem;
+  --text-kicker: 0.75rem;
+  --text-button: 0.8125rem;
+  --text-table-head: 0.75rem;
+  --text-input: 1rem;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-section: clamp(2rem, 5vw, 4rem);
+
+  /* Radii, borders, shadows */
+  --radius-sm: 6px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-hero: 16px;
+  --radius-pill: 999px;
+  --border-hairline: 1px solid var(--color-border-subtle);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px rgba(0, 0, 0, 0.28);
+  --shadow-hero: 0 24px 64px rgba(0, 0, 0, 0.45);
+
+  /* Layout */
+  --content-max: 1180px;
+  --content-text: 68ch;
+  --gutter: clamp(1rem, 4vw, 2rem);
+  --grid-gap: clamp(1rem, 2.5vw, 1.5rem);
+
+  /* Layers and targets */
+  --z-decor: 0;
+  --z-content: 10;
+  --z-header: 200;
+  --z-skip: 300;
+  --target-min: 44px;
+  --target-cta: 48px;
+
+  /* Motion */
+
+  /* Poster palettes (decorative only; never encode metadata) */
+  --poster-0-a: #071b15; --poster-0-b: #123b2a; --poster-0-accent: #00e054; --poster-0-ink: #f5f7f8;
+  --poster-1-a: #1a0c07; --poster-1-b: #3a1b0b; --poster-1-accent: #ff8000; --poster-1-ink: #fff7ed;
+  --poster-2-a: #081321; --poster-2-b: #132f4c; --poster-2-accent: #40bcf4; --poster-2-ink: #f2f8fc;
+  --poster-3-a: #1b0a0d; --poster-3-b: #3d141a; --poster-3-accent: #ff6b76; --poster-3-ink: #fff4f5;
+  --poster-4-a: #140b20; --poster-4-b: #2e1a47; --poster-4-accent: #c59bff; --poster-4-ink: #faf5ff;
+  --poster-5-a: #1c1508; --poster-5-b: #3a2a0c; --poster-5-accent: #ffc857; --poster-5-ink: #fffaf0;
+  --poster-6-a: #071a1c; --poster-6-b: #0f3438; --poster-6-accent: #4fe0cf; --poster-6-ink: #f2fbfa;
+  --poster-7-a: #11161b; --poster-7-b: #28333d; --poster-7-accent: #a9bccb; --poster-7-ink: #f5f7f8;
+}

@@ -1,0 +1,178 @@
+/* Deterministic 2:3 typographic film posters. Palettes are decorative only. */
+.film-poster {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  color: var(--poster-ink);
+  background: linear-gradient(155deg, var(--poster-bg-a), var(--poster-bg-b));
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.film-poster[data-poster-palette='0'] {
+  --poster-bg-a: var(--poster-0-a);
+  --poster-bg-b: var(--poster-0-b);
+  --poster-accent: var(--poster-0-accent);
+  --poster-ink: var(--poster-0-ink);
+}
+
+.film-poster[data-poster-palette='1'] {
+  --poster-bg-a: var(--poster-1-a);
+  --poster-bg-b: var(--poster-1-b);
+  --poster-accent: var(--poster-1-accent);
+  --poster-ink: var(--poster-1-ink);
+}
+
+.film-poster[data-poster-palette='2'] {
+  --poster-bg-a: var(--poster-2-a);
+  --poster-bg-b: var(--poster-2-b);
+  --poster-accent: var(--poster-2-accent);
+  --poster-ink: var(--poster-2-ink);
+}
+
+.film-poster[data-poster-palette='3'] {
+  --poster-bg-a: var(--poster-3-a);
+  --poster-bg-b: var(--poster-3-b);
+  --poster-accent: var(--poster-3-accent);
+  --poster-ink: var(--poster-3-ink);
+}
+
+.film-poster[data-poster-palette='4'] {
+  --poster-bg-a: var(--poster-4-a);
+  --poster-bg-b: var(--poster-4-b);
+  --poster-accent: var(--poster-4-accent);
+  --poster-ink: var(--poster-4-ink);
+}
+
+.film-poster[data-poster-palette='5'] {
+  --poster-bg-a: var(--poster-5-a);
+  --poster-bg-b: var(--poster-5-b);
+  --poster-accent: var(--poster-5-accent);
+  --poster-ink: var(--poster-5-ink);
+}
+
+.film-poster[data-poster-palette='6'] {
+  --poster-bg-a: var(--poster-6-a);
+  --poster-bg-b: var(--poster-6-b);
+  --poster-accent: var(--poster-6-accent);
+  --poster-ink: var(--poster-6-ink);
+}
+
+.film-poster[data-poster-palette='7'] {
+  --poster-bg-a: var(--poster-7-a);
+  --poster-bg-b: var(--poster-7-b);
+  --poster-accent: var(--poster-7-accent);
+  --poster-ink: var(--poster-7-ink);
+}
+
+.film-poster__orb {
+  position: absolute;
+  inset: -18% -20% auto auto;
+  width: 68%;
+  aspect-ratio: 1;
+  background: var(--poster-accent);
+  border-radius: 50%;
+  opacity: 0.22;
+  filter: blur(18px);
+}
+
+.film-poster__rule {
+  position: absolute;
+  inset-block: 12%;
+  inset-inline-start: 10%;
+  width: 3px;
+  background: var(--poster-accent);
+  opacity: 0.8;
+}
+
+.film-poster__frame {
+  position: absolute;
+  inset: 9%;
+  border: 1px solid var(--color-poster-frame);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.film-poster__content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: clamp(12px, 6cqw, 22px);
+}
+
+.film-poster__kicker {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.film-poster__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 9cqw, 2rem);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.film-poster__year {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+}
+
+.film-poster[data-poster-variant='thumb'] {
+  flex: none;
+  width: 56px;
+  border-radius: var(--radius-sm);
+}
+
+.film-poster[data-poster-variant='thumb'] .film-poster__content {
+  gap: 2px;
+  padding: 8px;
+}
+
+.film-poster[data-poster-variant='thumb'] .film-poster__title {
+  font-size: clamp(0.65rem, 12cqw, 0.8rem);
+  line-height: 1.05;
+  letter-spacing: 0;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+@container (max-width: 120px) {
+  .film-poster__kicker,
+  .film-poster__year {
+    display: none;
+  }
+
+  .film-poster__title {
+    font-size: 0.68rem;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+@media (max-width: 599px) {
+  .film-poster[data-poster-variant='thumb'] {
+    width: 40px;
+  }
+}

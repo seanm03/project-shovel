@@ -1,0 +1,39 @@
+Bundled font attribution for Project Shovel
+============================================
+
+Project Shovel self-hosts three variable font families so the site makes no
+third-party font requests. All three are licensed under the SIL Open Font
+License, Version 1.1 (OFL-1.1), reproduced in this directory as OFL-1.1.txt.
+The fonts are separate works and are not relicensed under the project's MIT
+license. The WOFF2 files are unmodified copies from the pinned Fontsource
+packages; they are not sold by themselves.
+
+1. Archivo Variable
+   Package: @fontsource-variable/archivo@5.3.1
+   Source: https://www.npmjs.com/package/@fontsource-variable/archivo/v/5.3.1
+   Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+   License: OFL-1.1 (full text: OFL-1.1.txt; package copy: web/src/assets/fonts/LICENSE-Archivo.txt)
+   Shipped WOFF2 files:
+     web/src/assets/fonts/archivo-latin-wght-normal.woff2
+     web/src/assets/fonts/archivo-latin-ext-wght-normal.woff2
+
+2. DM Sans Variable
+   Package: @fontsource-variable/dm-sans@5.3.1
+   Source: https://www.npmjs.com/package/@fontsource-variable/dm-sans/v/5.3.1
+   Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+   License: OFL-1.1 (full text: OFL-1.1.txt; package copy: web/src/assets/fonts/LICENSE-DM-Sans.txt)
+   Shipped WOFF2 files:
+     web/src/assets/fonts/dm-sans-latin-wght-normal.woff2
+     web/src/assets/fonts/dm-sans-latin-ext-wght-normal.woff2
+
+3. JetBrains Mono Variable
+   Package: @fontsource-variable/jetbrains-mono@5.3.1
+   Source: https://www.npmjs.com/package/@fontsource-variable/jetbrains-mono/v/5.3.1
+   Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+   License: OFL-1.1 (full text: OFL-1.1.txt; package copy: web/src/assets/fonts/LICENSE-JetBrains-Mono.txt)
+   Shipped WOFF2 files:
+     web/src/assets/fonts/jetbrains-mono-latin-wght-normal.woff2
+     web/src/assets/fonts/jetbrains-mono-latin-ext-wght-normal.woff2
+
+These files are served at /licenses/FONTS.txt and /licenses/OFL-1.1.txt on the
+deployed site (base-prefixed on GitHub Pages).
