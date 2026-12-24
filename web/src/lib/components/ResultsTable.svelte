@@ -1,0 +1,85 @@
+<script lang="ts">
+  import FilmPoster from './FilmPoster.svelte';
+  import { isSafeLetterboxdUri, type GroupMatch } from '../core';
+
+  type SortKey = 'overlap' | 'title' | 'year';
+  type SortDirection = 'ascending' | 'descending';
+
+  let {
+    matches,
+    threshold,
+    participantCount,
+    sortKey,
+    sortDir,
+    ontoggle,
+  }: {
+    matches: Array<GroupMatch & { originalIndex: number }>;
+    threshold: number;
+    participantCount: number;
+    sortKey: SortKey;
+    sortDir: SortDirection;
+    ontoggle: (key: SortKey) => void;
+  } = $props();
+
+  function ariaSort(key: SortKey): SortDirection | 'none' {
+    return sortKey === key ? sortDir : 'none';
+  }
+
+  function formatSortHint(key: SortKey): string {
+    if (sortKey !== key) {
+      return '';
+    }
+    return sortDir === 'ascending' ? ' (sorted ascending)' : ' (sorted descending)';
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div class="table-scroll" role="region" aria-label="Overlap results table" tabindex="0">
+  <table>
+    <caption>Films that appear in at least {threshold} of {participantCount} watchlists</caption>
+    <thead>
+      <tr>
+        <th scope="col" aria-sort={ariaSort('title')}>
+          <button type="button" onclick={() => ontoggle('title')}>
+            Film{formatSortHint('title')}
+          </button>
+        </th>
+        <th scope="col" aria-sort={ariaSort('year')}>
+          <button type="button" onclick={() => ontoggle('year')}>
+            Year{formatSortHint('year')}
+          </button>
+        </th>
+        <th scope="col" aria-sort={ariaSort('overlap')}>
+          <button type="button" onclick={() => ontoggle('overlap')}>
+            In #{formatSortHint('overlap')}
+          </button>
+        </th>
+        <th scope="col">Who</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each matches as match (`${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
+        <tr>
+          <td>
+            <div class="ps-film-cell">
+              <FilmPoster title={match.title} year={match.year} variant="thumb" />
+              <span class="ps-film-cell__title">
+                {#if isSafeLetterboxdUri(match.letterboxd_uri)}
+                  <a href={match.letterboxd_uri} target="_blank" rel="noopener noreferrer">
+                    <span dir="auto">{match.title}</span>
+                    <span class="visually-hidden">(opens in a new tab)</span>
+                  </a>
+                {:else}
+                  <strong dir="auto">{match.title}</strong>
+                {/if}
+              </span>
+            </div>
+          </td>
+          <td class="ps-year">{match.year !== null ? match.year : 'Year unknown'}</td>
+          <td><span class="ps-overlap__badge">{match.overlap_count} of {participantCount}</span></td>
+          <td>{#each match.participants as participant, participantIndex}{#if participantIndex > 0}<span class="ps-who__sep">{', '}</span>{/if}<span class="ps-chip">{participant}</span>{/each}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>

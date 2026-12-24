@@ -503,4 +503,70 @@ describe('GroupPage', () => {
     expect(container.textContent).toContain('Found 3 film(s)');
     expect(container.textContent).not.toContain('Found 5 film(s)');
   });
+
+  it('makes the group controls focusable and keeps errors out of the status region', async () => {
+    const { container, compareButton, rowFileInput, rowLabelInput } = renderPage();
+    const controls = byId<HTMLElement>(container, 'group-controls');
+    expect(controls.getAttribute('tabindex')).toBe('-1');
+    controls.focus();
+    expect(document.activeElement).toBe(controls);
+
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await setInputValue(rowLabelInput(1), '   ');
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'Enter a label for participant 1.',
+      );
+    });
+    const status = screen.getByRole('status').textContent ?? '';
+    expect(status).not.toContain('Enter a label');
+    expect(status).not.toContain('Fix the highlighted');
+  });
+
+  it('announces explicitly when editing participants clears visible results', async () => {
+    const { container, rowFileInput, rowLabelInput, compareButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    await setInputValue(rowLabelInput(1), 'Alice');
+    await waitFor(() => {
+      expect(container.querySelector('table')).toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+  });
+
+  it('renders decorative poster thumbnails in the table without img or svg', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    const posters = container.querySelectorAll('.film-poster[data-poster-variant="thumb"]');
+    expect(posters.length).toBe(3);
+    for (const poster of posters) {
+      expect(poster.getAttribute('aria-hidden')).toBe('true');
+      expect(poster.getAttribute('data-poster-placeholder')).toBe('true');
+    }
+    expect(container.querySelector('table img')).toBeNull();
+    expect(container.querySelector('table svg')).toBeNull();
+    expect(container.querySelector('table [style]')).toBeNull();
+  });
 });

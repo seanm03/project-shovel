@@ -4,7 +4,9 @@
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
   import ExportGuidance from '../../lib/components/ExportGuidance.svelte';
-  import FileCard from '../../lib/components/FileCard.svelte';
+  import Hero from '../../lib/components/Hero.svelte';
+  import ParticipantCard from '../../lib/components/ParticipantCard.svelte';
+  import ResultsTable from '../../lib/components/ResultsTable.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
   import {
     CoreError,
@@ -15,7 +17,6 @@
     MIN_FILES_GROUP,
     createCoreClient,
     fileToBytes,
-    isSafeLetterboxdUri,
     unicodeLower,
     type CoreClient,
     type GroupMatch,
@@ -68,6 +69,11 @@
   let sortKey = $state<SortKey>('overlap');
   let sortDir = $state<SortDirection>('descending');
 
+  const heroSubtitle = $derived(
+    client.runsLocally
+      ? 'Upload two to ten watchlist CSV files exported from Letterboxd. Everything is compared in your browser; nothing is uploaded or stored.'
+      : 'Upload two to ten watchlist CSV files exported from Letterboxd. The files are compared by the application.',
+  );
   const unconfirmedRenamed = $derived(
     rows.some((row) => row.stats?.requires_confirmation && !row.confirmed),
   );
@@ -147,10 +153,19 @@
     return errors.find((error) => error.id === id)?.text;
   }
 
-  function invalidateResults() {
+  const CLEARED_NOTICE = 'Results cleared. Compare again to refresh.';
+
+  function withClearNotice(message: string, cleared: boolean): string {
+    return cleared ? `${message} ${CLEARED_NOTICE}` : message;
+  }
+
+  function invalidateResults(): boolean {
     if (output) {
       output = null;
+      statusMessage = CLEARED_NOTICE;
+      return true;
     }
+    return false;
   }
 
   function clampThreshold() {
@@ -216,7 +231,7 @@
     return rows.some((row) => row.id === id);
   }
 
-  async function parseRow(id: number, selected: File) {
+  async function parseRow(id: number, selected: File, cleared = false) {
     const token = (parseTokens.get(id) ?? 0) + 1;
     parseTokens.set(id, token);
     try {
@@ -233,20 +248,24 @@
       }
       updateRow(id, { bytes: data, stats: summary, status: 'ready', error: null });
       const rowLabel = rows.find((row) => row.id === id)?.label.trim() || 'watchlist';
-      statusMessage = `Loaded ${rowLabel}: ${summary.unique_film_count} film(s).`;
+      statusMessage = withClearNotice(
+        `Loaded ${rowLabel}: ${summary.unique_film_count} film(s).`,
+        cleared,
+      );
     } catch (err) {
       if (token !== parseTokens.get(id) || !rowExists(id)) {
         return;
       }
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
       updateRow(id, { bytes: null, stats: null, status: 'error', error: message });
-      statusMessage = `Could not read the file: ${message}`;
+      errors = [{ id: `participant-file-${id}`, text: message }];
+      statusMessage = '';
     }
   }
 
   async function handleRowFile(id: number, selected: File | null) {
     errors = [];
-    invalidateResults();
+    const cleared = invalidateResults();
     invalidateRowParse(id);
     if (!selected) {
       updateRow(id, {
@@ -257,6 +276,9 @@
         error: null,
         confirmed: false,
       });
+      if (!cleared) {
+        statusMessage = '';
+      }
       return;
     }
     const row = rows.find((item) => item.id === id);
@@ -275,12 +297,12 @@
       patch.label = dedupeLabel(filenameStem(selected.name), id);
     }
     updateRow(id, patch);
-    statusMessage = 'Reading file…';
-    await parseRow(id, selected);
+    statusMessage = withClearNotice('Reading file…', cleared);
+    await parseRow(id, selected, cleared);
   }
 
   function handleRowFileError(id: number, message: string) {
-    invalidateResults();
+    const cleared = invalidateResults();
     invalidateRowParse(id);
     updateRow(id, {
       file: null,
@@ -290,13 +312,17 @@
       error: message,
       confirmed: false,
     });
-    statusMessage = `The file was not accepted: ${message}`;
+    errors = [{ id: `participant-file-${id}`, text: message }];
+    statusMessage = cleared ? CLEARED_NOTICE : '';
   }
 
   function handleRowConfirm(id: number, value: boolean) {
-    invalidateResults();
+    const cleared = invalidateResults();
     updateRow(id, { confirmed: value });
-    statusMessage = value ? 'Renamed file confirmed.' : 'Renamed file confirmation cleared.';
+    statusMessage = withClearNotice(
+      value ? 'Renamed file confirmed.' : 'Renamed file confirmation cleared.',
+      cleared,
+    );
   }
 
   function handleLabelInput(id: number, value: string) {
@@ -321,7 +347,7 @@
     if (rows.length <= MIN_FILES_GROUP) {
       return;
     }
-    invalidateResults();
+    const cleared = invalidateResults();
     invalidateRowParse(id);
     parseTokens.delete(id);
     const index = rows.findIndex((row) => row.id === id);
@@ -329,7 +355,7 @@
     rows = rows.filter((row) => row.id !== id);
     clampThreshold();
     errors = [];
-    statusMessage = 'Participant removed.';
+    statusMessage = withClearNotice('Participant removed.', cleared);
     await tick();
     if (neighbour) {
       if (!focusElement(`remove-participant-${neighbour.id}`)) {
@@ -345,7 +371,7 @@
     const files = Array.from(input.files ?? []);
     input.value = '';
     errors = [];
-    invalidateResults();
+    const cleared = invalidateResults();
     if (files.length === 0) {
       return;
     }
@@ -376,7 +402,6 @@
           confirmed: false,
         });
         errors = [...errors, { id: `participant-file-${target.id}`, text: preError }];
-        statusMessage = `The file was not accepted: ${preError}`;
         continue;
       }
       updateRow(target.id, {
@@ -393,7 +418,6 @@
     if (overflow > 0) {
       const message = `Only ${MAX_FILES_GROUP} participants can be added; ${overflow} file(s) were not added.`;
       errors = [...errors, { id: 'group-multi-files', text: message }];
-      statusMessage = message;
     }
     if (assignments.length === 0) {
       if (overflow === 0 && errors.length === 0) {
@@ -402,10 +426,13 @@
       return;
     }
     if (overflow === 0) {
-      statusMessage = 'Reading files…';
+      statusMessage = withClearNotice('Reading files…', cleared);
+    } else if (cleared) {
+      statusMessage = CLEARED_NOTICE;
     }
-    for (const assignment of assignments) {
-      await parseRow(assignment.id, assignment.file);
+    for (let index = 0; index < assignments.length; index += 1) {
+      const assignment = assignments[index];
+      await parseRow(assignment.id, assignment.file, cleared && index === 0);
     }
   }
 
@@ -479,7 +506,7 @@
     }
     if (validation.length > 0) {
       errors = validation;
-      statusMessage = 'Fix the highlighted fields and try again.';
+      statusMessage = '';
       return;
     }
     errors = [];
@@ -512,7 +539,7 @@
           text: message,
         },
       ];
-      statusMessage = `Comparison failed: ${message}`;
+      statusMessage = '';
     } finally {
       comparing = false;
     }
@@ -527,17 +554,6 @@
     }
     const label = key === 'overlap' ? 'overlap count' : key === 'title' ? 'film title' : 'year';
     statusMessage = `Sorted by ${label}, ${sortDir}.`;
-  }
-
-  function ariaSort(key: SortKey): SortDirection | 'none' {
-    return sortKey === key ? sortDir : 'none';
-  }
-
-  function formatSortHint(key: SortKey): string {
-    if (sortKey !== key) {
-      return '';
-    }
-    return sortDir === 'ascending' ? ' (sorted ascending)' : ' (sorted descending)';
   }
 
   async function startOver() {
@@ -556,145 +572,126 @@
 </script>
 
 <AppShell {client} current="group">
-  <h1 id="group-heading" tabindex="-1">Find common films</h1>
-  <p>
-    Upload two to ten watchlist CSV files exported from Letterboxd.
+  <Hero
+    kicker="Compare"
+    title="Group Watchlist Picker"
+    subtitle={heroSubtitle}
+    variant="compare"
+    headingId="group-heading"
+    headingTabindex={-1}
+  />
+
+  <div class="ps-panel">
+    <ErrorSummary {errors} />
+    <StatusRegion message={statusMessage} />
+    <ExportGuidance />
     {#if client.runsLocally}
-      Everything is compared in your browser; nothing is uploaded or stored.
-    {:else}
-      The files are compared by the application.
+      <p class="hint">Files stay in your browser and are never uploaded.</p>
     {/if}
-  </p>
 
-  <ErrorSummary {errors} />
-  <StatusRegion message={statusMessage} />
-  <ExportGuidance />
-  {#if client.runsLocally}
-    <p class="hint">Files stay in your browser and are never uploaded.</p>
-  {/if}
-
-  <ol class="participant-list">
-  {#each rows as row, index (row.id)}
-    <li class="participant-row">
-      <div class="field-group">
-        <label for={`participant-label-${row.id}`}>Label for participant {index + 1}</label>
-        <input
-          id={`participant-label-${row.id}`}
-          type="text"
-          maxlength={MAX_LABEL_CHARS}
-          value={row.label}
-          oninput={(event) => handleLabelInput(row.id, event.currentTarget.value)}
-          aria-invalid={fieldError(`participant-label-${row.id}`) ? 'true' : undefined}
-          aria-describedby={fieldError(`participant-label-${row.id}`)
-            ? `participant-label-${row.id}-error`
-            : undefined}
-        />
-        {#if fieldError(`participant-label-${row.id}`)}
-          <p id={`participant-label-${row.id}-error`} class="field-error">
-            {fieldError(`participant-label-${row.id}`)}
-          </p>
-        {/if}
-      </div>
-
-      <FileCard
-        inputId={`participant-file-${row.id}`}
-        label={`Watchlist CSV for ${row.label.trim() || `participant ${index + 1}`}`}
-        file={row.file}
-        status={row.status}
-        stats={row.stats}
-        error={row.error}
-        confirmed={row.confirmed}
-        onfile={(selected) => {
-          void handleRowFile(row.id, selected);
-        }}
-        onerror={(message) => handleRowFileError(row.id, message)}
-        onconfirm={(value) => handleRowConfirm(row.id, value)}
-      />
-
-      <div class="row-actions">
-        <button
-          type="button"
-          id={`remove-participant-${row.id}`}
-          class="secondary"
-          disabled={rows.length <= MIN_FILES_GROUP}
-          onclick={() => {
+    <ol class="participant-list">
+      {#each rows as row, index (row.id)}
+        <ParticipantCard
+          {row}
+          {index}
+          canRemove={rows.length > MIN_FILES_GROUP}
+          labelError={fieldError(`participant-label-${row.id}`)}
+          onlabel={(value) => handleLabelInput(row.id, value)}
+          onfile={(selected) => {
+            void handleRowFile(row.id, selected);
+          }}
+          onerror={(message) => handleRowFileError(row.id, message)}
+          onconfirm={(value) => handleRowConfirm(row.id, value)}
+          onremove={() => {
             void removeParticipant(row.id);
           }}
-        >Remove participant {index + 1}</button>
+        />
+      {/each}
+    </ol>
+
+    <div class="ps-batch">
+      <div class="actions">
+        <button
+          type="button"
+          id="add-participant-button"
+          class="secondary"
+          onclick={() => {
+            void addParticipant();
+          }}
+          disabled={rows.length >= MAX_FILES_GROUP}>Add participant</button
+        >
       </div>
-    </li>
-  {/each}
-  </ol>
-
-  <div class="actions">
-    <button
-      type="button"
-      id="add-participant-button"
-      onclick={() => {
-        void addParticipant();
-      }}
-      disabled={rows.length >= MAX_FILES_GROUP}>Add participant</button>
-    <label for="group-multi-files">Add CSV files…</label>
-    <input
-      id="group-multi-files"
-      type="file"
-      accept=".csv,text/csv"
-      multiple
-      onchange={handleMultiFiles}
-    />
-  </div>
-  {#if rows.length >= MAX_FILES_GROUP}
-    <p class="hint">Maximum of {MAX_FILES_GROUP} participants reached.</p>
-  {/if}
-  {#if rows.length <= MIN_FILES_GROUP}
-    <p class="hint">At least {MIN_FILES_GROUP} participants are required.</p>
-  {/if}
-
-  <div class="field-group">
-    <label for="overlap-threshold">
-      Show films in at least how many watchlists? (2–{Math.max(MIN_FILES_GROUP, rows.length)})
-    </label>
-    <input
-      id="overlap-threshold"
-      type="number"
-      min="2"
-      max={Math.max(MIN_FILES_GROUP, rows.length)}
-      step="1"
-      bind:value={threshold}
-      onchange={handleThresholdChange}
-      aria-describedby={fieldError('overlap-threshold') ? 'threshold-preview overlap-threshold-error' : 'threshold-preview'}
-      aria-invalid={fieldError('overlap-threshold') ? 'true' : undefined}
-    />
-    <p id="threshold-preview" class="hint">
-      Films that show up in at least {thresholdPreview} of the {rows.length} watchlists
-    </p>
-    {#if fieldError('overlap-threshold')}
-      <p id="overlap-threshold-error" class="field-error">{fieldError('overlap-threshold')}</p>
+      <div class="ps-batch__file">
+        <label for="group-multi-files">Add CSV files…</label>
+        <input
+          id="group-multi-files"
+          type="file"
+          accept=".csv,text/csv"
+          multiple
+          onchange={handleMultiFiles}
+        />
+      </div>
+    </div>
+    {#if rows.length >= MAX_FILES_GROUP}
+      <p class="hint">Maximum of {MAX_FILES_GROUP} participants reached.</p>
     {/if}
-  </div>
-
-  <div class="actions" id="group-controls">
-    <button
-      type="button"
-      id="compare-button"
-      onclick={() => {
-        void runCompare(true);
-      }}
-      disabled={!canCompare}>{comparing ? 'Comparing…' : 'Find common films'}</button>
-    {#if unconfirmedRenamed}
-      <p class="hint">Confirm every renamed file above to enable the comparison.</p>
+    {#if rows.length <= MIN_FILES_GROUP}
+      <p class="hint">At least {MIN_FILES_GROUP} participants are required.</p>
     {/if}
-    <button
-      type="button"
-      id="start-over-button"
-      class="secondary"
-      onclick={() => {
-        void startOver();
-      }}>Start over</button>
+
+    <div class="ps-threshold">
+      <div class="ps-threshold__row">
+        <div class="field-group">
+          <label for="overlap-threshold">
+            Show films in at least how many watchlists? (2–{Math.max(MIN_FILES_GROUP, rows.length)})
+          </label>
+          <input
+            id="overlap-threshold"
+            type="number"
+            min="2"
+            max={Math.max(MIN_FILES_GROUP, rows.length)}
+            step="1"
+            bind:value={threshold}
+            onchange={handleThresholdChange}
+            aria-describedby={fieldError('overlap-threshold') ? 'threshold-preview overlap-threshold-error' : 'threshold-preview'}
+            aria-invalid={fieldError('overlap-threshold') ? 'true' : undefined}
+          />
+        </div>
+        <p id="threshold-preview" class="hint">
+          Films that show up in at least {thresholdPreview} of the {rows.length} watchlists
+        </p>
+      </div>
+      {#if fieldError('overlap-threshold')}
+        <p id="overlap-threshold-error" class="field-error">{fieldError('overlap-threshold')}</p>
+      {/if}
+    </div>
+
+    <div class="actions" id="group-controls" tabindex="-1">
+      <button
+        type="button"
+        id="compare-button"
+        class="primary"
+        onclick={() => {
+          void runCompare(true);
+        }}
+        disabled={!canCompare}>{comparing ? 'Comparing…' : 'Find common films'}</button
+      >
+      {#if unconfirmedRenamed}
+        <p class="hint">Confirm every renamed file above to enable the comparison.</p>
+      {/if}
+      <button
+        type="button"
+        id="start-over-button"
+        class="secondary"
+        onclick={() => {
+          void startOver();
+        }}>Start over</button
+      >
+    </div>
   </div>
 
   {#if output}
-    <section class="results" aria-labelledby="overlap-results-heading">
+    <section class="results ps-results-section" aria-labelledby="overlap-results-heading">
       <h2 id="overlap-results-heading" tabindex="-1">
         Films that show up in at least {output.threshold} of the {output.participant_count} watchlists
       </h2>
@@ -715,51 +712,14 @@
           {/if}
         </div>
       {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <div class="table-scroll" role="region" aria-label="Overlap results table" tabindex="0">
-          <table>
-            <caption>Films that appear in at least {output.threshold} of {output.participant_count} watchlists</caption>
-            <thead>
-              <tr>
-                <th scope="col" aria-sort={ariaSort('title')}>
-                  <button type="button" onclick={() => toggleSort('title')}>
-                    Film{formatSortHint('title')}
-                  </button>
-                </th>
-                <th scope="col" aria-sort={ariaSort('year')}>
-                  <button type="button" onclick={() => toggleSort('year')}>
-                    Year{formatSortHint('year')}
-                  </button>
-                </th>
-                <th scope="col" aria-sort={ariaSort('overlap')}>
-                  <button type="button" onclick={() => toggleSort('overlap')}>
-                    In #{formatSortHint('overlap')}
-                  </button>
-                </th>
-                <th scope="col">Who</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each sortedMatches as match (`${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
-                <tr>
-                  <td>
-                    {#if isSafeLetterboxdUri(match.letterboxd_uri)}
-                      <a href={match.letterboxd_uri} target="_blank" rel="noopener noreferrer">
-                        {match.title}
-                        <span class="visually-hidden">(opens in a new tab)</span>
-                      </a>
-                    {:else}
-                      {match.title}
-                    {/if}
-                  </td>
-                  <td>{match.year !== null ? match.year : 'Year unknown'}</td>
-                  <td>{match.overlap_count}</td>
-                  <td>{match.participants.join(', ')}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+        <ResultsTable
+          matches={sortedMatches}
+          threshold={output.threshold}
+          participantCount={output.participant_count}
+          {sortKey}
+          {sortDir}
+          ontoggle={toggleSort}
+        />
       {/if}
     </section>
   {/if}
