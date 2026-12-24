@@ -1,0 +1,29 @@
+[package]
+name = "toolboxd-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+toolboxd-core = { path = "../crates/core", version = "0.1.0" }
+
+[[bin]]
+name = "parse_watchlist"
+path = "fuzz_targets/parse_watchlist.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "canonical_key"
+path = "fuzz_targets/canonical_key.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

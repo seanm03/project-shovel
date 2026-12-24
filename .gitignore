@@ -13,3 +13,6 @@ web/.vitest/
 docs/launch-checklist.md
 /project-architecture-doc.md
 /.github/skills/project-shovel-ui/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/target/
