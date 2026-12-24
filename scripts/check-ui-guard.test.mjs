@@ -109,6 +109,31 @@ test('honors reasoned allow annotations and rejects empty annotations', () => {
   assert.ok(rules(scanSourceFile('web/src/lib/core/http.ts', empty)).includes('guard-annotation-missing-reason'));
 });
 
+test('strips HTML comments ending with --> and --!>', () => {
+  assert.deepEqual(
+    rules(scanSourceFile('web/index.html', '<!-- <div style="color: red"> -->')),
+    [],
+  );
+  assert.deepEqual(
+    rules(scanSourceFile('web/index.html', '<!-- <div style="color: red"> --!>')),
+    [],
+  );
+});
+
+test('recognizes script and style end tags with whitespace in Svelte files', () => {
+  const scriptEnd = "<script>const s = 'style: red';</script >\n<p>ok</p>";
+  assert.deepEqual(rules(scanSourceFile('web/src/App.svelte', scriptEnd)), []);
+  const styleEnd = '<p>ok</p>\n<style>.x { color: #ffffff; }</style >';
+  assert.deepEqual(rules(scanSourceFile('web/src/App.svelte', styleEnd)), ['raw-color']);
+});
+
+test('treats --!> as an annotation terminator', () => {
+  const text = ['<!-- ui-guard-allow: --!>', 'fetch(url);'].join('\n');
+  assert.ok(
+    rules(scanSourceFile('web/src/lib/core/http.ts', text)).includes('guard-annotation-missing-reason'),
+  );
+});
+
 test('token contract includes required semantic roles and motion tokens', () => {
   const realTokens = readFileSync(new URL('../web/src/styles/tokens.css', import.meta.url), 'utf8');
   assert.deepEqual(checkTokenContract(realTokens), []);

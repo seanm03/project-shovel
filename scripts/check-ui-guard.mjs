@@ -88,7 +88,7 @@ function annotationReason(lines, index) {
     }
     const match = line.match(/ui-guard-allow:\s*(.*)$/);
     if (match) {
-      return match[1].replace(/\*\/|-->/g, '').trim();
+      return match[1].replace(/\*\/|--!?>/g, '').trim();
     }
   }
   return null;
@@ -99,7 +99,7 @@ function stripBlockComments(text) {
 }
 
 function stripHtmlComments(text) {
-  return text.replace(/<!--[\s\S]*?-->/g, (match) => match.replace(/[^\n]/g, ' '));
+  return text.replace(/<!--[\s\S]*?--!?>/g, (match) => match.replace(/[^\n]/g, ' '));
 }
 
 function stripLineComments(lines) {
@@ -215,8 +215,8 @@ export function scanSourceFile(file, content) {
     return findings;
   }
   if (normalizedFile.endsWith('.svelte')) {
-    const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-    const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+    const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
+    const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
     styleRegex.lastIndex = 0;
     let styleMatch;
     while ((styleMatch = styleRegex.exec(rawText)) !== null) {
@@ -227,8 +227,8 @@ export function scanSourceFile(file, content) {
       scanCommonText(normalizedFile, styleLines, findings, rawLines);
     }
     const markup = rawText
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (match) => match.replace(/[^\n]/g, ' '))
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (match) => match.replace(/[^\n]/g, ' '));
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (match) => match.replace(/[^\n]/g, ' '))
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (match) => match.replace(/[^\n]/g, ' '));
     const markupLines = stripHtmlComments(markup).split(/\r?\n/);
     scanCommonText(normalizedFile, markupLines, findings, rawLines, { markup: true });
     scriptRegex.lastIndex = 0;
