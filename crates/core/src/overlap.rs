@@ -559,7 +559,10 @@ mod tests {
         assert!(parse_group_options_json("").is_ok());
     }
 
-    fn film_list(rows: &[(&str, &str, &str)]) -> Vec<u8> {
+    type FilmRow = (&'static str, &'static str, &'static str);
+    type GroupRows = (&'static str, &'static [FilmRow]);
+
+    fn film_list(rows: &[FilmRow]) -> Vec<u8> {
         let mut out = String::from("Date,Name,Year,Letterboxd URI\n");
         for (title, year, uri) in rows {
             out.push_str(&format!("2024-01-01,{title},{year},{uri}\n"));
@@ -567,7 +570,7 @@ mod tests {
         out.into_bytes()
     }
 
-    fn compare_rows(groups: &[(&str, &[(&str, &str, &str)])]) -> GroupWatchlistOutput {
+    fn compare_rows(groups: &[GroupRows]) -> GroupWatchlistOutput {
         let input: Vec<ParticipantInput> = groups
             .iter()
             .map(|(label, rows)| ParticipantInput {
@@ -580,14 +583,14 @@ mod tests {
 
     #[test]
     fn cross_namespace_matching_is_order_independent_when_multiple_codes_conflict() {
-        let rows: &[(&str, &str, &str)] = &[("Ambiguous Film", "2000", "https://boxd.it/aaa1")];
-        let slug: &[(&str, &str, &str)] = &[(
+        let rows: &[FilmRow] = &[("Ambiguous Film", "2000", "https://boxd.it/aaa1")];
+        let slug: &[FilmRow] = &[(
             "Ambiguous Film",
             "2000",
             "https://letterboxd.com/film/ambiguous-film/",
         )];
-        let code_b: &[(&str, &str, &str)] = &[("Ambiguous Film", "2000", "https://boxd.it/bbb2")];
-        let permutations: [[(&str, &[(&str, &str, &str)]); 3]; 3] = [
+        let code_b: &[FilmRow] = &[("Ambiguous Film", "2000", "https://boxd.it/bbb2")];
+        let permutations: [[GroupRows; 3]; 3] = [
             [("A", rows), ("Slug", slug), ("B", code_b)],
             [("Slug", slug), ("A", rows), ("B", code_b)],
             [("A", rows), ("B", code_b), ("Slug", slug)],
@@ -602,8 +605,8 @@ mod tests {
 
     #[test]
     fn cross_namespace_single_code_and_slug_merge_regardless_of_order() {
-        let code: &[(&str, &str, &str)] = &[("Parasite", "2019", "https://boxd.it/para19")];
-        let slug: &[(&str, &str, &str)] = &[(
+        let code: &[FilmRow] = &[("Parasite", "2019", "https://boxd.it/para19")];
+        let slug: &[FilmRow] = &[(
             "Parasite",
             "2019",
             "https://letterboxd.com/film/parasite-2019/",
@@ -620,7 +623,7 @@ mod tests {
 
     #[test]
     fn match_sort_tie_breaks_are_deterministic() {
-        let shared: &[(&str, &str, &str)] = &[
+        let shared: &[FilmRow] = &[
             ("Zeta", "2001", "https://boxd.it/z001"),
             ("Alpha", "2002", "https://boxd.it/a002"),
             ("Alpha", "2000", "https://boxd.it/a001"),
