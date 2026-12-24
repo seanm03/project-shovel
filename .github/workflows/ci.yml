@@ -106,6 +106,10 @@ jobs:
         run: node scripts/check-dist.mjs --base=${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
       - name: Check WASM bundle budget
         run: node scripts/check-wasm-budget.mjs
+      - name: UI guard self-tests
+        run: npm --prefix web run test:guard
+      - name: UI source and build guard
+        run: npm --prefix web run guard:ui -- --base=${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
 
   e2e:
     needs: wasm

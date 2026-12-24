@@ -32,9 +32,12 @@ export function resolveWasmModuleUrl(baseUrl: string): string {
 
 export function resolveWasmWorkerUrl(
   baseUrl: string,
-  locationHref: string = globalThis.location?.href ?? 'http://localhost/',
+  locationHref: string = globalThis.location?.href ?? '',
 ): string {
   const path = resolveWasmModuleUrl(baseUrl);
+  if (!locationHref) {
+    return path;
+  }
   try {
     return new URL(path, locationHref).href;
   } catch {

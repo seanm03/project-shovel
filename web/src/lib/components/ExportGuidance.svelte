@@ -9,7 +9,7 @@
     color: var(--color-info-text);
     background: var(--color-info-surface);
     border: 1px solid var(--color-info-border);
-    border-left: 4px solid var(--color-info-border);
+    border-left: var(--border-width-accent) solid var(--color-info-border);
     border-radius: var(--radius-card);
     font-size: var(--text-small);
   }

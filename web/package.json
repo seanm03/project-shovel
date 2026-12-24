@@ -13,7 +13,9 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest --config vitest.config.ts",
     "test:wasm": "vitest --config vitest.wasm.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "guard:ui": "node ../scripts/check-ui-guard.mjs --root=..",
+    "test:guard": "node --test ../scripts/check-ui-guard.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
