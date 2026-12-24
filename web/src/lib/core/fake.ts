@@ -18,6 +18,7 @@ import {
   MAX_TOTAL_ROWS_GROUP,
   MIN_FILES_GROUP,
   asciiLower,
+  throwIfAborted,
   unicodeLower,
   type Capabilities,
   type CoreClient,
@@ -606,11 +607,24 @@ export class FakeCoreClient implements CoreClient {
     return capabilities();
   }
 
-  async parseWatchlist(input: WatchlistFileInput): Promise<ParsedWatchlistSummary> {
+  dispose(): void {
+    // The fake core has no worker or other resources to release.
+  }
+
+  async parseWatchlist(
+    input: WatchlistFileInput,
+    signal?: AbortSignal,
+  ): Promise<ParsedWatchlistSummary> {
+    throwIfAborted(signal);
     return parseWatchlistSync(input.filename, input.bytes).stats;
   }
 
-  async countEligible(input: WatchlistFileInput, filters?: Filters): Promise<number> {
+  async countEligible(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    throwIfAborted(signal);
     const parsed = parseWatchlistSync(input.filename, input.bytes);
     const validated = validateFilters(filters);
     return parsed.films.filter((film) => matchesFilters(film, validated)).length;
@@ -619,7 +633,9 @@ export class FakeCoreClient implements CoreClient {
   async pickRandom(
     input: WatchlistFileInput,
     options: RandomRequestOptions,
+    signal?: AbortSignal,
   ): Promise<RandomPickerOutput> {
+    throwIfAborted(signal);
     const parsed = parseWatchlistSync(input.filename, input.bytes);
     const sampleCount = options.sample_count ?? 1;
     if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > MAX_SAMPLE_COUNT) {
@@ -670,7 +686,9 @@ export class FakeCoreClient implements CoreClient {
   async compareWatchlists(
     participants: ParticipantFileInput[],
     options: GroupRequestOptions,
+    signal?: AbortSignal,
   ): Promise<GroupWatchlistOutput> {
+    throwIfAborted(signal);
     if (participants.length < MIN_FILES_GROUP) {
       throw new CoreError(
         'INSUFFICIENT_PARTICIPANTS',

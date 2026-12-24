@@ -108,13 +108,29 @@ export class CoreError extends Error {
 export interface CoreClient {
   readonly runsLocally: boolean;
   capabilities(): Promise<Capabilities>;
-  parseWatchlist(input: WatchlistFileInput): Promise<ParsedWatchlistSummary>;
-  countEligible(input: WatchlistFileInput, filters?: Filters): Promise<number>;
-  pickRandom(input: WatchlistFileInput, options: RandomRequestOptions): Promise<RandomPickerOutput>;
+  parseWatchlist(input: WatchlistFileInput, signal?: AbortSignal): Promise<ParsedWatchlistSummary>;
+  countEligible(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<number>;
+  pickRandom(
+    input: WatchlistFileInput,
+    options: RandomRequestOptions,
+    signal?: AbortSignal,
+  ): Promise<RandomPickerOutput>;
   compareWatchlists(
     participants: ParticipantFileInput[],
     options: GroupRequestOptions,
+    signal?: AbortSignal,
   ): Promise<GroupWatchlistOutput>;
+  dispose?(): void;
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new CoreError('CANCELLED', 'The operation was cancelled.');
+  }
 }
 
 export interface SummaryError {

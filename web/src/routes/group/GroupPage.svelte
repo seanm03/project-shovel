@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { focusElement } from '../../lib/a11y/live';
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
@@ -45,6 +45,17 @@
 
   let nextId = 1;
   const parseTokens = new Map<number, number>();
+  const parseControllers = new Map<number, AbortController>();
+  let compareController: AbortController | null = null;
+
+  onDestroy(() => {
+    for (const controller of parseControllers.values()) {
+      controller.abort();
+    }
+    parseControllers.clear();
+    compareController?.abort();
+    client.dispose?.();
+  });
 
   function makeRow(): ParticipantRow {
     const row: ParticipantRow = {
@@ -189,6 +200,8 @@
   }
 
   function invalidateRowParse(id: number) {
+    parseControllers.get(id)?.abort();
+    parseControllers.delete(id);
     parseTokens.set(id, (parseTokens.get(id) ?? 0) + 1);
   }
 
@@ -246,16 +259,22 @@
   async function parseRow(id: number, selected: File, cleared = false) {
     const token = (parseTokens.get(id) ?? 0) + 1;
     parseTokens.set(id, token);
+    parseControllers.get(id)?.abort();
+    const controller = new AbortController();
+    parseControllers.set(id, controller);
     try {
       const data = await fileToBytes(selected);
-      if (token !== parseTokens.get(id) || !rowExists(id)) {
+      if (token !== parseTokens.get(id) || !rowExists(id) || controller.signal.aborted) {
         return;
       }
       if (data.byteLength > MAX_FILE_BYTES) {
         throw new CoreError('FILE_TOO_LARGE', 'The file exceeds the 2 MiB limit.');
       }
-      const summary = await client.parseWatchlist({ filename: selected.name, bytes: data });
-      if (token !== parseTokens.get(id) || !rowExists(id)) {
+      const summary = await client.parseWatchlist(
+        { filename: selected.name, bytes: data },
+        controller.signal,
+      );
+      if (token !== parseTokens.get(id) || !rowExists(id) || controller.signal.aborted) {
         return;
       }
       updateRow(id, { bytes: data, stats: summary, status: 'ready', error: null });
@@ -265,7 +284,11 @@
         cleared,
       );
     } catch (err) {
-      if (token !== parseTokens.get(id) || !rowExists(id)) {
+      if (
+        (err instanceof CoreError && err.code === 'CANCELLED') ||
+        token !== parseTokens.get(id) ||
+        !rowExists(id)
+      ) {
         return;
       }
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
@@ -362,6 +385,7 @@
     const cleared = invalidateResults();
     invalidateRowParse(id);
     parseTokens.delete(id);
+    parseControllers.delete(id);
     const index = rows.findIndex((row) => row.id === id);
     const neighbour = rows[index + 1] ?? rows[index - 1];
     rows = rows.filter((row) => row.id !== id);
@@ -523,6 +547,9 @@
     }
     errors = [];
     comparing = true;
+    compareController?.abort();
+    const controller = new AbortController();
+    compareController = controller;
     try {
       const hadOutput = output !== null;
       const participants = rows.map((row) => ({
@@ -530,7 +557,14 @@
         label: row.label.trim(),
         bytes: row.bytes!,
       }));
-      const result = await client.compareWatchlists(participants, { threshold: thresholdNumber });
+      const result = await client.compareWatchlists(
+        participants,
+        { threshold: thresholdNumber },
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
       output = result;
       resultsInvalidated = false;
       if (moveFocus || !hadOutput) {
@@ -543,6 +577,9 @@
         focusElement('overlap-results-heading');
       }
     } catch (err) {
+      if (err instanceof CoreError && err.code === 'CANCELLED') {
+        return;
+      }
       output = null;
       const message = err instanceof CoreError ? err.message : 'The comparison could not be completed.';
       const code = err instanceof CoreError ? err.code : 'INTERNAL_ERROR';
@@ -578,7 +615,13 @@
   }
 
   async function startOver() {
+    for (const controller of parseControllers.values()) {
+      controller.abort();
+    }
+    parseControllers.clear();
     parseTokens.clear();
+    compareController?.abort();
+    compareController = null;
     rows = [makeRow(), makeRow()];
     threshold = DEFAULT_THRESHOLD;
     output = null;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { focusElement, focusFirstResultHeading } from '../../lib/a11y/live';
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
@@ -46,6 +46,16 @@
   let filterCountAnnounced = false;
   let filterCountToken = 0;
   let fileToken = 0;
+  let fileController: AbortController | null = null;
+  let filterController: AbortController | null = null;
+  let pickController: AbortController | null = null;
+
+  onDestroy(() => {
+    fileController?.abort();
+    filterController?.abort();
+    pickController?.abort();
+    client.dispose?.();
+  });
 
   const needsConfirmation = $derived(Boolean(stats?.requires_confirmation));
   const confirmedOk = $derived(!needsConfirmation || confirmed);
@@ -81,6 +91,8 @@
     filteredCount = null;
     filterCountAnnounced = false;
     filterCountToken += 1;
+    filterController?.abort();
+    filterController = null;
   }
 
   async function refreshFilterCount() {
@@ -93,12 +105,16 @@
       return;
     }
     const token = ++filterCountToken;
+    filterController?.abort();
+    const controller = new AbortController();
+    filterController = controller;
     try {
       const count = await client.countEligible(
         { filename: file.name, bytes },
         Object.keys(filters).length > 0 ? filters : undefined,
+        controller.signal,
       );
-      if (token !== filterCountToken) {
+      if (token !== filterCountToken || controller.signal.aborted) {
         return;
       }
       filteredCount = count;
@@ -110,7 +126,10 @@
             : `${count} of ${stats.unique_film_count} film(s) match your filters.`;
       }
       filterCountAnnounced = true;
-    } catch {
+    } catch (error) {
+      if (error instanceof CoreError && error.code === 'CANCELLED') {
+        return;
+      }
       if (token === filterCountToken) {
         filteredCount = null;
       }
@@ -132,6 +151,11 @@
 
   async function handleFile(selected: File | null) {
     const token = ++fileToken;
+    fileController?.abort();
+    pickController?.abort();
+    filterController?.abort();
+    const controller = new AbortController();
+    fileController = controller;
     errors = [];
     output = null;
     confirmed = false;
@@ -158,8 +182,11 @@
       if (data.byteLength > MAX_FILE_BYTES) {
         throw new CoreError('FILE_TOO_LARGE', 'The file exceeds the 2 MiB limit.');
       }
-      const summary = await client.parseWatchlist({ filename: selected.name, bytes: data });
-      if (token !== fileToken) {
+      const summary = await client.parseWatchlist(
+        { filename: selected.name, bytes: data },
+        controller.signal,
+      );
+      if (token !== fileToken || controller.signal.aborted) {
         return;
       }
       bytes = data;
@@ -170,7 +197,7 @@
         statusMessage = `Loaded imported file. Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`;
       }
     } catch (err) {
-      if (token !== fileToken) {
+      if ((err instanceof CoreError && err.code === 'CANCELLED') || token !== fileToken) {
         return;
       }
       bytes = null;
@@ -186,6 +213,10 @@
 
   function handleFileError(message: string) {
     fileToken += 1;
+    fileController?.abort();
+    fileController = null;
+    pickController?.abort();
+    filterController?.abort();
     file = null;
     bytes = null;
     stats = null;
@@ -205,6 +236,12 @@
 
   function removeFile() {
     fileToken += 1;
+    fileController?.abort();
+    fileController = null;
+    pickController?.abort();
+    pickController = null;
+    filterController?.abort();
+    filterController = null;
     file = null;
     bytes = null;
     stats = null;
@@ -320,8 +357,18 @@
     }
     errors = [];
     picking = true;
+    pickController?.abort();
+    const controller = new AbortController();
+    pickController = controller;
     try {
-      const result = await client.pickRandom({ filename: file.name, bytes }, options);
+      const result = await client.pickRandom(
+        { filename: file.name, bytes },
+        options,
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
       output = result;
       const pickedTitles = result.results
         .map((film) => `${film.title} (${film.year !== null ? film.year : 'Year unknown'})`)
@@ -335,6 +382,9 @@
         focusFirstResultHeading('result-heading-');
       }
     } catch (err) {
+      if (err instanceof CoreError && err.code === 'CANCELLED') {
+        return;
+      }
       output = null;
       const code = err instanceof CoreError ? err.code : 'INTERNAL_ERROR';
       const message = err instanceof CoreError ? err.message : 'The pick could not be completed.';
@@ -345,6 +395,7 @@
             const eligible = await client.countEligible(
               { filename: file.name, bytes },
               Object.keys(filters).length > 0 ? filters : undefined,
+              controller.signal,
             );
             if (eligible === 0) {
               filteredCount = 0;

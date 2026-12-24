@@ -10,6 +10,9 @@ export default defineConfig({
       allow: ['..'],
     },
   },
+  worker: {
+    format: 'es',
+  },
   build: {
     assetsInlineLimit: 0,
     sourcemap: false,

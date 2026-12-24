@@ -13,4 +13,10 @@ export function createCoreClient(): CoreClient {
 export * from './client';
 export * from './uri';
 export { FakeCoreClient } from './fake';
-export { resolveWasmModuleUrl, WasmCoreClient } from './wasm';
+export {
+  resolveWasmModuleUrl,
+  resolveWasmWorkerUrl,
+  WasmCoreClient,
+  WORKER_THRESHOLD_BYTES,
+} from './wasm';
+export type { WasmCoreClientOptions } from './wasm';
