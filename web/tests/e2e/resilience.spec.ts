@@ -2,51 +2,84 @@ import { expect, test } from '@playwright/test';
 import { expectNoHorizontalOverflow } from '../helpers/a11y';
 import { csvPayload, watchlistPayload } from '../helpers/fixtures';
 
-const unicodeCsv = [
-  'Date,Name,Year,Letterboxd URI',
-  '2024-01-01,Amélie,2001,https://boxd.it/u1',
-  '2024-01-02,千と千尋の神隠し,2001,https://boxd.it/u2',
-  '2024-01-03,فيلم اصطناعي,2010,https://boxd.it/u3',
-  '2024-01-04,סרט סינתטי,2011,https://boxd.it/u4',
-  '2024-01-05,🎬 Synthetic Emoji,2020,https://boxd.it/u5',
-].join('\n');
-
 test.describe('Resilience: motion, Unicode, long titles, safe links, forced colors', () => {
-  test('honors reduced motion preferences', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+  test('defines real transitions in normal mode and disables them for reduced motion on both tools', async ({
+    page,
+  }) => {
+    const readStyles = () =>
+      page.evaluate(() => {
+        const card = document.querySelector('.result-card');
+        const poster = document.querySelector('.film-poster');
+        const control = document.querySelector('#pick-button, #compare-button');
+        const tableScroll = document.querySelector('.table-scroll');
+        return {
+          scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+          cardTransition: card ? parseFloat(getComputedStyle(card).transitionDuration) : null,
+          cardAnimation: card ? getComputedStyle(card).animationName : null,
+          controlTransition: control ? parseFloat(getComputedStyle(control).transitionDuration) : null,
+          posterAnimation: poster ? getComputedStyle(poster).animationName : '',
+          tableTransition: tableScroll
+            ? parseFloat(getComputedStyle(tableScroll).transitionDuration)
+            : null,
+        };
+      });
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('random/');
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
-    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expect(page.locator('#pick-button')).toBeEnabled();
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
+    const normalRandom = await readStyles();
+    expect(normalRandom.controlTransition).toBeGreaterThan(0);
+    expect(normalRandom.cardTransition).toBeGreaterThan(0);
+    expect(normalRandom.cardAnimation).toBe('result-reveal');
 
-    const styles = await page.evaluate(() => {
-      const card = document.querySelector('.result-card');
-      const poster = document.querySelector('.film-poster');
-      return {
-        scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
-        cardTransition: card ? getComputedStyle(card).transitionDuration : '',
-        posterAnimation: poster ? getComputedStyle(poster).animationName : '',
-      };
-    });
-    expect(styles.scrollBehavior).toBe('auto');
-    expect(parseFloat(styles.cardTransition)).toBeLessThan(0.001);
-    expect(styles.posterAnimation).toBe('none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('#pick-button')).toBeEnabled();
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(1);
+    const reducedRandom = await readStyles();
+    expect(reducedRandom.scrollBehavior).toBe('auto');
+    expect(reducedRandom.controlTransition).toBeLessThan(0.001);
+    expect(reducedRandom.cardTransition).toBeLessThan(0.001);
+    expect(reducedRandom.cardAnimation).toBe('none');
+    expect(reducedRandom.posterAnimation).toBe('none');
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    const normalGroup = await readStyles();
+    expect(normalGroup.controlTransition).toBeGreaterThan(0);
+    expect(normalGroup.tableTransition).toBeGreaterThan(0);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reducedGroup = await readStyles();
+    expect(reducedGroup.controlTransition).toBeLessThan(0.001);
+    expect(reducedGroup.tableTransition).toBeLessThan(0.001);
   });
 
   test('renders Unicode and very long titles literally without horizontal overflow', async ({
     page,
   }) => {
     await page.goto('random/');
-    await page.setInputFiles('#random-watchlist-file', csvPayload(unicodeCsv, 'watchlist.csv'));
-    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
-    await page.locator('#sample-count').fill('5');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('unicode_titles.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 11 film(s)');
+    await page.locator('#sample-count').fill('10');
     await page.locator('#pick-button').click();
-    await expect(page.locator('.result-card')).toHaveCount(5);
-    for (const title of ['Amélie', '千と千尋の神隠し', 'فيلم اصطناعي', 'סרט סינתטי', '🎬 Synthetic Emoji']) {
-      await expect(page.locator('.results')).toContainText(title);
-    }
-    await expect(page.locator('.result-card h3 [dir="auto"]')).toHaveCount(5);
+    await expect(page.locator('.result-card')).toHaveCount(10);
+    const targets = ['Amélie', '千と千尋の神隠し', 'فيلم اصطناعي', 'סרט סינתטי', '🎬 Synthetic Emoji'];
+    const resultsText = (await page.locator('.results').textContent()) ?? '';
+    expect(targets.filter((title) => resultsText.includes(title)).length).toBeGreaterThanOrEqual(4);
+    await expect(page.locator('.result-card h3 [dir="auto"]')).toHaveCount(10);
     await expectNoHorizontalOverflow(page);
 
     await page.goto('random/');

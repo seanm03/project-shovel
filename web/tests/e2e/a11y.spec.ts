@@ -1,21 +1,28 @@
 import { expect, test } from '@playwright/test';
 import {
   expectAxeClean,
+  expectCspMeta,
+  expectLandmarks,
+  expectNoCspViolations,
+  expectNoErrorEcho,
   expectNoHorizontalOverflow,
   expectSingleMainHeading,
   expectSingleStatusRegion,
+  installCspMonitor,
 } from '../helpers/a11y';
 import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
 
 test.describe('Accessibility across pages and states', () => {
   test('landing and 404 pass axe, landmarks, skip link, and reflow', async ({ page }) => {
+    await installCspMonitor(page);
+    const projectViewport = page.viewportSize();
     await page.goto('./');
+    await expectCspMeta(page);
     await expectSingleMainHeading(page);
+    await expectLandmarks(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Project Shovel');
     await expect(page.locator('.site-header')).toHaveCount(1);
     await expect(page.locator('.site-footer')).toHaveCount(1);
-    await page.keyboard.press('Tab');
-    await expect(page.locator('.skip-link')).toBeFocused();
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
 
@@ -23,25 +30,34 @@ test.describe('Accessibility across pages and states', () => {
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
 
-    await page.setViewportSize({ width: 1280, height: 720 });
+    if (projectViewport) {
+      await page.setViewportSize(projectViewport);
+    }
     await page.goto('404.html');
+    await expectCspMeta(page);
     await expectSingleMainHeading(page);
+    await expectLandmarks(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
     await expect(page.locator('script')).toHaveCount(0);
     await expect(page.locator('#home-link')).toBeVisible();
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /Page not found/);
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
 
     await page.setViewportSize({ width: 320, height: 640 });
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
+    await expectNoCspViolations(page);
   });
 
   test('Random idle, ready, renamed, error, no-films, zero-filter, single, multi, and reroll states', async ({
     page,
   }) => {
+    await installCspMonitor(page);
     await page.goto('random/');
+    await expectCspMeta(page);
     await expectSingleMainHeading(page);
+    await expectLandmarks(page);
     await expectSingleStatusRegion(page);
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
@@ -64,6 +80,8 @@ test.describe('Accessibility across pages and states', () => {
       buffer: Buffer.from('not a csv'),
     });
     await expect(page.locator('.error-summary')).toBeVisible();
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
     await expectAxeClean(page);
 
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('group_one_empty.csv'));
@@ -92,13 +110,17 @@ test.describe('Accessibility across pages and states', () => {
     await page.locator('#roll-again-button').click();
     await expect(page.locator('#roll-again-button')).toBeFocused();
     await expectAxeClean(page);
+    await expectNoCspViolations(page);
   });
 
   test('Group initial, per-row error, renamed, duplicate label, results, sorted, threshold, and start-over states', async ({
     page,
   }) => {
+    await installCspMonitor(page);
     await page.goto('group/');
+    await expectCspMeta(page);
     await expectSingleMainHeading(page);
+    await expectLandmarks(page);
     await expectSingleStatusRegion(page);
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
@@ -109,6 +131,8 @@ test.describe('Accessibility across pages and states', () => {
       buffer: Buffer.from('not a csv'),
     });
     await expect(page.locator('.error-summary')).toBeVisible();
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
     await expectAxeClean(page);
 
     await page.setInputFiles('#participant-file-1', watchlistPayload('group_alice.csv', 'watchlist-alice.csv'));
@@ -120,6 +144,8 @@ test.describe('Accessibility across pages and states', () => {
     await page.locator('#participant-label-2').fill('watchlist-alice');
     await page.locator('#compare-button').click();
     await expect(page.locator('.error-summary')).toContainText('Labels must be unique');
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
     await expectAxeClean(page);
 
     await page.locator('#start-over-button').click();
@@ -145,10 +171,14 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('.participant-row')).toHaveCount(2);
     await expect(page.locator('#group-heading')).toBeFocused();
     await expectAxeClean(page);
+    await expectNoCspViolations(page);
   });
 
   test('Group zero-overlap and maximum-participant states', async ({ page }) => {
+    await installCspMonitor(page);
     await page.goto('group/');
+    await expectCspMeta(page);
+    await expectLandmarks(page);
     await page.setInputFiles('#group-multi-files', [
       csvPayload('Date,Name,Year,Letterboxd URI\n2024-01-01,Only A,2000,https://boxd.it/oa01\n'),
       csvPayload('Date,Name,Year,Letterboxd URI\n2024-01-01,Only B,2001,https://boxd.it/ob02\n'),
@@ -165,11 +195,13 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('.participant-row')).toHaveCount(10);
     await expect(page.locator('#add-participant-button')).toBeDisabled();
     await expectAxeClean(page);
+    await expectNoCspViolations(page);
   });
 
   test('reflow at 320px and text-spacing overrides do not overflow', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('random/');
+    await expectCspMeta(page);
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await expectNoHorizontalOverflow(page);

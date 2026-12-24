@@ -53,6 +53,19 @@ test.describe('Random picker', () => {
     await expect(page.getByRole('status')).toHaveText('');
   });
 
+  test('moves focus to the upload input from the error summary', async ({ page }) => {
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', {
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('not a csv'),
+    });
+    const link = page.locator('.error-summary a').first();
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(page.locator('#random-watchlist-file')).toBeFocused();
+  });
+
   test('supports a keyboard-only flow and reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('random/');

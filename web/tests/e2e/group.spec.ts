@@ -91,6 +91,72 @@ test.describe('Group picker', () => {
     await expect(page.getByText('These watchlists contain no films to compare.')).toBeVisible();
   });
 
+  test('moves focus from error summary anchors and preserves sort and threshold focus on recompare', async ({
+    page,
+  }) => {
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+      watchlistPayload('group_carol.csv', 'watchlist-carol.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+
+    await page.getByRole('button', { name: /^Film/ }).click();
+    await expect(page.locator('thead th').nth(0)).toHaveAttribute('aria-sort', 'ascending');
+
+    const threshold = page.locator('#overlap-threshold');
+    await threshold.focus();
+    await threshold.evaluate((element) => {
+      (element as HTMLInputElement).value = '3';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(
+      page.getByRole('heading', { name: /at least 3 of the 3 watchlists/ }),
+    ).toBeVisible();
+    await expect(threshold).toBeFocused();
+    await expect(page.locator('thead th').nth(0)).toHaveAttribute('aria-sort', 'ascending');
+
+    await page.setInputFiles('#participant-file-1', {
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('not a csv'),
+    });
+    await expect(page.locator('.error-summary')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(
+      'Results cleared. Compare again to refresh.',
+    );
+    const link = page.locator('.error-summary a[href="#participant-file-1"]');
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(page.locator('#participant-file-1')).toBeFocused();
+    await expectAxeClean(page);
+  });
+
+  test('clears results with a sticky notice when replacing a per-row file', async ({ page }) => {
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+
+    await page.locator('#participant-file-1').setInputFiles(
+      watchlistPayload('group_carol.csv', 'watchlist-carol.csv'),
+    );
+    await expect(page.locator('table')).toHaveCount(0);
+    await expect(page.getByRole('status')).toContainText('Loaded');
+    await expect(page.getByRole('status')).toContainText(
+      'Results cleared. Compare again to refresh.',
+    );
+    await expect(page.locator('ul.ps-who[aria-label="Participants"]')).toHaveCount(0);
+  });
+
   test('matches the landing header aria snapshot and passes an accessibility scan', async ({ page }) => {
     await page.goto('./');
     await expect(page.locator('.site-header')).toMatchAriaSnapshot(`
