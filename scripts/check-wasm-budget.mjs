@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { WASM_BUDGET } from './guard-shared.mjs';
 
-export const WASM_RAW_BUDGET_BYTES = 565_000;
-export const WASM_GZIP_BUDGET_BYTES = 260_000;
+export const WASM_RAW_BUDGET_BYTES = WASM_BUDGET.raw;
+export const WASM_GZIP_BUDGET_BYTES = WASM_BUDGET.gzip;
 
 const candidates = [
   process.env.WASM_PATH,

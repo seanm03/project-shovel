@@ -3,25 +3,23 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
-
-export const CSS_BUDGET = { raw: 44_000, gzip: 9_000 };
-export const HTML_BUDGET = 8_192;
-export const JS_BUDGET = {
-  routeRaw: 25_000,
-  routeGzip: 10_000,
-  sharedRaw: 90_000,
-  sharedGzip: 35_000,
-  totalRaw: 130_000,
-  totalGzip: 50_000,
-};
-export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
-export const WASM_BUDGET = { raw: 565_000, gzip: 260_000 };
+import {
+  CSS_BUDGET,
+  FONT_BUDGET,
+  HTML_BUDGET,
+  JS_BUDGET,
+  RASTER_EXTENSIONS,
+  WASM_BUDGET,
+  resolveRepositorySlug,
+  sourceUrlPattern,
+} from './guard-shared.mjs';
 
 const HTML_ENTRIES = ['web/index.html', 'web/404.html', 'web/random/index.html', 'web/group/index.html'];
-const RASTER_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico'];
 const RAW_VALUE_PROPERTIES =
-  /^(?:padding|margin|inset|border|border-(?:top|right|bottom|left|radius|width)|border-(?:block|inline)(?:-start|-end)?|width|height|min-(?:width|height)|max-(?:width|height)|gap|row-gap|column-gap|top|right|bottom|left|font-size|letter-spacing|line-height|transition|animation(?:-duration)?|box-shadow|filter|flex|grid-template-columns|z-index|outline-width|outline-offset|background-size|text-underline-offset|text-decoration-thickness)/i;
+  /^(?:padding|margin|inset|border|border-(?:top|right|bottom|left|radius|width)|border-(?:block|inline)(?:-start|-end)?|width|height|min-(?:width|height)|max-(?:width|height)|gap|row-gap|column-gap|top|right|bottom|left|font-size|letter-spacing|line-height|stroke-width|transition|animation(?:-duration)?|box-shadow|filter|flex|grid-template-columns|z-index|outline-width|outline-offset|background-size|text-underline-offset|text-decoration-thickness)/i;
+const UNITLESS_RAW_PROPERTIES = /^(?:line-height|stroke-width)$/i;
 const UNITS = /(?<![-\w])-?\d*\.?\d+(?:px|rem|em|ch|ms|s|vw|vh|cqw|%)(?![\w-])/g;
+const UNITLESS_NUMBER = /(?<![-\w.])-?\d*\.?\d+(?![\w.%])/g;
 const PRIVACY_APIS =
   /\b(?:fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|console\.(?:log|debug|info)\s*\(|analytics\b|gtag\b)/;
 const REMOTE_URL = /https?:\/\/[^\s"'`<>)]+/g;
@@ -81,17 +79,44 @@ function isTokensFile(file) {
   return file.endsWith('web/src/styles/tokens.css');
 }
 
-function annotationReason(lines, index) {
-  for (const line of [lines[index], lines[index - 1]]) {
+const ANNOTATION_ALLOWLIST = [
+  { file: 'web/src/lib/core/http.ts', rule: 'privacy-network-api' },
+];
+
+function isAnnotationAllowed(file, rule) {
+  return ANNOTATION_ALLOWLIST.some((entry) => entry.file === file && entry.rule === rule);
+}
+
+function hasAllowedAnnotationRule(file) {
+  return ANNOTATION_ALLOWLIST.some((entry) => entry.file === file);
+}
+
+function findAnnotation(lines, index) {
+  for (const candidate of [index, index - 1]) {
+    const line = lines[candidate];
     if (!line || !line.includes('ui-guard-allow')) {
       continue;
     }
     const match = line.match(/ui-guard-allow:\s*(.*)$/);
     if (match) {
-      return match[1].replace(/\*\/|--!?>/g, '').trim();
+      return {
+        line: candidate,
+        reason: match[1].replace(/\*\/|--!?>/g, '').trim(),
+      };
     }
   }
   return null;
+}
+
+function reportAnnotation(file, annotation, globalIndex, findings) {
+  if (!annotation || annotation.line !== globalIndex) {
+    return;
+  }
+  if (!annotation.reason) {
+    findings.push(makeFinding(file, globalIndex + 1, 'guard-annotation-missing-reason'));
+  } else if (!hasAllowedAnnotationRule(file)) {
+    findings.push(makeFinding(file, globalIndex + 1, 'guard-annotation-not-allowed'));
+  }
 }
 
 function stripBlockComments(text) {
@@ -102,8 +127,31 @@ function stripHtmlComments(text) {
   return text.replace(/<!--[\s\S]*?--!?>/g, (match) => match.replace(/[^\n]/g, ' '));
 }
 
+function stripTrailingLineComment(line) {
+  let quote = null;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '/' && line[index + 1] === '/' && line[index - 1] !== ':') {
+      return line.slice(0, index);
+    }
+  }
+  return line;
+}
+
 function stripLineComments(lines) {
-  return lines.map((line) => (/^\s*\/\//.test(line) ? '' : line));
+  return lines.map(stripTrailingLineComment);
 }
 
 function makeFinding(file, line, rule, extra = {}) {
@@ -112,39 +160,52 @@ function makeFinding(file, line, rule, extra = {}) {
 
 function scanDeclarations(file, lines, offset, findings, rawLines) {
   for (let index = 0; index < lines.length; index += 1) {
+    const globalIndex = offset + index;
     const line = lines[index];
+    const annotation = findAnnotation(rawLines, globalIndex);
+    reportAnnotation(file, annotation, globalIndex, findings);
+    const allowRaw = Boolean(annotation?.reason && isAnnotationAllowed(file, 'raw-design-value'));
+    const allowColor = Boolean(annotation?.reason && isAnnotationAllowed(file, 'raw-color'));
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('@')) {
       continue;
     }
-    const reason = annotationReason(rawLines, offset + index);
-    if (reason !== null) {
-      if (!reason) {
-        findings.push(makeFinding(file, offset + index + 1, 'guard-annotation-missing-reason'));
-      }
-      continue;
-    }
-    if (!isTokensFile(file) && /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(line)) {
-      findings.push(makeFinding(file, offset + index + 1, 'raw-color'));
+    if (
+      !allowColor &&
+      !isTokensFile(file) &&
+      /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(line)
+    ) {
+      findings.push(makeFinding(file, globalIndex + 1, 'raw-color'));
     }
     const declaration = /(?:^|[;{])\s*([a-z-]+)\s*:\s*([^;{}]+)/gi;
     let match;
     while ((match = declaration.exec(line)) !== null) {
-      if (!RAW_VALUE_PROPERTIES.test(match[1])) {
-        continue;
-      }
+      const property = match[1];
       let value = match[2];
       let previous;
       do {
         previous = value;
         value = value.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '');
       } while (value !== previous);
+      if (!allowRaw && UNITLESS_RAW_PROPERTIES.test(property)) {
+        const unitless = (value.match(UNITLESS_NUMBER) ?? []).filter((token) => token !== '0');
+        if (unitless.length > 0) {
+          findings.push(
+            makeFinding(file, globalIndex + 1, 'raw-design-value', {
+              detail: `${property}: ${unitless.join(', ')}`,
+            }),
+          );
+        }
+      }
+      if (allowRaw || !RAW_VALUE_PROPERTIES.test(property)) {
+        continue;
+      }
       const numbers = value.match(UNITS) ?? [];
       const disallowed = numbers.filter((token) => !['0', '100%', '1px', '-1px'].includes(token));
       if (disallowed.length > 0) {
         findings.push(
-          makeFinding(file, offset + index + 1, 'raw-design-value', {
-            detail: `${match[1]}: ${disallowed.join(', ')}`,
+          makeFinding(file, globalIndex + 1, 'raw-design-value', {
+            detail: `${property}: ${disallowed.join(', ')}`,
           }),
         );
       }
@@ -152,51 +213,53 @@ function scanDeclarations(file, lines, offset, findings, rawLines) {
   }
 }
 
-function scanCommonText(file, lines, findings, rawLines, { markup = false } = {}) {
+function scanCommonText(file, lines, findings, rawLines, { markup = false, offset = 0 } = {}) {
   const allowUriRegex = file === 'web/src/lib/core/uri.ts';
   for (let index = 0; index < lines.length; index += 1) {
+    const globalIndex = offset + index;
     const line = lines[index];
-    const reason = annotationReason(rawLines, index);
-    if (reason !== null) {
-      if (!reason) {
-        findings.push(makeFinding(file, index + 1, 'guard-annotation-missing-reason'));
-      }
-      continue;
-    }
-    if (!allowUriRegex) {
+    const annotation = findAnnotation(rawLines, globalIndex);
+    reportAnnotation(file, annotation, globalIndex, findings);
+    const allows = (rule) =>
+      Boolean(annotation?.reason && isAnnotationAllowed(file, rule));
+    if (!allowUriRegex && !allows('remote-url')) {
       for (const match of line.matchAll(REMOTE_URL)) {
         if (match[0].startsWith('http://www.w3.org/')) {
           continue;
         }
-        findings.push(makeFinding(file, index + 1, 'remote-url', { detail: match[0] }));
+        findings.push(makeFinding(file, globalIndex + 1, 'remote-url', { detail: match[0] }));
       }
     }
-    if (PRIVACY_APIS.test(line)) {
-      findings.push(makeFinding(file, index + 1, 'privacy-network-api'));
+    if (!allows('privacy-network-api') && PRIVACY_APIS.test(line)) {
+      findings.push(makeFinding(file, globalIndex + 1, 'privacy-network-api'));
     }
-    if (/fonts\.googleapis|fonts\.gstatic|data:font\//i.test(line)) {
-      findings.push(makeFinding(file, index + 1, 'remote-font'));
+    if (!allows('remote-font') && /fonts\.googleapis|fonts\.gstatic|data:font\//i.test(line)) {
+      findings.push(makeFinding(file, globalIndex + 1, 'remote-font'));
     }
-    for (const name of OBSOLETE_NAMES) {
-      if (line.includes(name)) {
-        findings.push(makeFinding(file, index + 1, 'obsolete-display-name', { detail: name }));
+    if (!allows('obsolete-display-name')) {
+      for (const name of OBSOLETE_NAMES) {
+        if (line.includes(name)) {
+          findings.push(
+            makeFinding(file, globalIndex + 1, 'obsolete-display-name', { detail: name }),
+          );
+        }
       }
     }
-    if (/\{@html\b/.test(line)) {
-      findings.push(makeFinding(file, index + 1, 'html-injection'));
+    if (!allows('html-injection') && /\{@html\b/.test(line)) {
+      findings.push(makeFinding(file, globalIndex + 1, 'html-injection'));
     }
-    if (/\bjavascript\s*:/i.test(line)) {
-      findings.push(makeFinding(file, index + 1, 'javascript-url'));
+    if (!allows('javascript-url') && /\bjavascript\s*:/i.test(line)) {
+      findings.push(makeFinding(file, globalIndex + 1, 'javascript-url'));
     }
     if (markup) {
-      if (/\sstyle\s*=/i.test(line)) {
-        findings.push(makeFinding(file, index + 1, 'inline-style'));
+      if (!allows('inline-style') && /\sstyle\s*=/i.test(line)) {
+        findings.push(makeFinding(file, globalIndex + 1, 'inline-style'));
       }
-      if (/(?<![-\w])style\s*:/.test(line)) {
-        findings.push(makeFinding(file, index + 1, 'inline-style-directive'));
+      if (!allows('inline-style-directive') && /(?<![-\w])style\s*:/.test(line)) {
+        findings.push(makeFinding(file, globalIndex + 1, 'inline-style-directive'));
       }
-      if (/\son[a-z]+\s*=\s*["']/i.test(line)) {
-        findings.push(makeFinding(file, index + 1, 'inline-handler'));
+      if (!allows('inline-handler') && /\son[a-z]+\s*=\s*["']/i.test(line)) {
+        findings.push(makeFinding(file, globalIndex + 1, 'inline-handler'));
       }
     }
   }
@@ -224,7 +287,7 @@ export function scanSourceFile(file, content) {
       const styleText = stripBlockComments(styleMatch[1]);
       const styleLines = stripLineComments(styleText.split(/\r?\n/));
       scanDeclarations(normalizedFile, styleLines, styleStartLine, findings, rawLines);
-      scanCommonText(normalizedFile, styleLines, findings, rawLines);
+      scanCommonText(normalizedFile, styleLines, findings, rawLines, { offset: styleStartLine });
     }
     const markup = rawText
       .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, (match) => match.replace(/[^\n]/g, ' '))
@@ -237,15 +300,9 @@ export function scanSourceFile(file, content) {
       const scriptStartLine = rawText.slice(0, scriptMatch.index).split(/\r?\n/).length - 1;
       const scriptText = stripBlockComments(scriptMatch[1]);
       const scriptLines = stripLineComments(scriptText.split(/\r?\n/));
-      const localFindings = [];
-      scanCommonText(normalizedFile, scriptLines, localFindings, rawLines);
-      for (const finding of localFindings) {
-        // Script offsets are relative to the full Svelte file.
-        if (scriptStartLine > 0) {
-          finding.line += scriptStartLine + 1;
-        }
-        findings.push(finding);
-      }
+      scanCommonText(normalizedFile, scriptLines, findings, rawLines, {
+        offset: scriptStartLine,
+      });
     }
     return findings;
   }
@@ -333,6 +390,8 @@ export function auditDist(root, expectedBase = '') {
     return { findings, skipped: true, files: 0 };
   }
   const allFiles = walkAll(distDir);
+  const repositorySlug = resolveRepositorySlug({ root });
+  const sourceUrlRegex = sourceUrlPattern(repositorySlug);
   const htmlFiles = allFiles.filter((file) => file.toLowerCase().endsWith('.html'));
   for (const page of HTML_ENTRIES) {
     const relativePage = page.replace(/^web\//, '');
@@ -459,7 +518,7 @@ export function auditDist(root, expectedBase = '') {
       if (/console\.(log|debug|info)\s*\(/.test(js)) {
         findings.push(makeFinding('dist', 0, 'debug-console', { detail: rel }));
       }
-      if (/github\.com\/seanm03\/project-shovel\/(blob|raw)|raw\.githubusercontent/i.test(js)) {
+      if (sourceUrlRegex.test(js)) {
         findings.push(makeFinding('dist', 0, 'source-url', { detail: rel }));
       }
       if (/\/src\/(routes|lib|styles)\//.test(js)) {

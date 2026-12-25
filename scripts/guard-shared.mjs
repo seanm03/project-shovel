@@ -1,0 +1,43 @@
+import { execFileSync } from 'node:child_process';
+
+export const CSS_BUDGET = { raw: 44_000, gzip: 9_000 };
+export const HTML_BUDGET = 8_192;
+export const JS_BUDGET = {
+  routeRaw: 25_000,
+  routeGzip: 10_000,
+  sharedRaw: 90_000,
+  sharedGzip: 35_000,
+  totalRaw: 130_000,
+  totalGzip: 50_000,
+};
+export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
+export const WASM_BUDGET = { raw: 565_000, gzip: 260_000 };
+export const RASTER_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico'];
+
+export const DEFAULT_REPOSITORY_SLUG = 'seanm03/project-shovel';
+
+export function resolveRepositorySlug({ env = process.env, root = process.cwd() } = {}) {
+  const fromEnv = (env.GITHUB_REPOSITORY ?? '').trim();
+  if (/^[^/\s]+\/[^/\s]+$/.test(fromEnv)) {
+    return fromEnv;
+  }
+  try {
+    const remote = execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const match = remote.match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i);
+    if (match) {
+      return `${match[1]}/${match[2]}`;
+    }
+  } catch {
+    // Fall back to the default slug when git metadata is unavailable.
+  }
+  return DEFAULT_REPOSITORY_SLUG;
+}
+
+export function sourceUrlPattern(repositorySlug = DEFAULT_REPOSITORY_SLUG) {
+  const escaped = repositorySlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`github\\.com\\/${escaped}\\/(?:blob|raw)|raw\\.githubusercontent`, 'i');
+}

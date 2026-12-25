@@ -32,6 +32,19 @@ test('flags raw design values but allows zero, 100%, 1px, vars, and media condit
   assert.deepEqual(allowed, []);
 });
 
+test('flags unitless raw line-height and stroke-width values except tokens', () => {
+  const flagged = scanSourceFile(
+    'web/src/styles/base.css',
+    '.a { line-height: 1.4; stroke-width: 2; }',
+  );
+  assert.deepEqual(rules(flagged), ['raw-design-value', 'raw-design-value']);
+  const allowed = scanSourceFile(
+    'web/src/styles/base.css',
+    '.a { line-height: var(--leading-input); stroke-width: var(--stroke-icon); }',
+  );
+  assert.deepEqual(allowed, []);
+});
+
 test('flags inline styles, style directives, html injection, handlers, and javascript URLs', () => {
   const html = '<div style="color: red"><button onclick="go()">x</button><a href="javascript:go()">y</a></div>';
   assert.deepEqual(rules(scanSourceFile('web/index.html', html)).sort(), [
@@ -133,6 +146,72 @@ test('treats --!> as an annotation terminator', () => {
   const text = ['<!-- ui-guard-allow: --!>', 'fetch(url);'].join('\n');
   assert.ok(
     rules(scanSourceFile('web/src/lib/core/http.ts', text)).includes('guard-annotation-missing-reason'),
+  );
+});
+
+test('reports Svelte script and style findings at full-file line numbers', () => {
+  const svelte = [
+    '<script lang="ts">',
+    '  const a = 1;',
+    "  fetch('/api');",
+    '</script>',
+    '<p>ok</p>',
+    '<style>',
+    '.x { color: #ffffff; }',
+    '</style>',
+  ].join('\n');
+  const findings = scanSourceFile('web/src/App.svelte', svelte);
+  assert.deepEqual(
+    findings.map((finding) => [finding.rule, finding.line]).sort((a, b) => a[1] - b[1]),
+    [
+      ['privacy-network-api', 3],
+      ['raw-color', 7],
+    ],
+  );
+});
+
+test('looks up annotations by full-file line inside Svelte blocks', () => {
+  const svelte = [
+    '<script lang="ts">',
+    '  // ui-guard-allow: misplaced annotation',
+    "  fetch('/api');",
+    '</script>',
+    '<p>ok</p>',
+  ].join('\n');
+  const findings = scanSourceFile('web/src/App.svelte', svelte);
+  const rules = findings.map((finding) => `${finding.rule}:${finding.line}`);
+  assert.ok(rules.includes('guard-annotation-not-allowed:2'));
+  assert.ok(rules.includes('privacy-network-api:3'));
+});
+
+test('strips inline trailing line comments without hiding string URLs or code', () => {
+  const ts = [
+    'const x = 1; // console.log(x)',
+    'const u = 1; // https://example.test/doc',
+    "const keep = 'https://example.test/live';",
+    "const pair = 'a//b'; // localStorage.setItem('x', 'y')",
+  ].join('\n');
+  assert.deepEqual(rules(scanSourceFile('web/src/lib/core/other.ts', ts)), ['remote-url']);
+  const ok = ['const x = 1; // fetch(url)'].join('\n');
+  assert.deepEqual(scanSourceFile('web/src/lib/core/other.ts', ok), []);
+});
+
+test('restricts allow annotations to the explicit file and rule allowlist', () => {
+  const misplaced = ['// ui-guard-allow: not allowed here', "fetch('/api');"].join('\n');
+  assert.deepEqual(rules(scanSourceFile('web/src/lib/core/other.ts', misplaced)).sort(), [
+    'guard-annotation-not-allowed',
+    'privacy-network-api',
+  ]);
+  const wrongRule = [
+    '// ui-guard-allow: only covers privacy rule',
+    "const u = 'https://example.test/x';",
+  ].join('\n');
+  assert.deepEqual(rules(scanSourceFile('web/src/lib/core/http.ts', wrongRule)), ['remote-url']);
+  const missing = ['// ui-guard-allow:', "fetch('/api');"].join('\n');
+  assert.ok(
+    rules(scanSourceFile('web/src/lib/core/http.ts', missing)).includes(
+      'guard-annotation-missing-reason',
+    ),
   );
 });
 
