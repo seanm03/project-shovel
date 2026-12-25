@@ -326,7 +326,9 @@ mod tests {
 
         for (name, raw) in [
             ("API_REQUEST_TIMEOUT_SECONDS", "soon"),
+            ("API_REQUEST_TIMEOUT_SECONDS", "0"),
             ("API_REQUEST_BODY_LIMIT_BYTES", "-1"),
+            ("API_REQUEST_BODY_LIMIT_BYTES", "0"),
             ("API_MAX_CONCURRENCY", "0"),
             ("API_RATE_LIMIT_PERIOD_SECONDS", "0"),
             ("API_RATE_LIMIT_BURST", "many"),

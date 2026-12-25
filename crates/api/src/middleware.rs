@@ -29,6 +29,7 @@ use crate::error::CODE_SERVICE_UNAVAILABLE;
 use crate::error::ErrorCodeTag;
 use crate::error::error_envelope;
 use crate::error::internal_error_response;
+use crate::state::RequestBodyLimit;
 
 #[derive(Clone, Default)]
 pub struct RateLimitCleanup {
@@ -84,15 +85,11 @@ pub(crate) fn apply_rate_limit(router: Router, config: &ApiConfig) -> (Router, R
 pub(crate) fn apply_outer_layers(router: Router, config: &ApiConfig) -> Router {
     let timeout_layer =
         TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, config.request_timeout);
-    let body_limit = config.request_body_limit;
-    let normalize = axum::middleware::from_fn(move |request: Request, next: Next| async move {
-        let response = next.run(request).await;
-        normalize_error_response(response, body_limit)
-    });
     let layers = ServiceBuilder::new()
         .layer(cors_layer(&config.allowed_origins))
         .layer(axum::middleware::from_fn(add_security_headers))
-        .layer(normalize)
+        .layer(axum::Extension(RequestBodyLimit(config.request_body_limit)))
+        .layer(axum::middleware::from_fn(normalize_error_envelopes))
         .layer(axum::middleware::from_fn(log_requests))
         .layer(timeout_layer);
     router.layer(layers)
@@ -159,8 +156,12 @@ pub async fn add_security_headers(request: Request, next: Next) -> Response {
 }
 
 pub async fn normalize_error_envelopes(request: Request, next: Next) -> Response {
+    let body_limit = request
+        .extensions()
+        .get::<RequestBodyLimit>()
+        .map_or(MAX_REQUEST_BODY_BYTES, |limit| limit.0);
     let response = next.run(request).await;
-    normalize_error_response(response, MAX_REQUEST_BODY_BYTES)
+    normalize_error_response(response, body_limit)
 }
 
 pub async fn log_requests(request: Request, next: Next) -> Response {

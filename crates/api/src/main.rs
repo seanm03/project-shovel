@@ -15,8 +15,8 @@ async fn main() -> ExitCode {
     init_tracing();
     let config = match ApiConfig::from_env() {
         Ok(config) => config,
-        Err(_) => {
-            tracing::error!(target: "toolboxd_api", "invalid API configuration");
+        Err(error) => {
+            tracing::error!(target: "toolboxd_api", error = %error, "invalid API configuration");
             return ExitCode::FAILURE;
         }
     };

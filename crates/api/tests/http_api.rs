@@ -1,10 +1,12 @@
 mod common;
 
+use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{HeaderValue, Method, Request, StatusCode};
 use axum::middleware::from_fn;
 use axum::routing::get;
 use serde_json::json;
@@ -38,6 +40,32 @@ impl SeedSource for FixedSeed {
     fn next_seed(&self) -> Result<u64, SeedError> {
         Ok(self.0)
     }
+}
+
+struct BlockingSeedSource {
+    started: Mutex<mpsc::Sender<()>>,
+    release: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl SeedSource for BlockingSeedSource {
+    fn next_seed(&self) -> Result<u64, SeedError> {
+        {
+            let started = self.started.lock().expect("started lock");
+            let _ = started.send(());
+        }
+        let (lock, condvar) = &*self.release;
+        let mut released = lock.lock().expect("release lock");
+        while !*released {
+            released = condvar.wait(released).expect("release wait");
+        }
+        Ok(777)
+    }
+}
+
+fn forwarded_request(ip: &'static str) -> Request<Body> {
+    let mut request = get_request("/api/v1/health");
+    request.headers_mut().insert("x-forwarded-for", HeaderValue::from_static(ip));
+    request
 }
 
 fn parse_request(fixture_name: &str, filename: &str) -> Request<Body> {
@@ -859,6 +887,106 @@ async fn request_timeout_returns_408_envelope() {
         StatusCode::REQUEST_TIMEOUT,
         "REQUEST_TIMEOUT",
     );
+}
+
+#[tokio::test]
+async fn configured_request_timeout_returns_408_through_router() {
+    let config = ApiConfig {
+        request_timeout: Duration::from_nanos(1),
+        ..ApiConfig::default()
+    };
+    let request = parse_request("valid_small.csv", "watchlist.csv");
+    let (status, headers, body) = call_with(config, request).await;
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::REQUEST_TIMEOUT,
+        "REQUEST_TIMEOUT",
+    );
+}
+
+#[tokio::test]
+async fn default_rate_limit_ignores_forwarded_for_and_trust_proxy_keys_on_it() {
+    let peer_config = ApiConfig {
+        trust_proxy: false,
+        rate_limit_burst: 1,
+        rate_limit_period_seconds: 60,
+        ..ApiConfig::default()
+    };
+    let peer_app = build_router(peer_config);
+    let (first_status, _, _) = send(peer_app.clone(), forwarded_request("203.0.113.10")).await;
+    assert_eq!(first_status, StatusCode::OK);
+    let (second_status, headers, body) = send(peer_app, forwarded_request("203.0.113.11")).await;
+    assert_error(
+        second_status,
+        &headers,
+        &body,
+        StatusCode::TOO_MANY_REQUESTS,
+        "RATE_LIMITED",
+    );
+
+    let proxy_config = ApiConfig {
+        trust_proxy: true,
+        rate_limit_burst: 1,
+        rate_limit_period_seconds: 60,
+        ..ApiConfig::default()
+    };
+    let proxy_app = build_router(proxy_config);
+    let (first_status, _, _) = send(proxy_app.clone(), forwarded_request("203.0.113.20")).await;
+    assert_eq!(first_status, StatusCode::OK);
+    let (second_status, headers, body) =
+        send(proxy_app.clone(), forwarded_request("203.0.113.20")).await;
+    assert_error(
+        second_status,
+        &headers,
+        &body,
+        StatusCode::TOO_MANY_REQUESTS,
+        "RATE_LIMITED",
+    );
+    let (other_status, _, _) = send(proxy_app, forwarded_request("203.0.113.21")).await;
+    assert_eq!(other_status, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configured_max_concurrency_serializes_processing_requests() {
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let state = AppState::new(BlockingSeedSource {
+        started: Mutex::new(started_tx),
+        release: release.clone(),
+    });
+    let config = ApiConfig {
+        max_concurrency: 1,
+        rate_limit_burst: 100,
+        ..ApiConfig::default()
+    };
+    let (app, _cleanup) = build_router_with_state(config, state);
+    let bytes = fixture("valid_small.csv");
+    let first_parts = [Part::file("watchlist.csv", &bytes)];
+    let second_parts = [Part::file("watchlist.csv", &bytes)];
+    let first_request = multipart_request("/api/v1/random-picker", &first_parts);
+    let second_request = multipart_request("/api/v1/random-picker", &second_parts);
+
+    let first = tokio::spawn(send(app.clone(), first_request));
+    let started = tokio::task::spawn_blocking(move || started_rx.recv()).await;
+    let started = started.expect("join start signal").expect("handler started");
+    let second = tokio::spawn(send(app.clone(), second_request));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!second.is_finished(), "second request must wait for the concurrency slot");
+
+    {
+        let (lock, condvar) = &*release;
+        let mut released = lock.lock().expect("release lock");
+        *released = true;
+        condvar.notify_all();
+    }
+    let (first_status, _, first_body) = first.await.expect("join first request");
+    let (second_status, _, second_body) = second.await.expect("join second request");
+    assert_eq!(first_status, StatusCode::OK);
+    assert_eq!(second_status, StatusCode::OK);
+    assert_eq!(json_body(&first_body)["seed"], "777");
+    assert_eq!(json_body(&second_body)["seed"], "777");
 }
 
 #[tokio::test]
