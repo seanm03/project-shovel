@@ -19,7 +19,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--z-scrim);
   background: var(--gradient-hero-scrim);
   pointer-events: none;
 }

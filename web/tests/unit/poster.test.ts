@@ -10,6 +10,15 @@ import {
   posterPaletteIndex,
   shouldUseMonogram,
 } from '../../src/lib/poster';
+import { GROUP_TABLE_PAGINATION_THRESHOLD } from '../../src/lib/pagination';
+
+describe('large-table thresholds', () => {
+  it('keeps the monogram and pagination thresholds identical', () => {
+    expect(GROUP_MONOGRAM_ROW_THRESHOLD).toBe(GROUP_TABLE_PAGINATION_THRESHOLD);
+    expect(shouldUseMonogram(GROUP_MONOGRAM_ROW_THRESHOLD)).toBe(false);
+    expect(shouldUseMonogram(GROUP_MONOGRAM_ROW_THRESHOLD + 1)).toBe(true);
+  });
+});
 
 describe('posterPaletteIndex', () => {
   it('matches the deterministic FNV-1a reference values', () => {

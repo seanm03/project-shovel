@@ -165,6 +165,7 @@ describe('WorkerBridge', () => {
     expect(fake.messages).toHaveLength(2);
     inFlightController.abort();
     await expect(inFlight).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(fake.messages).toHaveLength(2);
     expect(fake.messages[1].id).toBe(3);
     fake.respond({ id: 3, ok: true, raw: '{"ignored":true}' });
     expect(fake.messages).toHaveLength(3);
@@ -173,7 +174,7 @@ describe('WorkerBridge', () => {
     await expect(after).resolves.toEqual({ ok: true });
   });
 
-  it('releases the in-flight slot and disarms its timeout when a request is cancelled', async () => {
+  it('disarms the cancelled timeout and drains the worker before starting the next job', async () => {
     vi.useFakeTimers();
     const fake = new FakeWorker();
     const bridge = createBridge(fake, 1000);
@@ -185,16 +186,20 @@ describe('WorkerBridge', () => {
     await vi.advanceTimersByTimeAsync(500);
     controller.abort();
     await expect(first).rejects.toMatchObject({ code: 'CANCELLED' });
-    expect(fake.messages).toHaveLength(2);
-    expect(fake.messages[1].id).toBe(2);
+    expect(fake.messages).toHaveLength(1);
 
-    // The cancelled job's original timer would have fired at this point.
-    await vi.advanceTimersByTimeAsync(500);
+    // The cancelled job's original timer would have fired at this point, and the
+    // queued job must not start its own timer while the worker is still draining.
+    await vi.advanceTimersByTimeAsync(700);
+    expect(fake.messages).toHaveLength(1);
     expect(fake.terminated).toBe(false);
     expect(bridge.isUnavailable).toBe(false);
 
-    // A late infrastructure error for the cancelled id must not fail queued work.
+    // A late infrastructure error for the cancelled id releases the drain without
+    // failing queued work; the queued job posts and starts its timer now.
     fake.respond({ id: 1, ok: false, error: { code: 'WASM_UNAVAILABLE', message: 'late' } });
+    expect(fake.messages).toHaveLength(2);
+    expect(fake.messages[1].id).toBe(2);
     expect(fake.terminated).toBe(false);
     expect(bridge.isUnavailable).toBe(false);
 

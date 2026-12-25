@@ -93,7 +93,21 @@ describe('CSV export', () => {
   });
 
   it('mitigates formula-leading cells with a tab prefix and quotes them', () => {
-    const dangerous = ['=1+2', '+cmd', '-2+3', '@SUM(A1)', '  =1+2', '＝1', '＋1', '－1', '＠SUM'];
+    const dangerous = [
+      '=1+2',
+      '+cmd',
+      '-2+3',
+      '@SUM(A1)',
+      '  =1+2',
+      '＝1',
+      '＋1',
+      '－1',
+      '＠SUM',
+      ' \t=1+2',
+      '  +cmd',
+      '\u00A0-2',
+      '\u3000@SUM',
+    ];
     const csv = buildRandomCsv(
       dangerous.map((title) => ({ title, year: 2000, letterboxd_uri: 'https://boxd.it/x' })),
     );
@@ -105,6 +119,7 @@ describe('CSV export', () => {
     expect(lines[1]).toBe('"\t=1+2","2000","https://boxd.it/x"');
     expect(lines[5]).toBe('"\t  =1+2","2000","https://boxd.it/x"');
     expect(lines[6]).toBe('"\t＝1","2000","https://boxd.it/x"');
+    expect(lines[10]).toBe('"\t \t=1+2","2000","https://boxd.it/x"');
   });
 
   it('mitigates control-leading cells with a single-quote prefix', () => {
@@ -146,6 +161,12 @@ describe('CSV export', () => {
     const revoked: string[] = [];
     const scheduled: Array<() => void> = [];
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const storageSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const consoleSpies = [
+      vi.spyOn(console, 'log').mockImplementation(() => {}),
+      vi.spyOn(console, 'debug').mockImplementation(() => {}),
+      vi.spyOn(console, 'info').mockImplementation(() => {}),
+    ];
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(function (this: HTMLAnchorElement) {
@@ -175,7 +196,15 @@ describe('CSV export', () => {
     scheduled[0]();
     expect(revoked).toEqual(['blob:project-shovel-test']);
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(storageSpy).not.toHaveBeenCalled();
+    for (const spy of consoleSpies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
     clickSpy.mockRestore();
     fetchSpy.mockRestore();
+    storageSpy.mockRestore();
+    for (const spy of consoleSpies) {
+      spy.mockRestore();
+    }
   });
 });

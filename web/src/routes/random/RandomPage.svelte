@@ -402,6 +402,9 @@
               Object.keys(filters).length > 0 ? filters : undefined,
               controller.signal,
             );
+            if (controller.signal.aborted) {
+              return;
+            }
             if (eligible === 0) {
               filteredCount = 0;
               filterCountAnnounced = true;

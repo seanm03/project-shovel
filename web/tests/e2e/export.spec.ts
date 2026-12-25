@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { expectNetworkClean, monitorNetwork } from '../helpers/a11y';
-import { watchlistPayload } from '../helpers/fixtures';
+import { generateCsv } from '../helpers/csv';
+import { csvPayload, watchlistPayload } from '../helpers/fixtures';
 
 const basePath = process.env.VITE_BASE_PATH || '/';
 
@@ -89,5 +90,33 @@ test.describe('Results CSV export', () => {
     );
     await expect(exportButton).toBeFocused();
     expectNetworkClean(monitor, { origin: new URL(page.url()).origin, basePath });
+  });
+
+  test('exports every row from a paginated group result table', async ({ page }) => {
+    await page.goto('group/');
+    const largeCsv = generateCsv(1200);
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(largeCsv, 'watchlist-a.csv'),
+      csvPayload(largeCsv, 'watchlist-b.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(500);
+    await expect(page.locator('.ps-pagination__status')).toContainText('Page 1 of 3');
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#export-group-csv').click();
+    const download = await downloadPromise;
+    const lines = downloadText(await download.path())
+      .split('\r\n')
+      .filter((line) => line !== '');
+    expect(lines).toHaveLength(1201);
+    expect(lines[0]).toBe('Title,Year,Letterboxd URI,Overlap Count,Participants');
+    expect(lines.some((line) => line.includes('"Synthetic Film 0"'))).toBe(true);
+    expect(lines.some((line) => line.includes('"Synthetic Film 1199"'))).toBe(true);
+    await expect(page.getByRole('status')).toHaveText(
+      'Exported 1200 film(s) to project-shovel-group-common-films.csv.',
+    );
   });
 });

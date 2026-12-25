@@ -278,6 +278,7 @@
 
   /* Layers and targets */
   --z-decor: 0;
+  --z-scrim: 1;
   --z-content: 10;
   --z-sticky: 100;
   --z-header: 200;

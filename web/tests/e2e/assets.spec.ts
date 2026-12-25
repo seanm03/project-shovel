@@ -61,6 +61,18 @@ test.describe('Assets, CSP, and self-hosted fonts', () => {
     await expect(page.locator('table [style]')).toHaveCount(0);
     await expect(page.locator('table img, table svg')).toHaveCount(0);
     await expect(page.locator('table ul.ps-who[aria-label="Participants"]')).toHaveCount(3);
+    const participantOrders = await page
+      .locator('table ul.ps-who[aria-label="Participants"]')
+      .evaluateAll((lists) =>
+        lists.map((list) =>
+          Array.from(list.querySelectorAll('li')).map((item) => item.textContent?.trim()),
+        ),
+      );
+    expect(participantOrders).toEqual([
+      ['watchlist-alice', 'watchlist-bob'],
+      ['watchlist-alice', 'watchlist-bob'],
+      ['watchlist-alice', 'watchlist-bob'],
+    ]);
 
     const fontsTxt = await page.request.get(`${origin}${basePath}licenses/FONTS.txt`);
     expect(fontsTxt.status()).toBe(200);

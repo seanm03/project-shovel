@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectNoHorizontalOverflow } from '../helpers/a11y';
+import { generateCsv } from '../helpers/csv';
 import { csvPayload, watchlistPayload } from '../helpers/fixtures';
 
 async function computedColors(locator: import('@playwright/test').Locator) {
@@ -77,6 +78,23 @@ test.describe('Visual interaction states', () => {
       'rgb(41, 54, 66)',
     );
 
+    const expectedFocusRing = {
+      outlineColor: 'rgb(6, 21, 10)',
+      outlineWidth: '3px',
+      boxShadow: 'rgb(15, 20, 25) 0px 0px 0px 2px, rgb(255, 255, 255) 0px 0px 0px 5px',
+    };
+    await page.keyboard.press('Tab');
+    await disabledStepper.focus();
+    await expect.poll(async () => disabledStepper.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await focusRing(disabledStepper)).toEqual(expectedFocusRing);
+    await enabledStepper.focus();
+    await expect.poll(async () => enabledStepper.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await focusRing(enabledStepper)).toEqual(expectedFocusRing);
+
     const detailsBorder = await page
       .locator('details')
       .evaluate((element) => getComputedStyle(element).borderTopColor);
@@ -134,9 +152,40 @@ test.describe('Visual interaction states', () => {
       'rgb(41, 54, 66)',
     );
     expect((await computedColors(sortButton)).borderColor).toBe('rgb(138, 159, 176)');
+    await page.keyboard.press('Tab');
+    await sortButton.focus();
+    await expect.poll(async () => sortButton.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await focusRing(sortButton)).toEqual(expectedFocusRing);
 
     const filmLinkBox = await page.locator('tbody .ps-film-cell a').first().boundingBox();
     expect(filmLinkBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    await page.goto('group/');
+    const largeCsv = generateCsv(1200);
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(largeCsv, 'watchlist-a.csv'),
+      csvPayload(largeCsv, 'watchlist-b.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('#compare-button').click();
+    await expect(page.locator('.ps-pagination')).toBeVisible();
+    const prevPage = page.locator('#results-prev-page');
+    const nextPage = page.locator('#results-next-page');
+    await page.keyboard.press('Tab');
+    await prevPage.focus();
+    await expect.poll(async () => prevPage.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await prevPage.getAttribute('aria-disabled')).toBe('true');
+    expect(await focusRing(prevPage)).toEqual(expectedFocusRing);
+    await nextPage.focus();
+    await expect.poll(async () => nextPage.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await nextPage.getAttribute('aria-disabled')).toBeNull();
+    expect(await focusRing(nextPage)).toEqual(expectedFocusRing);
   });
 
   test('wraps a 100-character unbroken filename at 320px', async ({ page }) => {

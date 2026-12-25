@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { expectAxeClean } from '../helpers/a11y';
-import { cleanupLargeFixtures, fixturePath, largeFixturePath, watchlistPayload } from '../helpers/fixtures';
+import { expectAxeClean, expectNoHorizontalOverflow } from '../helpers/a11y';
+import {
+  cleanupLargeFixtures,
+  fixturePath,
+  largeFixturePath,
+  watchlistPayload,
+} from '../helpers/fixtures';
 
 const base = process.env.VITE_BASE_PATH || '/';
 
@@ -91,6 +96,17 @@ test.describe('Random picker', () => {
           - link "Group Watchlist Picker":
             - /url: ${base}group/
     `);
+  });
+
+  test('reflows picked results without horizontal overflow at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('unicode_titles.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 11 film(s)');
+    await page.locator('#sample-count').fill('3');
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(3);
+    await expectNoHorizontalOverflow(page);
   });
 
   test('handles a large ten-thousand-row watchlist', async ({ page }) => {

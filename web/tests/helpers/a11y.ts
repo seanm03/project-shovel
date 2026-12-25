@@ -19,11 +19,14 @@ interface WindowWithCsp extends Window {
 
 export async function expectAxeClean(page: Page) {
   await page.evaluate(async () => {
-    await Promise.all(
-      document
-        .getAnimations()
-        .map((animation) => animation.finished.catch(() => undefined)),
-    );
+    const finiteAnimations = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming();
+      return timing?.iterations !== Infinity && timing?.endTime !== Infinity;
+    });
+    await Promise.race([
+      Promise.all(finiteAnimations.map((animation) => animation.finished.catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ]);
   });
   const results = await new AxeBuilder({ page }).options(AXE_OPTIONS).analyze();
   expect(

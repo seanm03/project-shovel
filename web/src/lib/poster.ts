@@ -1,5 +1,7 @@
+import { GROUP_TABLE_PAGINATION_THRESHOLD } from './pagination';
+
 export const POSTER_PALETTE_COUNT = 8;
-export const GROUP_MONOGRAM_ROW_THRESHOLD = 1000;
+export const GROUP_MONOGRAM_ROW_THRESHOLD = GROUP_TABLE_PAGINATION_THRESHOLD;
 
 export function shouldUseMonogram(rowCount: number): boolean {
   return rowCount > GROUP_MONOGRAM_ROW_THRESHOLD;

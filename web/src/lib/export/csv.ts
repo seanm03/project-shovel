@@ -6,7 +6,7 @@ export const RANDOM_CSV_HEADER = 'Title,Year,Letterboxd URI';
 export const GROUP_CSV_HEADER = 'Title,Year,Letterboxd URI,Overlap Count,Participants';
 
 const CRLF = '\r\n';
-const FORMULA_LEADING = /^ *[=+\-@＝＋－＠]/;
+const FORMULA_LEADING = /^\s*[=+\-@＝＋－＠]/u;
 const CONTROL_LEADING = /^[\t\r\n]/;
 
 function sanitizeCell(value: string): string {

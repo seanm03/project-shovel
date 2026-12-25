@@ -38,6 +38,24 @@
   const atFirstPage = $derived(pageInfo.page <= 1);
   const atLastPage = $derived(pageInfo.page >= pageInfo.pageCount);
 
+  $effect(() => {
+    if (pageMatches === matches) {
+      return;
+    }
+    if (page !== 1) {
+      page = 1;
+      pageMatches = matches;
+      const range = groupPageRange(1, matches.length);
+      if (range.pageCount > 1) {
+        onpagechange?.(
+          `Page reset. Showing films ${range.start + 1} to ${range.end} of ${matches.length} (page 1 of ${range.pageCount}).`,
+        );
+      }
+      return;
+    }
+    pageMatches = matches;
+  });
+
   function goToPage(nextPage: number) {
     const range = groupPageRange(nextPage, matches.length);
     if (range.page === currentPage) {

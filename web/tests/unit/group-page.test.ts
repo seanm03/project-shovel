@@ -1115,6 +1115,9 @@ describe('GroupPage', () => {
       expect(rows()[0].textContent).toContain('Film 0001');
       expect(pageStatus()?.textContent).toContain('Page 1 of 3');
       expect(prev().getAttribute('aria-disabled')).toBe('true');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Page reset. Showing films 1 to 500 of 1203 (page 1 of 3).',
+      );
 
       await fireEvent.click(container.querySelector<HTMLButtonElement>('#export-group-csv')!);
       const exported = (await blobs[0].text()).split('\r\n').filter((line) => line !== '');

@@ -654,6 +654,56 @@ describe('RandomPage', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(container.querySelector('.error-summary')).toBeNull();
+    expect(container.querySelector('#zero-filter-state')).toBeNull();
+    expect(pickButton().disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('Loaded watchlist');
+  });
+
+  it('ignores a resolving follow-up eligibility count when the pick is superseded', async () => {
+    class ResolvingCountClient extends FakeCoreClient {
+      picked = false;
+      pendingCount = false;
+
+      override async pickRandom(): Promise<RandomPickerOutput> {
+        this.picked = true;
+        throw new CoreError(
+          'INSUFFICIENT_ELIGIBLE_FILMS',
+          'Only 0 matching film(s) are available, but 1 were requested.',
+        );
+      }
+
+      override countEligible(
+        input: WatchlistFileInput,
+        filters?: Parameters<FakeCoreClient['countEligible']>[1],
+        signal?: AbortSignal,
+      ): Promise<number> {
+        if (!this.picked) {
+          return super.countEligible(input, filters, signal);
+        }
+        this.pendingCount = true;
+        return new Promise<number>((resolve) => {
+          signal?.addEventListener('abort', () => resolve(0));
+        });
+      }
+    }
+    const client = new ResolvingCountClient();
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(client.pendingCount).toBe(true);
+    });
+    await selectFiles(input(), [fixtureFile('missing_year.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.querySelector('.error-summary')).toBeNull();
+    expect(container.querySelector('#zero-filter-state')).toBeNull();
+    expect(pickButton().disabled).toBe(false);
     expect(screen.getByRole('status').textContent).toContain('Loaded watchlist');
   });
 

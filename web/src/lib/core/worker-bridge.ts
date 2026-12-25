@@ -54,6 +54,7 @@ export class WorkerBridge {
   private readonly pending = new Map<number, PendingRequest>();
   private queue: PendingRequest[] = [];
   private inFlight: PendingRequest | null = null;
+  private drainingId: number | null = null;
   private nextId = 1;
   private disposed = false;
   private unavailable = false;
@@ -121,6 +122,7 @@ export class WorkerBridge {
     this.pending.clear();
     this.queue = [];
     this.inFlight = null;
+    this.drainingId = null;
     this.terminateWorker();
   }
 
@@ -136,7 +138,7 @@ export class WorkerBridge {
   }
 
   private pump(): void {
-    if (this.inFlight || this.disposed || this.unavailable) {
+    if (this.inFlight || this.drainingId !== null || this.disposed || this.unavailable) {
       return;
     }
     let next = this.queue.shift();
@@ -172,6 +174,13 @@ export class WorkerBridge {
   }
 
   private handleMessage(response: WorkerResponse): void {
+    if (this.drainingId !== null) {
+      if (response.id === this.drainingId) {
+        this.drainingId = null;
+        this.pump();
+      }
+      return;
+    }
     const pending = this.inFlight;
     if (!pending || pending.id !== response.id) {
       return;
@@ -205,9 +214,11 @@ export class WorkerBridge {
     pending.cancelled = true;
     this.pending.delete(pending.id);
     if (this.inFlight === pending) {
-      // Release the slot and disarm the timeout so a cancelled job cannot time out
-      // and fail queued work; any late response for this id is ignored.
+      // Disarm the timeout immediately so a cancelled job cannot fail queued work.
+      // The single worker still runs the cancelled synchronous call, so queued work
+      // waits for the late response before posting and starting its own timer.
       this.inFlight = null;
+      this.drainingId = pending.id;
       this.cleanup(pending);
       pending.reject(cancelledError());
       this.pump();
@@ -231,6 +242,7 @@ export class WorkerBridge {
     this.pending.clear();
     this.queue = [];
     this.inFlight = null;
+    this.drainingId = null;
     this.terminateWorker();
     for (const pending of failed) {
       this.cleanup(pending);
