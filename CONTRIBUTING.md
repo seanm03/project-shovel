@@ -53,6 +53,11 @@ If you change `Cargo.toml` dependencies, regenerate `Cargo.lock` with the
 `bootstrap-lockfile` workflow, download the `cargo-lockfile` artifact, and
 commit it.
 
+The optional Axum API adapter (`crates/api`) is un-deployed and opt-in, never
+required for normal development. When used it is consumed same-origin only
+(Vite `/api` proxy in dev, reverse proxy in production) so the shipped CSP
+stays `connect-src 'self'`; see [docs/http-mode.md](docs/http-mode.md).
+
 ## Base path and custom domain readiness
 
 The site is built for a repository base path by default (`/<repository-name>/`).

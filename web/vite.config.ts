@@ -9,6 +9,20 @@ export default defineConfig({
     fs: {
       allow: ['..'],
     },
+    proxy: {
+      '/api': {
+        target: process.env.SHOVEL_API_PROXY_TARGET || 'http://127.0.0.1:3000',
+        changeOrigin: false,
+      },
+    },
+  },
+  preview: {
+    proxy: {
+      '/api': {
+        target: process.env.SHOVEL_API_PROXY_TARGET || 'http://127.0.0.1:3000',
+        changeOrigin: false,
+      },
+    },
   },
   worker: {
     format: 'es',

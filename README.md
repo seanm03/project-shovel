@@ -50,6 +50,12 @@ Rust and WebAssembly are compiled and tested only in GitHub Actions. Push a
 branch, open a draft pull request, or run the `ci` workflow manually; the
 `bootstrap-lockfile` workflow generates `Cargo.lock` whenever manifests change.
 
+The optional Axum API adapter (`crates/api`) is un-deployed and opt-in. It is
+never required for normal development, and when enabled it is consumed
+same-origin only so the strict CSP stays intact. See
+[docs/http-mode.md](docs/http-mode.md) for the supported topology and
+configuration.
+
 ## License
 
 Project code and original design assets are MIT - see `LICENSE` and `NOTICE`.
