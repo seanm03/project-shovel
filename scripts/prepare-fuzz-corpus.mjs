@@ -91,4 +91,14 @@ for (const fixture of KEY_FIXTURES) {
   }
 }
 
+const REGRESSION_KEY_SEEDS = [
+  'https:xn--erHboTTPSqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq:/Mu/B.0xX\u0000W\u030ADXSd000com/',
+  'W\u030A',
+  '  W\u030A  ',
+];
+for (const [index, value] of REGRESSION_KEY_SEEDS.entries()) {
+  writeFileSync(join(keyCorpus, `regression-${index}.txt`), value, 'utf8');
+  keySeeds += 1;
+}
+
 console.log(`prepare-fuzz-corpus: seeded ${parseSeeds} parse_watchlist files and ${keySeeds} canonical_key inputs.`);
