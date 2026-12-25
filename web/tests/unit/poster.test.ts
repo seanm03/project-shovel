@@ -101,7 +101,7 @@ describe('FilmMonogram', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 
-  it('uses monograms instead of posters in the results table above 1,000 rows', () => {
+  it('uses monograms and the first 500-row page in the results table above 1,000 rows', () => {
     const matches = Array.from({ length: 1001 }, (_, index) => ({
       title: `Film ${index}`,
       year: 2000,
@@ -120,13 +120,40 @@ describe('FilmMonogram', () => {
         ontoggle: () => {},
       },
     });
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(1001);
-    expect(container.querySelectorAll('.film-monogram')).toHaveLength(1001);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(500);
+    expect(container.querySelectorAll('.film-monogram')).toHaveLength(500);
     expect(container.querySelectorAll('.film-poster')).toHaveLength(0);
     expect(container.querySelector('table caption')?.textContent).toContain(
       'Films that appear in at least 2 of 2 watchlists',
     );
     expect(container.querySelector('table')).not.toBeNull();
     expect(container.querySelector('table img, table svg, table [style]')).toBeNull();
+    expect(
+      container.querySelector('nav[aria-label="Overlap results pages"] .ps-pagination__status')
+        ?.textContent,
+    ).toContain('Page 1 of 3');
+  });
+
+  it('does not paginate at or below 1,000 rows', () => {
+    const matches = Array.from({ length: 1000 }, (_, index) => ({
+      title: `Film ${index}`,
+      year: 2000,
+      letterboxd_uri: null,
+      overlap_count: 2,
+      participants: ['Alice', 'Bob'],
+      originalIndex: index,
+    }));
+    const { container } = render(ResultsTable, {
+      props: {
+        matches,
+        threshold: 2,
+        participantCount: 2,
+        sortKey: 'overlap',
+        sortDir: 'descending',
+        ontoggle: () => {},
+      },
+    });
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1000);
+    expect(container.querySelector('.ps-pagination')).toBeNull();
   });
 });

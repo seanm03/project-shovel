@@ -2,10 +2,12 @@
   import FilmMonogram from './FilmMonogram.svelte';
   import FilmPoster from './FilmPoster.svelte';
   import { isSafeLetterboxdUri, type GroupMatch } from '../core';
+  import { clampGroupPage, groupPageRange } from '../pagination';
   import { shouldUseMonogram } from '../poster';
 
   type SortKey = 'overlap' | 'title' | 'year';
   type SortDirection = 'ascending' | 'descending';
+  type IndexedMatch = GroupMatch & { originalIndex: number };
 
   let {
     matches,
@@ -14,16 +16,39 @@
     sortKey,
     sortDir,
     ontoggle,
+    onpagechange,
   }: {
-    matches: Array<GroupMatch & { originalIndex: number }>;
+    matches: IndexedMatch[];
     threshold: number;
     participantCount: number;
     sortKey: SortKey;
     sortDir: SortDirection;
     ontoggle: (key: SortKey) => void;
+    onpagechange?: (message: string) => void;
   } = $props();
 
   const useMonogram = $derived(shouldUseMonogram(matches.length));
+
+  let page = $state(1);
+  let pageMatches = $state.raw<IndexedMatch[] | null>(null);
+
+  const currentPage = $derived(pageMatches === matches ? clampGroupPage(page, matches.length) : 1);
+  const pageInfo = $derived(groupPageRange(currentPage, matches.length));
+  const visibleMatches = $derived(matches.slice(pageInfo.start, pageInfo.end));
+  const atFirstPage = $derived(pageInfo.page <= 1);
+  const atLastPage = $derived(pageInfo.page >= pageInfo.pageCount);
+
+  function goToPage(nextPage: number) {
+    const range = groupPageRange(nextPage, matches.length);
+    if (range.page === currentPage) {
+      return;
+    }
+    page = range.page;
+    pageMatches = matches;
+    onpagechange?.(
+      `Showing films ${range.start + 1} to ${range.end} of ${matches.length} (page ${range.page} of ${range.pageCount}).`,
+    );
+  }
 
   function ariaSort(key: SortKey): SortDirection | 'none' {
     return sortKey === key ? sortDir : 'none';
@@ -62,7 +87,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each matches as match (`${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
+      {#each visibleMatches as match (`${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
         <tr>
           <td>
             <div class="ps-film-cell">
@@ -97,3 +122,25 @@
     </tbody>
   </table>
 </div>
+
+{#if pageInfo.pageCount > 1}
+  <nav class="ps-pagination" aria-label="Overlap results pages">
+    <button
+      type="button"
+      id="results-prev-page"
+      class="secondary"
+      aria-disabled={atFirstPage ? 'true' : undefined}
+      onclick={() => goToPage(pageInfo.page - 1)}>Previous page</button
+    >
+    <p class="ps-pagination__status">
+      Page {pageInfo.page} of {pageInfo.pageCount} · films {pageInfo.start + 1}–{pageInfo.end} of {matches.length}
+    </p>
+    <button
+      type="button"
+      id="results-next-page"
+      class="secondary"
+      aria-disabled={atLastPage ? 'true' : undefined}
+      onclick={() => goToPage(pageInfo.page + 1)}>Next page</button
+    >
+  </nav>
+{/if}

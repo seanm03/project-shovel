@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { expectAxeClean } from '../helpers/a11y';
-import { fixturePath, watchlistPayload } from '../helpers/fixtures';
+import { generateCsv } from '../helpers/csv';
+import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
 
 test.describe('Group picker', () => {
   test('compares three watchlists, sorts the table, and reruns on threshold change', async ({ page }) => {
@@ -155,6 +156,43 @@ test.describe('Group picker', () => {
       'Results cleared. Compare again to refresh.',
     );
     await expect(page.locator('ul.ps-who[aria-label="Participants"]')).toHaveCount(0);
+  });
+
+  test('paginates large overlap tables and announces page changes', async ({ page }) => {
+    await page.goto('group/');
+    const csv = generateCsv(1200);
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(csv, 'watchlist-a.csv'),
+      csvPayload(csv, 'watchlist-b.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(500);
+
+    const pageStatus = page.locator('.ps-pagination__status');
+    const prev = page.locator('#results-prev-page');
+    const next = page.locator('#results-next-page');
+    await expect(prev).toHaveAttribute('aria-disabled', 'true');
+    await expect(pageStatus).toContainText('Page 1 of 3 · films 1–500 of 1200');
+    const firstRow = await page.locator('tbody tr').first().textContent();
+
+    await next.click();
+    await expect(pageStatus).toContainText('Page 2 of 3 · films 501–1000 of 1200');
+    await expect(page.locator('tbody tr')).toHaveCount(500);
+    await expect(page.getByRole('status')).toContainText(
+      'Showing films 501 to 1000 of 1200 (page 2 of 3).',
+    );
+    await expect(next).toBeFocused();
+    expect(await page.locator('tbody tr').first().textContent()).not.toBe(firstRow);
+
+    await next.click();
+    await expect(pageStatus).toContainText('Page 3 of 3 · films 1001–1200 of 1200');
+    await expect(page.locator('tbody tr')).toHaveCount(200);
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await expect(prev).not.toHaveAttribute('aria-disabled', 'true');
+
+    await expectAxeClean(page);
   });
 
   test('matches the landing header aria snapshot and passes an accessibility scan', async ({ page }) => {

@@ -76,6 +76,7 @@ test.describe('Group table benchmark', () => {
           rows: document.querySelectorAll('tbody tr').length,
           nodes: document.querySelectorAll('*').length,
           monograms: document.querySelectorAll('.film-monogram').length,
+          pagination: document.querySelectorAll('.ps-pagination').length,
         };
       });
       const scrollP95Ms = await measureScrollP95(page);
@@ -94,11 +95,14 @@ test.describe('Group table benchmark', () => {
       description: JSON.stringify(results),
     });
     for (const entry of results) {
-      expect(entry.rows).toBe(entry.rowCount);
+      const expectedRows = entry.rowCount > 1000 ? 500 : entry.rowCount;
+      expect(entry.rows).toBe(expectedRows);
       if (entry.rowCount > 1000) {
-        expect(entry.monograms).toBe(entry.rowCount);
+        expect(entry.monograms).toBe(expectedRows);
+        expect(entry.pagination).toBe(1);
       } else {
         expect(entry.monograms).toBe(0);
+        expect(entry.pagination).toBe(0);
       }
     }
   });

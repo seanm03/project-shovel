@@ -793,8 +793,8 @@
             onclick={exportResults}>Export results (.csv)</button
           >
           <p id="export-group-hint" class="hint">
-            Exports the table in its current sort order. Formula-leading cells are prefixed for
-            safety.
+            Exports all matching films in the current sort order. Formula-leading cells are
+            prefixed for safety.
           </p>
         </div>
       {/if}
@@ -816,6 +816,9 @@
           {sortKey}
           {sortDir}
           ontoggle={toggleSort}
+          onpagechange={(message) => {
+            statusMessage = message;
+          }}
         />
       {/if}
     </section>

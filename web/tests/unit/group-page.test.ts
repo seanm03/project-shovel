@@ -1012,4 +1012,127 @@ describe('GroupPage', () => {
     expect(container.querySelector('table svg')).toBeNull();
     expect(container.querySelector('table [style]')).toBeNull();
   });
+
+  class LargeResultClient extends FakeCoreClient {
+    override async compareWatchlists(
+      participants: ParticipantFileInput[],
+      options: GroupRequestOptions,
+      signal?: AbortSignal,
+    ): Promise<GroupWatchlistOutput> {
+      const output = await super.compareWatchlists(participants, options, signal);
+      const total = 1203;
+      const matches = Array.from({ length: total }, (_, index) => ({
+        title: `Film ${String(index + 1).padStart(4, '0')}`,
+        year: 2000,
+        letterboxd_uri: null,
+        overlap_count: 2,
+        participants: participants.map((participant) => participant.label.trim()),
+      }));
+      return { ...output, match_count: total, unique_film_count: total, matches };
+    }
+  }
+
+  it('paginates large result tables, announces page changes, resets on sort, and exports every page', async () => {
+    const blobs: Blob[] = [];
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: (blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:group-export';
+      },
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const { container, rowFileInput, compareButton } = renderPage(new LargeResultClient());
+      await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+      await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+      await waitFor(() => {
+        expect(compareButton().disabled).toBe(false);
+      });
+      await fireEvent.click(compareButton());
+      await waitFor(() => {
+        expect(container.querySelector('table')).not.toBeNull();
+      });
+
+      const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+      const nav = () => container.querySelector('nav.ps-pagination');
+      const pageStatus = () => container.querySelector('.ps-pagination__status');
+      const prev = () => byId<HTMLButtonElement>(container, 'results-prev-page');
+      const next = () => byId<HTMLButtonElement>(container, 'results-next-page');
+
+      expect(nav()?.getAttribute('aria-label')).toBe('Overlap results pages');
+      expect(rows()).toHaveLength(500);
+      expect(rows()[0].textContent).toContain('Film 0001');
+      expect(container.querySelectorAll('.film-monogram')).toHaveLength(500);
+      expect(prev().getAttribute('aria-disabled')).toBe('true');
+      expect(next().getAttribute('aria-disabled')).toBeNull();
+      expect(pageStatus()?.textContent).toContain('Page 1 of 3 · films 1–500 of 1203');
+
+      next().focus();
+      await fireEvent.click(next());
+      await waitFor(() => {
+        expect(rows()[0].textContent).toContain('Film 0501');
+      });
+      expect(rows()).toHaveLength(500);
+      expect(document.activeElement).toBe(next());
+      expect(prev().getAttribute('aria-disabled')).toBeNull();
+      expect(pageStatus()?.textContent).toContain('Page 2 of 3 · films 501–1000 of 1203');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Showing films 501 to 1000 of 1203 (page 2 of 3).',
+      );
+
+      await fireEvent.click(next());
+      await waitFor(() => {
+        expect(rows()).toHaveLength(203);
+      });
+      expect(rows()[202].textContent).toContain('Film 1203');
+      expect(next().getAttribute('aria-disabled')).toBe('true');
+      expect(pageStatus()?.textContent).toContain('Page 3 of 3 · films 1001–1203 of 1203');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Showing films 1001 to 1203 of 1203 (page 3 of 3).',
+      );
+
+      await fireEvent.click(next());
+      expect(rows()).toHaveLength(203);
+      expect(screen.getByRole('status').textContent).toBe(
+        'Showing films 1001 to 1203 of 1203 (page 3 of 3).',
+      );
+
+      await fireEvent.click(prev());
+      await waitFor(() => {
+        expect(rows()[0].textContent).toContain('Film 0501');
+      });
+
+      const titleButton = container.querySelector<HTMLButtonElement>('thead th button')!;
+      await fireEvent.click(titleButton);
+      await waitFor(() => {
+        expect(container.querySelector('thead th')?.getAttribute('aria-sort')).toBe('ascending');
+      });
+      expect(rows()).toHaveLength(500);
+      expect(rows()[0].textContent).toContain('Film 0001');
+      expect(pageStatus()?.textContent).toContain('Page 1 of 3');
+      expect(prev().getAttribute('aria-disabled')).toBe('true');
+
+      await fireEvent.click(container.querySelector<HTMLButtonElement>('#export-group-csv')!);
+      const exported = (await blobs[0].text()).split('\r\n').filter((line) => line !== '');
+      expect(exported).toHaveLength(1204);
+      expect(exported[1]).toContain('"Film 0001"');
+      expect(exported[1203]).toContain('"Film 1203"');
+    } finally {
+      clickSpy.mockRestore();
+      if (createDescriptor) {
+        Object.defineProperty(URL, 'createObjectURL', createDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      }
+      if (revokeDescriptor) {
+        Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
+  });
 });
