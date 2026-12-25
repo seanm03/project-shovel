@@ -52,7 +52,18 @@ requests need no `API_ALLOWED_ORIGINS` entry.
 | `SHOVEL_API_PROXY_TARGET` | `http://127.0.0.1:3000` | Dev/preview Vite proxy target only. |
 | `API_BIND_ADDR` | `127.0.0.1:3000` | API listen address. |
 | `API_ALLOWED_ORIGINS` | empty | Exact-origin CORS allowlist for deliberate cross-origin deployments only; not needed for same-origin requests. |
+| `API_REQUEST_TIMEOUT_SECONDS` | `10` | Per-request timeout enforced by the API middleware. |
+| `API_REQUEST_BODY_LIMIT_BYTES` | core `MAX_REQUEST_BODY_BYTES` | Request body cap; the configured value is reported in 413 envelopes. |
+| `API_MAX_CONCURRENCY` | `8` | Concurrent processing requests allowed by the API. |
+| `API_RATE_LIMIT_PERIOD_SECONDS` | `2` | Rate-limit replenishment period per client key. |
+| `API_RATE_LIMIT_BURST` | `10` | Rate-limit burst size per client key. |
+| `API_TRUST_PROXY` | `false` | When `true`, rate limiting keys on proxy-forwarded client addresses; enable only behind a trusted reverse proxy. |
 | `API_LOG` | `toolboxd_api=info` | Tracing filter for the API process. |
+
+`HttpCoreClient` applies a 15-second client-side timeout (`DEFAULT_HTTP_TIMEOUT_MS` in
+`web/src/lib/core/http.ts`) and classifies caller aborts as `CANCELLED` and timeouts as
+`API_UNAVAILABLE`. Requests are deliberately not retried automatically: batch operations
+can be expensive, and the UI surfaces the error so the user can retry explicitly.
 
 ## API surface
 
