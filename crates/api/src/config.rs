@@ -167,11 +167,7 @@ fn parse_env_u32(name: &str, raw: Option<String>, default: u32) -> Result<u32, C
         .map_err(|_| ConfigError::new(format!("{name} must be an unsigned integer")))
 }
 
-fn parse_env_usize(
-    name: &str,
-    raw: Option<String>,
-    default: usize,
-) -> Result<usize, ConfigError> {
+fn parse_env_usize(name: &str, raw: Option<String>, default: usize) -> Result<usize, ConfigError> {
     let Some(value) = trimmed_env(raw) else {
         return Ok(default);
     };

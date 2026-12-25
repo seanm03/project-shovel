@@ -70,7 +70,12 @@ pub async fn count_eligible(
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<usize>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions, body_limit).await?;
+    let form = read_form(
+        &mut multipart,
+        FieldPolicy::WatchlistWithOptions,
+        body_limit,
+    )
+    .await?;
     let SingleUpload { upload, options } = form.into_single()?;
     let count = run_blocking(move || {
         let options = parse_random_options_json(options.as_deref().unwrap_or(""))?;
@@ -88,7 +93,12 @@ pub async fn pick_random(
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<RandomPickerOutput>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions, body_limit).await?;
+    let form = read_form(
+        &mut multipart,
+        FieldPolicy::WatchlistWithOptions,
+        body_limit,
+    )
+    .await?;
     let SingleUpload { upload, options } = form.into_single()?;
     let seed_source = state.shared_seed_source();
     let output = run_blocking(move || {
