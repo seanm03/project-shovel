@@ -64,7 +64,9 @@ impl SeedSource for BlockingSeedSource {
 
 fn forwarded_request(ip: &'static str) -> Request<Body> {
     let mut request = get_request("/api/v1/health");
-    request.headers_mut().insert("x-forwarded-for", HeaderValue::from_static(ip));
+    request
+        .headers_mut()
+        .insert("x-forwarded-for", HeaderValue::from_static(ip));
     request
 }
 
@@ -970,10 +972,15 @@ async fn configured_max_concurrency_serializes_processing_requests() {
 
     let first = tokio::spawn(send(app.clone(), first_request));
     let started = tokio::task::spawn_blocking(move || started_rx.recv()).await;
-    let started = started.expect("join start signal").expect("handler started");
+    let started = started
+        .expect("join start signal")
+        .expect("handler started");
     let second = tokio::spawn(send(app.clone(), second_request));
     std::thread::sleep(Duration::from_millis(100));
-    assert!(!second.is_finished(), "second request must wait for the concurrency slot");
+    assert!(
+        !second.is_finished(),
+        "second request must wait for the concurrency slot"
+    );
 
     {
         let (lock, condvar) = &*release;
