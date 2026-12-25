@@ -8,8 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:http": "vite --mode http",
     "build": "vite build",
     "preview": "vite preview",
+    "preview:http": "vite preview --mode http",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest --config vitest.config.ts",
     "test:wasm": "vitest --config vitest.wasm.config.ts",

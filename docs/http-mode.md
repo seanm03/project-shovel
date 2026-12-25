@@ -26,12 +26,16 @@ not a documented example.
 ## Local development
 
 1. Start the API on its default bind address `127.0.0.1:3000` (`API_BIND_ADDR` overrides
-   it). Rust and the API binary are built in CI for this repository; run the binary only
-   where the Rust toolchain is permitted.
+   it). This repository's CI compiles and tests `crates/api` but publishes no binary
+   artifact; run the API binary only where the Rust toolchain is permitted. Local frontend
+   development never requires the API.
 2. Copy `web/.env.http.example` to `web/.env.http.local` (ignored by `*.local`). It sets
    `VITE_CORE_MODE=http` and keeps `VITE_API_BASE_URL` unset (same-origin).
-3. Run `npm --prefix web run dev` (or `npm --prefix web run preview` for a built HTTP-mode
-   bundle). Both Vite `server.proxy` and `preview.proxy` forward `/api` to the API target.
+3. Run `npm --prefix web run dev:http` (or build with `VITE_CORE_MODE=http` and run
+   `npm --prefix web run preview:http` for a built HTTP-mode bundle). The scripts pass
+   `--mode http` to Vite, which loads `.env.http.local`; plain `dev`/`preview` load
+   `.env.development` (`VITE_CORE_MODE=fake`) or the production build mode instead. Both
+   Vite `server.proxy` and `preview.proxy` forward `/api` to the API target.
 
 The proxy target defaults to `http://127.0.0.1:3000` and can be overridden for local
 experiments with `SHOVEL_API_PROXY_TARGET`. The proxy is dev/preview-only and does not
@@ -52,7 +56,7 @@ requests need no `API_ALLOWED_ORIGINS` entry.
 | `SHOVEL_API_PROXY_TARGET` | `http://127.0.0.1:3000` | Dev/preview Vite proxy target only. |
 | `API_BIND_ADDR` | `127.0.0.1:3000` | API listen address. |
 | `API_ALLOWED_ORIGINS` | empty | Exact-origin CORS allowlist for deliberate cross-origin deployments only; not needed for same-origin requests. |
-| `API_REQUEST_TIMEOUT_SECONDS` | `10` | Per-request timeout enforced by the API middleware. |
+| `API_REQUEST_TIMEOUT_SECONDS` | `10` | Per-request timeout enforced by the API middleware; keep below the 15 s client timeout. |
 | `API_REQUEST_BODY_LIMIT_BYTES` | core `MAX_REQUEST_BODY_BYTES` | Request body cap; the configured value is reported in 413 envelopes. |
 | `API_MAX_CONCURRENCY` | `8` | Concurrent processing requests allowed by the API. |
 | `API_RATE_LIMIT_PERIOD_SECONDS` | `2` | Rate-limit replenishment period per client key. |
@@ -62,8 +66,19 @@ requests need no `API_ALLOWED_ORIGINS` entry.
 
 `HttpCoreClient` applies a 15-second client-side timeout (`DEFAULT_HTTP_TIMEOUT_MS` in
 `web/src/lib/core/http.ts`) and classifies caller aborts as `CANCELLED` and timeouts as
-`API_UNAVAILABLE`. Requests are deliberately not retried automatically: batch operations
-can be expensive, and the UI surfaces the error so the user can retry explicitly.
+`API_UNAVAILABLE`. Keep `API_REQUEST_TIMEOUT_SECONDS` below 15 seconds (the default is 10)
+so the API returns its own 408 envelope before the client timeout fires; the client timeout
+is fixed and has no environment override. Requests are deliberately not retried
+automatically: batch operations can be expensive, and the UI surfaces the error so the
+user can retry explicitly.
+
+A request that reaches `API_REQUEST_TIMEOUT_SECONDS` returns the 408 envelope promptly, but
+core parse/compare work already running inside `tokio::task::spawn_blocking` cannot be
+preempted. That work continues to completion in the background within the core caps
+(2 MiB per file, 10,000 rows per file, 50,000 total group rows, 24 MiB request body) and
+the request's concurrency permit is released when the response future is dropped. Treat
+`API_MAX_CONCURRENCY` as a limit on active request futures rather than a hard bound on
+background CPU work after timeouts.
 
 ## API surface
 
@@ -78,8 +93,17 @@ The adapter reuses the transport-neutral core DTOs and error envelopes:
 
 Request-body, field, and row caps, a concurrency limit, rate limiting, request timeouts,
 `credentials: 'omit'`/`cache: 'no-store'`, and static-allowlist request logging are
-implemented in `crates/api` and `web/src/lib/core/http.ts`. The decision rationale is kept
-in the local-only ADR 0002 under `docs/decisions/`.
+implemented in `crates/api` and `web/src/lib/core/http.ts`.
+
+Design rationale (tracked summary): the adapter is an un-deployed opt-in alternative so the
+static WASM site remains the default and requires no server. Supporting only same-origin
+requests through the Vite dev/preview proxy or a production reverse proxy keeps the shipped
+CSP `connect-src 'self'` unchanged; cross-origin browser calls were rejected because they
+would require relaxing that policy and adding an origin allowlist. Body/field/row caps,
+concurrency, rate limiting, timeout envelopes, `credentials: 'omit'`, `cache: 'no-store'`,
+and static-allowlist logging bound resource use and avoid logging user data. The full
+decision record is kept locally (gitignored) as ADR 0002 under `docs/decisions/`; this
+summary is the tracked reference.
 
 ## Privacy and CSP
 
