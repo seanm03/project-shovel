@@ -51,6 +51,14 @@ jobs:
           VITE_CORE_MODE: wasm
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
         run: npm --prefix web run build
+      - name: Check built distribution
+        run: node scripts/check-dist.mjs --base=${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
+      - name: Check WASM bundle budget
+        run: node scripts/check-wasm-budget.mjs
+      - name: UI guard self-tests
+        run: npm --prefix web run test:guard
+      - name: UI source and build guard
+        run: npm --prefix web run guard:ui -- --base=${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
