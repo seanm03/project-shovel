@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,8 +9,10 @@ import {
   FONT_BUDGET,
   HTML_BUDGET,
   JS_BUDGET,
-  RASTER_EXTENSIONS,
   WASM_BUDGET,
+  distHtmlFindings,
+  distScriptFindings,
+  forbiddenDistFileFindings,
   resolveRepositorySlug,
   sourceUrlPattern,
 } from './guard-shared.mjs';
@@ -17,9 +20,33 @@ import {
 const HTML_ENTRIES = ['web/index.html', 'web/404.html', 'web/random/index.html', 'web/group/index.html'];
 const RAW_VALUE_PROPERTIES =
   /^(?:padding|margin|inset|border|border-(?:top|right|bottom|left|radius|width)|border-(?:block|inline)(?:-start|-end)?|width|height|min-(?:width|height)|max-(?:width|height)|gap|row-gap|column-gap|top|right|bottom|left|font-size|letter-spacing|line-height|stroke-width|transition|animation(?:-duration)?|box-shadow|filter|flex|grid-template-columns|z-index|outline-width|outline-offset|background-size|text-underline-offset|text-decoration-thickness)/i;
-const UNITLESS_RAW_PROPERTIES = /^(?:line-height|stroke-width)$/i;
+const UNITLESS_RAW_PROPERTIES = /^(?:line-height|stroke-width|z-index)$/i;
 const UNITS = /(?<![-\w])-?\d*\.?\d+(?:px|rem|em|ch|ms|s|vw|vh|cqw|%)(?![\w-])/g;
 const UNITLESS_NUMBER = /(?<![-\w.])-?\d*\.?\d+(?![\w.%])/g;
+const NAMED_COLOR_PROPERTIES =
+  /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|text-decoration-color|caret-color|accent-color|column-rule(?:-color)?)$/i;
+const NAMED_CSS_COLORS = new Set(
+  (
+    'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown ' +
+    'burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan ' +
+    'darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid ' +
+    'darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet ' +
+    'deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ' +
+    'ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki ' +
+    'lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow ' +
+    'lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray ' +
+    'lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine ' +
+    'mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise ' +
+    'mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab ' +
+    'orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru ' +
+    'pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown ' +
+    'seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan ' +
+    'teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
+  ).split(' '),
+);
+const TEXT_FILE_PATTERN =
+  /\.(?:md|txt|ya?ml|toml|json|jsonc|mjs|cjs|js|ts|svelte|css|html|rs|sh|ps1|psm1|psd1)$/i;
+const TEXT_BASENAMES = new Set(['cargo.lock', '.gitignore', '.gitattributes', 'license', 'notice']);
 const PRIVACY_APIS =
   /\b(?:fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|console\.(?:log|debug|info)\s*\(|analytics\b|gtag\b)/;
 const REMOTE_URL = /https?:\/\/[^\s"'`<>)]+/g;
@@ -87,8 +114,48 @@ function isAnnotationAllowed(file, rule) {
   return ANNOTATION_ALLOWLIST.some((entry) => entry.file === file && entry.rule === rule);
 }
 
+function allowedAnnotationRules(file) {
+  return new Set(ANNOTATION_ALLOWLIST.filter((entry) => entry.file === file).map((entry) => entry.rule));
+}
+
 function hasAllowedAnnotationRule(file) {
-  return ANNOTATION_ALLOWLIST.some((entry) => entry.file === file);
+  return allowedAnnotationRules(file).size > 0;
+}
+
+function addAnnotationMisuseFindings(file, rawLines, findings) {
+  const allowed = allowedAnnotationRules(file);
+  if (allowed.size === 0) {
+    return;
+  }
+  rawLines.forEach((line, rawIndex) => {
+    const match = line.match(/ui-guard-allow:\s*(.*)$/);
+    const reason = match ? match[1].replace(/\*\/|--!?>/g, '').trim() : '';
+    if (!reason) {
+      return;
+    }
+    const coveredLines = [rawIndex + 1, rawIndex + 2];
+    const misused = findings.some(
+      (finding) =>
+        coveredLines.includes(finding.line) &&
+        !finding.rule.startsWith('guard-annotation') &&
+        !allowed.has(finding.rule),
+    );
+    if (misused) {
+      findings.push(makeFinding(file, rawIndex + 1, 'guard-annotation-not-allowed'));
+    }
+  });
+}
+
+function dedupeFindings(findings) {
+  const seen = new Set();
+  return findings.filter((finding) => {
+    const key = `${finding.file}|${finding.line}|${finding.rule}|${finding.detail ?? ''}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 function findAnnotation(lines, index) {
@@ -143,6 +210,39 @@ function stripTrailingLineComment(line) {
       quote = char;
       continue;
     }
+    if (char === '/' && line[index + 1] !== '/' && line[index + 1] !== '*') {
+      let previous = index - 1;
+      while (previous >= 0 && /\s/.test(line[previous])) {
+        previous -= 1;
+      }
+      const previousChar = previous >= 0 ? line[previous] : '';
+      const keywordBefore = /\b(?:return|case|throw|typeof|void|delete|in|of|yield|await)$/.test(
+        line.slice(0, index).trimEnd(),
+      );
+      if (previous < 0 || /[=(:,!&|?{};[\]]/.test(previousChar) || keywordBefore) {
+        let inClass = false;
+        for (let cursor = index + 1; cursor < line.length; cursor += 1) {
+          const current = line[cursor];
+          if (current === '\\') {
+            cursor += 1;
+            continue;
+          }
+          if (current === '[') {
+            inClass = true;
+            continue;
+          }
+          if (current === ']') {
+            inClass = false;
+            continue;
+          }
+          if (current === '/' && !inClass) {
+            index = cursor;
+            break;
+          }
+        }
+        continue;
+      }
+    }
     if (char === '/' && line[index + 1] === '/' && line[index - 1] !== ':') {
       return line.slice(0, index);
     }
@@ -187,6 +287,18 @@ function scanDeclarations(file, lines, offset, findings, rawLines) {
         previous = value;
         value = value.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '');
       } while (value !== previous);
+      if (!allowColor && !isTokensFile(file) && NAMED_COLOR_PROPERTIES.test(property)) {
+        const named = (value.match(/[a-zA-Z]+/g) ?? []).filter((token) =>
+          NAMED_CSS_COLORS.has(token.toLowerCase()),
+        );
+        if (named.length > 0) {
+          findings.push(
+            makeFinding(file, globalIndex + 1, 'raw-color', {
+              detail: `${property}: ${[...new Set(named.map((token) => token.toLowerCase()))].join(', ')}`,
+            }),
+          );
+        }
+      }
       if (!allowRaw && UNITLESS_RAW_PROPERTIES.test(property)) {
         const unitless = (value.match(UNITLESS_NUMBER) ?? []).filter((token) => token !== '0');
         if (unitless.length > 0) {
@@ -270,12 +382,16 @@ export function scanSourceFile(file, content) {
   const findings = [];
   const rawText = content;
   const rawLines = rawText.split(/\r?\n/);
+  const finalize = () => {
+    addAnnotationMisuseFindings(normalizedFile, rawLines, findings);
+    return dedupeFindings(findings);
+  };
   if (normalizedFile.endsWith('.css')) {
     const stripped = stripBlockComments(rawText);
     const lines = stripLineComments(stripped.split(/\r?\n/));
     scanDeclarations(normalizedFile, lines, 0, findings, rawLines);
     scanCommonText(normalizedFile, lines, findings, rawLines);
-    return findings;
+    return finalize();
   }
   if (normalizedFile.endsWith('.svelte')) {
     const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi;
@@ -304,13 +420,13 @@ export function scanSourceFile(file, content) {
         offset: scriptStartLine,
       });
     }
-    return findings;
+    return finalize();
   }
   if (normalizedFile.endsWith('.ts')) {
     const stripped = stripBlockComments(rawText);
     const lines = stripLineComments(stripped.split(/\r?\n/));
     scanCommonText(normalizedFile, lines, findings, rawLines);
-    return findings;
+    return finalize();
   }
   if (normalizedFile.endsWith('.html')) {
     const stripped = stripHtmlComments(rawText);
@@ -327,9 +443,9 @@ export function scanSourceFile(file, content) {
         }
       }
     }
-    return findings;
+    return finalize();
   }
-  return findings;
+  return finalize();
 }
 
 export function checkTokenContract(content) {
@@ -501,28 +617,19 @@ export function auditDist(root, expectedBase = '') {
   for (const file of allFiles) {
     const rel = normalizePath(relative(distDir, file));
     const lower = rel.toLowerCase();
-    if (lower.endsWith('.map')) {
-      findings.push(makeFinding('dist', 0, 'source-map', { detail: rel }));
-    }
-    if (RASTER_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
-      findings.push(makeFinding('dist', 0, 'raster-asset', { detail: rel }));
-    }
-    if (lower === 'sitemap.xml' || rel.split('/').includes('.git')) {
-      findings.push(makeFinding('dist', 0, 'forbidden-file', { detail: rel }));
+    for (const rule of forbiddenDistFileFindings(rel)) {
+      findings.push(makeFinding('dist', 0, rule, { detail: rel }));
     }
     if (lower.endsWith('.js')) {
       const js = readFileSync(file, 'utf8');
-      if (/sourceMappingURL/.test(js)) {
-        findings.push(makeFinding('dist', 0, 'source-map-url', { detail: rel }));
+      for (const rule of distScriptFindings(js, sourceUrlRegex)) {
+        findings.push(makeFinding('dist', 0, rule, { detail: rel }));
       }
-      if (/console\.(log|debug|info)\s*\(/.test(js)) {
-        findings.push(makeFinding('dist', 0, 'debug-console', { detail: rel }));
-      }
-      if (sourceUrlRegex.test(js)) {
-        findings.push(makeFinding('dist', 0, 'source-url', { detail: rel }));
-      }
-      if (/\/src\/(routes|lib|styles)\//.test(js)) {
-        findings.push(makeFinding('dist', 0, 'source-path', { detail: rel }));
+    }
+    if (lower.endsWith('.html')) {
+      const html = readFileSync(file, 'utf8');
+      for (const rule of distHtmlFindings(html)) {
+        findings.push(makeFinding('dist', 0, rule, { detail: rel }));
       }
     }
   }
@@ -553,6 +660,25 @@ export function auditDist(root, expectedBase = '') {
   return { findings, skipped: false, files: allFiles.length };
 }
 
+function collectTrackedTextFiles(root) {
+  let tracked;
+  try {
+    tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+  return tracked.filter((file) => {
+    const normalized = normalizePath(file);
+    if (normalized.startsWith('fixtures/') || normalized.startsWith('fuzz/corpus/')) {
+      return false;
+    }
+    const baseName = normalized.split('/').pop().toLowerCase();
+    return TEXT_BASENAMES.has(baseName) || TEXT_FILE_PATTERN.test(normalized);
+  });
+}
+
 export function runGuard({ root = process.cwd(), dist = true, base = '' } = {}) {
   const findings = [];
   const sourceFiles = collectSourceFiles(root);
@@ -562,6 +688,19 @@ export function runGuard({ root = process.cwd(), dist = true, base = '' } = {}) 
       findings.push(makeFinding(file, 0, 'eof-newline'));
     }
     findings.push(...scanSourceFile(file, content));
+  }
+  const checkedFiles = new Set(sourceFiles);
+  for (const file of collectTrackedTextFiles(root)) {
+    if (checkedFiles.has(file)) {
+      continue;
+    }
+    const buffer = readFileSync(join(root, file));
+    if (buffer.includes(0)) {
+      continue;
+    }
+    if (!buffer.toString('utf8').endsWith('\n')) {
+      findings.push(makeFinding(file, 0, 'eof-newline'));
+    }
   }
   const tokensPath = join(root, 'web/src/styles/tokens.css');
   if (existsSync(tokensPath)) {

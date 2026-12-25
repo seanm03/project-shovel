@@ -41,3 +41,45 @@ export function sourceUrlPattern(repositorySlug = DEFAULT_REPOSITORY_SLUG) {
   const escaped = repositorySlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`github\\.com\\/${escaped}\\/(?:blob|raw)|raw\\.githubusercontent`, 'i');
 }
+
+export const SOURCE_PATH_PATTERN = /\/src\/(routes|lib|styles)\//;
+
+export function forbiddenDistFileFindings(relativePath) {
+  const normalized = relativePath.split('\\').join('/');
+  const lower = normalized.toLowerCase();
+  const rules = [];
+  if (lower.endsWith('.map')) {
+    rules.push('source-map');
+  }
+  if (RASTER_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
+    rules.push('raster-asset');
+  }
+  if (lower === 'sitemap.xml' || normalized.split('/').includes('sitemap.xml')) {
+    rules.push('sitemap');
+  }
+  if (normalized.split('/').includes('.git')) {
+    rules.push('git-metadata');
+  }
+  return rules;
+}
+
+export function distScriptFindings(content, sourceUrlRegex) {
+  const rules = [];
+  if (/sourceMappingURL/.test(content)) {
+    rules.push('source-map-url');
+  }
+  if (/console\.(log|debug|info)\s*\(/.test(content)) {
+    rules.push('debug-console');
+  }
+  if (sourceUrlRegex.test(content)) {
+    rules.push('source-url');
+  }
+  if (SOURCE_PATH_PATTERN.test(content)) {
+    rules.push('source-path');
+  }
+  return rules;
+}
+
+export function distHtmlFindings(content) {
+  return SOURCE_PATH_PATTERN.test(content) ? ['source-path'] : [];
+}

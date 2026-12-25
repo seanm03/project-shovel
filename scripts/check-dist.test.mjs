@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PAGES, ROBOTS_TOKENS, runDistCheck } from './check-dist.mjs';
+import { auditDist } from './check-ui-guard.mjs';
 
 const VALID_PAGE = [
   '<!doctype html>',
@@ -136,6 +137,139 @@ test('flags forbidden built assets, source URLs, debug logs, and source paths', 
       'raster-asset',
       'source-map',
       'sitemap',
+    ]) {
+      assert.ok(rules.has(rule), `expected ${rule} in ${[...rules].join(', ')}`);
+    }
+  });
+});
+
+test('flags CSP placement and grouped or wildcard robots blocks', () => {
+  const files = validFiles();
+  files['index.html'] = VALID_PAGE.replace(
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />',
+    '',
+  ).replace(
+    '<link rel="stylesheet" href="/project-shovel/assets/app.css" />',
+    '<link rel="stylesheet" href="/project-shovel/assets/app.css" />\n<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />',
+  );
+  files['robots.txt'] = [
+    'User-agent: *',
+    'Disallow: /',
+    '',
+    ...ROBOTS_TOKENS.flatMap((token) => [`User-agent: ${token}`, 'Disallow: /', '']),
+  ].join('\n');
+  withFixture(files, (root) => {
+    const result = runDistCheck({
+      distDir: root,
+      expectedBase: '/project-shovel/',
+      repositorySlug: 'seanm03/project-shovel',
+    });
+    const rules = new Set(result.findings.map((finding) => finding.split(':')[0]));
+    assert.ok(rules.has('csp-order'));
+    assert.ok(rules.has('robots-wildcard'));
+  });
+
+  const grouped = validFiles();
+  grouped['robots.txt'] = [
+    'User-agent: Googlebot',
+    'User-agent: GPTBot',
+    'User-agent: OAI-SearchBot',
+    'Disallow: /',
+    '',
+    ...ROBOTS_TOKENS.filter((token) => !['GPTBot', 'OAI-SearchBot'].includes(token)).flatMap(
+      (token) => [`User-agent: ${token}`, 'Disallow: /', ''],
+    ),
+  ].join('\n');
+  withFixture(grouped, (root) => {
+    const result = runDistCheck({
+      distDir: root,
+      expectedBase: '/project-shovel/',
+      repositorySlug: 'seanm03/project-shovel',
+    });
+    const rules = new Set(result.findings.map((finding) => finding.split(':')[0]));
+    assert.ok(rules.has('robots-wildcard'));
+    assert.ok(!rules.has('robots-token'));
+  });
+});
+
+const AUDIT_PAGE = [
+  '<!doctype html>',
+  '<html lang="en">',
+  '<head>',
+  '<meta charset="utf-8" />',
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'" />',
+  '<link rel="stylesheet" href="/assets/global-abc.css" />',
+  '</head>',
+  '<body><main><h1>Project Shovel</h1></main></body>',
+  '</html>',
+].join('\n');
+
+function auditFiles() {
+  const files = {
+    'web/dist/assets/global-abc.css': '.a { color: var(--color-text); }\n',
+    'web/dist/assets/main-abc.js': 'export const ready = true;\n',
+  };
+  for (const page of PAGES) {
+    files[`web/dist/${page}`] = AUDIT_PAGE;
+  }
+  return files;
+}
+
+test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () => {
+  const files = auditFiles();
+  files['web/dist/404.html'] = AUDIT_PAGE.replace(
+    '</head>',
+    `<meta name="pad" content="${'x'.repeat(8_300)}" />\n</head>`,
+  );
+  files['web/dist/assets/global-abc.css'] = `${'a'.repeat(45_000)}\n`;
+  files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(26_000)}\n`;
+  files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(110_000)}\n`;
+  files['web/dist/assets/latin-wght-normal-abc.woff2'] = Buffer.alloc(205_000, 1);
+  files['web/public/wasm/toolboxd_wasm_bg.wasm'] = Buffer.alloc(566_000, 1);
+  withFixture(files, (root) => {
+    const rules = new Set(auditDist(root, '/').findings.map((finding) => finding.rule));
+    for (const rule of [
+      'html-budget',
+      'css-budget',
+      'route-js-budget',
+      'shared-js-budget',
+      'total-js-budget',
+      'font-budget',
+      'wasm-budget',
+    ]) {
+      assert.ok(rules.has(rule), `expected ${rule} in ${[...rules].join(', ')}`);
+    }
+    const baseRules = new Set(
+      auditDist(root, '/project-shovel/').findings.map((finding) => finding.rule),
+    );
+    assert.ok(baseRules.has('base-path'));
+  });
+});
+
+test('auditDist reports the shared forbidden-file and content rules', () => {
+  const files = auditFiles();
+  files['web/dist/assets/app.js.map'] = '{}';
+  files['web/dist/assets/logo.png'] = 'binary';
+  files['web/dist/nested/sitemap.xml'] = '<urlset />';
+  files['web/dist/.git/config'] = 'x';
+  files['web/dist/assets/bad.js'] = [
+    'console.log("debug");',
+    '//# sourceMappingURL=bad.js.map',
+    'const url = "https://github.com/seanm03/project-shovel/blob/main/x.ts";',
+    'const path = "/src/routes/group/GroupPage.svelte";',
+  ].join('\n');
+  files['web/dist/group/index.html'] = `${AUDIT_PAGE}\n<!-- /src/lib/core/http.ts -->\n`;
+  withFixture(files, (root) => {
+    const rules = new Set(auditDist(root, '/').findings.map((finding) => finding.rule));
+    for (const rule of [
+      'source-map',
+      'raster-asset',
+      'sitemap',
+      'git-metadata',
+      'debug-console',
+      'source-map-url',
+      'source-url',
+      'source-path',
     ]) {
       assert.ok(rules.has(rule), `expected ${rule} in ${[...rules].join(', ')}`);
     }

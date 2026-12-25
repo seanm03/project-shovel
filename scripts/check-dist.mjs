@@ -2,7 +2,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { RASTER_EXTENSIONS, resolveRepositorySlug, sourceUrlPattern } from './guard-shared.mjs';
+import {
+  distHtmlFindings,
+  distScriptFindings,
+  forbiddenDistFileFindings,
+  resolveRepositorySlug,
+  sourceUrlPattern,
+} from './guard-shared.mjs';
 
 export const PAGES = ['index.html', '404.html', 'random/index.html', 'group/index.html'];
 export const ROBOTS_TOKENS = [
@@ -28,6 +34,35 @@ function walk(dir) {
     }
   }
   return files;
+}
+
+export function parseRobotsGroups(text) {
+  const groups = [];
+  let current = null;
+  let lastWasAgent = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    const colon = line.indexOf(':');
+    if (colon < 0) {
+      continue;
+    }
+    const field = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (field === 'user-agent') {
+      if (!current || !lastWasAgent) {
+        current = { agents: [], rules: [] };
+        groups.push(current);
+      }
+      current.agents.push(value.toLowerCase());
+      lastWasAgent = true;
+    } else {
+      lastWasAgent = false;
+      if (current) {
+        current.rules.push({ field, value });
+      }
+    }
+  }
+  return groups;
 }
 
 export function runDistCheck({
@@ -57,8 +92,11 @@ export function runDistCheck({
     }
     const headBeforeAssets = head.split(/<script\b|<link\s+rel="stylesheet"|<style\b/i)[0] ?? '';
     const cspMetas = [...head.matchAll(/<meta\s+http-equiv="Content-Security-Policy"/gi)];
+    const earlyCspMetas = [...headBeforeAssets.matchAll(/<meta\s+http-equiv="Content-Security-Policy"/gi)];
     if (cspMetas.length !== 1) {
       find('csp-count', `${page} has ${cspMetas.length} CSP meta tags`);
+    } else if (earlyCspMetas.length !== 1) {
+      find('csp-order', `${page} CSP meta tag must appear before scripts/styles in <head>`);
     }
     const requiredHeadPatterns = [
       ['robots-noindex', /<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i],
@@ -104,14 +142,19 @@ export function runDistCheck({
     find('robots-missing', 'robots.txt is missing from dist');
   } else {
     const robots = readFileSync(robotsPath, 'utf8');
+    const groups = parseRobotsGroups(robots);
+    const blockingAgents = new Set(
+      groups
+        .filter((group) => group.rules.some((rule) => rule.field === 'disallow' && rule.value === '/'))
+        .flatMap((group) => group.agents),
+    );
     for (const token of ROBOTS_TOKENS) {
-      const pattern = new RegExp(`User-agent:\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(\\r?\\n)+Disallow:\\s*/\\s*(\\r?\\n|$)`, 'i');
-      if (!pattern.test(robots)) {
+      if (!blockingAgents.has(token.toLowerCase())) {
         find('robots-token', `robots.txt is missing "${token}" with Disallow: /`);
       }
     }
-    if (/User-agent:\s*(Googlebot|Bingbot)\s*(\r?\n)+Disallow:\s*\/\s*(\r?\n|$)/i.test(robots)) {
-      find('robots-wildcard', 'robots.txt blocks Googlebot or Bingbot entirely');
+    if (['googlebot', 'bingbot', '*'].some((agent) => blockingAgents.has(agent))) {
+      find('robots-wildcard', 'robots.txt blocks Googlebot, Bingbot, or all crawlers entirely');
     }
   }
 
@@ -119,37 +162,19 @@ export function runDistCheck({
   for (const path of allFiles) {
     const rel = relative(distDir, path).split(sep).join('/');
     const lower = rel.toLowerCase();
-    if (lower.endsWith('.map')) {
-      find('source-map', rel);
-    }
-    if (RASTER_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
-      find('raster-asset', rel);
-    }
-    if (lower === 'sitemap.xml' || lower.endsWith('/sitemap.xml')) {
-      find('sitemap', rel);
-    }
-    if (rel.split('/').includes('.git')) {
-      find('git-metadata', rel);
+    for (const rule of forbiddenDistFileFindings(rel)) {
+      find(rule, rel);
     }
     if (lower.endsWith('.js')) {
       const js = readFileSync(path, 'utf8');
-      if (/sourceMappingURL/.test(js)) {
-        find('source-map-url', rel);
-      }
-      if (/console\.(log|debug|info)\s*\(/.test(js)) {
-        find('debug-console', rel);
-      }
-      if (sourceUrlRegex.test(js)) {
-        find('source-url', rel);
-      }
-      if (/\/src\/(routes|lib|styles)\//.test(js)) {
-        find('source-path', rel);
+      for (const rule of distScriptFindings(js, sourceUrlRegex)) {
+        find(rule, rel);
       }
     }
     if (lower.endsWith('.html')) {
       const html = readFileSync(path, 'utf8');
-      if (/\/src\/(routes|lib|styles)\//.test(html)) {
-        find('source-path', rel);
+      for (const rule of distHtmlFindings(html)) {
+        find(rule, rel);
       }
     }
   }

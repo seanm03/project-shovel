@@ -32,15 +32,28 @@ test('flags raw design values but allows zero, 100%, 1px, vars, and media condit
   assert.deepEqual(allowed, []);
 });
 
-test('flags unitless raw line-height and stroke-width values except tokens', () => {
+test('flags unitless raw line-height, stroke-width, and z-index values except tokens', () => {
   const flagged = scanSourceFile(
     'web/src/styles/base.css',
-    '.a { line-height: 1.4; stroke-width: 2; }',
+    '.a { line-height: 1.4; stroke-width: 2; z-index: 1; }',
   );
-  assert.deepEqual(rules(flagged), ['raw-design-value', 'raw-design-value']);
+  assert.deepEqual(rules(flagged), ['raw-design-value', 'raw-design-value', 'raw-design-value']);
   const allowed = scanSourceFile(
     'web/src/styles/base.css',
-    '.a { line-height: var(--leading-input); stroke-width: var(--stroke-icon); }',
+    '.a { line-height: var(--leading-input); stroke-width: var(--stroke-icon); z-index: var(--z-scrim); }',
+  );
+  assert.deepEqual(allowed, []);
+});
+
+test('flags named CSS color keywords while allowing transparent and currentColor', () => {
+  const flagged = scanSourceFile(
+    'web/src/styles/base.css',
+    '.a { color: red; background: white; border: 1px solid rebeccapurple; }',
+  );
+  assert.deepEqual(rules(flagged), ['raw-color', 'raw-color', 'raw-color']);
+  const allowed = scanSourceFile(
+    'web/src/styles/base.css',
+    '.a { color: transparent; background: currentColor; }',
   );
   assert.deepEqual(allowed, []);
 });
@@ -196,6 +209,39 @@ test('strips inline trailing line comments without hiding string URLs or code', 
   assert.deepEqual(scanSourceFile('web/src/lib/core/other.ts', ok), []);
 });
 
+test('treats regex literals containing slashes or // classes as code, not comments', () => {
+  const regexAfterAssignment = [
+    "const re = /\\/\\//; fetch('/api');",
+    'const cls = /[//]/; localStorage.getItem("x");',
+    'const ok = /a\\/b/;',
+  ].join('\n');
+  assert.deepEqual(
+    rules(scanSourceFile('web/src/lib/core/other.ts', regexAfterAssignment)).sort(),
+    ['privacy-network-api', 'privacy-network-api'],
+  );
+});
+
+test('deduplicates annotation findings from multiple Svelte and CSS passes', () => {
+  const svelte = [
+    '<script lang="ts">',
+    '  // ui-guard-allow: misplaced annotation',
+    "  fetch('/api');",
+    '</script>',
+    '<style>',
+    '.x { color: #ffffff; }',
+    '</style>',
+  ].join('\n');
+  const annotations = scanSourceFile('web/src/App.svelte', svelte).filter((finding) =>
+    finding.rule.startsWith('guard-annotation'),
+  );
+  assert.equal(annotations.length, 1);
+  const css = ['/* ui-guard-allow: */', '.x { color: #fff; }'].join('\n');
+  const cssAnnotations = scanSourceFile('web/src/styles/base.css', css).filter((finding) =>
+    finding.rule.startsWith('guard-annotation'),
+  );
+  assert.equal(cssAnnotations.length, 1);
+});
+
 test('restricts allow annotations to the explicit file and rule allowlist', () => {
   const misplaced = ['// ui-guard-allow: not allowed here', "fetch('/api');"].join('\n');
   assert.deepEqual(rules(scanSourceFile('web/src/lib/core/other.ts', misplaced)).sort(), [
@@ -206,7 +252,10 @@ test('restricts allow annotations to the explicit file and rule allowlist', () =
     '// ui-guard-allow: only covers privacy rule',
     "const u = 'https://example.test/x';",
   ].join('\n');
-  assert.deepEqual(rules(scanSourceFile('web/src/lib/core/http.ts', wrongRule)), ['remote-url']);
+  assert.deepEqual(
+    rules(scanSourceFile('web/src/lib/core/http.ts', wrongRule)).sort(),
+    ['guard-annotation-not-allowed', 'remote-url'],
+  );
   const missing = ['// ui-guard-allow:', "fetch('/api');"].join('\n');
   assert.ok(
     rules(scanSourceFile('web/src/lib/core/http.ts', missing)).includes(

@@ -96,7 +96,6 @@ export class HttpCoreClient implements CoreClient {
     try {
       let response: Response;
       try {
-        // ui-guard-allow: opt-in HTTP mode only
         response = await this.fetchImpl(url, requestInit);
       } catch (error) {
         throw classifyFailure(error);
