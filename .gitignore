@@ -11,6 +11,7 @@ web/.vitest/
 .copilot-tracking/
 /.github/copilot-instructions.md
 docs/launch-checklist.md
+docs/decisions/
 /project-architecture-doc.md
 /.github/skills/project-shovel-ui/
 /fuzz/corpus/

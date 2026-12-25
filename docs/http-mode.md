@@ -78,8 +78,8 @@ The adapter reuses the transport-neutral core DTOs and error envelopes:
 
 Request-body, field, and row caps, a concurrency limit, rate limiting, request timeouts,
 `credentials: 'omit'`/`cache: 'no-store'`, and static-allowlist request logging are
-implemented in `crates/api` and `web/src/lib/core/http.ts`. See
-`docs/decisions/0002-opt-in-http-api.md` for the decision record.
+implemented in `crates/api` and `web/src/lib/core/http.ts`. The decision rationale is kept
+in the local-only ADR 0002 under `docs/decisions/`.
 
 ## Privacy and CSP
 

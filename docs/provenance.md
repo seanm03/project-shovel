@@ -92,9 +92,8 @@ site remains the default build and deployment. The CI-only nightly fuzz
 workspace uses `libfuzzer-sys` under `(MIT OR Apache-2.0) AND NCSA` and is
 excluded from the main workspace and `deny.toml` policy. Neither adds runtime
 third-party data, analytics, remote assets, or user-data transmission to the
-shipped static site. See
-[ADR 0002](decisions/0002-opt-in-http-api.md) and
-[ADR 0004](decisions/0004-fuzz-workspace.md) for the decision records.
+shipped static site. The decision rationale is kept in the local-only ADRs 0002 and 0004
+under `docs/decisions/`.
 
 The product codename is Project Shovel. The UI carries an explicit unofficial
 and unaffiliated notice, and no Letterboxd or Toolboxd branding is used.
