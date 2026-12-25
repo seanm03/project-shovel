@@ -972,7 +972,7 @@ async fn configured_max_concurrency_serializes_processing_requests() {
 
     let first = tokio::spawn(send(app.clone(), first_request));
     let started = tokio::task::spawn_blocking(move || started_rx.recv()).await;
-    let started = started
+    started
         .expect("join start signal")
         .expect("handler started");
     let second = tokio::spawn(send(app.clone(), second_request));
