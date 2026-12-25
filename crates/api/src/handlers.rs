@@ -1,5 +1,6 @@
 //! Request handlers exposing the transport-neutral core over HTTP.
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::multipart::MultipartRejection;
 use axum::extract::{Multipart, State};
@@ -29,6 +30,7 @@ use crate::multipart::SingleUpload;
 use crate::multipart::read_form;
 use crate::multipart::require_multipart;
 use crate::state::AppState;
+use crate::state::RequestBodyLimit;
 
 #[derive(Debug, Serialize)]
 pub struct HealthResponse {
@@ -48,11 +50,12 @@ pub async fn not_found() -> Response {
 }
 
 pub async fn parse_watchlist(
+    Extension(RequestBodyLimit(body_limit)): Extension<RequestBodyLimit>,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<WatchlistStats>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::WatchlistOnly).await?;
+    let form = read_form(&mut multipart, FieldPolicy::WatchlistOnly, body_limit).await?;
     let SingleUpload { upload, .. } = form.into_single()?;
     let stats = run_blocking(move || {
         core_parse_watchlist(&upload.bytes, &upload.filename).map(|parsed| parsed.stats)
@@ -62,11 +65,12 @@ pub async fn parse_watchlist(
 }
 
 pub async fn count_eligible(
+    Extension(RequestBodyLimit(body_limit)): Extension<RequestBodyLimit>,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<usize>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions).await?;
+    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions, body_limit).await?;
     let SingleUpload { upload, options } = form.into_single()?;
     let count = run_blocking(move || {
         let options = parse_random_options_json(options.as_deref().unwrap_or(""))?;
@@ -79,11 +83,12 @@ pub async fn count_eligible(
 
 pub async fn pick_random(
     State(state): State<AppState>,
+    Extension(RequestBodyLimit(body_limit)): Extension<RequestBodyLimit>,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<RandomPickerOutput>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions).await?;
+    let form = read_form(&mut multipart, FieldPolicy::WatchlistWithOptions, body_limit).await?;
     let SingleUpload { upload, options } = form.into_single()?;
     let seed_source = state.shared_seed_source();
     let output = run_blocking(move || {
@@ -96,11 +101,12 @@ pub async fn pick_random(
 }
 
 pub async fn compare_watchlists(
+    Extension(RequestBodyLimit(body_limit)): Extension<RequestBodyLimit>,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<GroupWatchlistOutput>, ApiError> {
     let mut multipart = require_multipart(&headers, multipart)?;
-    let form = read_form(&mut multipart, FieldPolicy::Group).await?;
+    let form = read_form(&mut multipart, FieldPolicy::Group, body_limit).await?;
     let GroupUpload {
         participants,
         options,

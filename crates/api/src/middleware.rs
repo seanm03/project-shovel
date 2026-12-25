@@ -84,10 +84,15 @@ pub(crate) fn apply_rate_limit(router: Router, config: &ApiConfig) -> (Router, R
 pub(crate) fn apply_outer_layers(router: Router, config: &ApiConfig) -> Router {
     let timeout_layer =
         TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, config.request_timeout);
+    let body_limit = config.request_body_limit;
+    let normalize = axum::middleware::from_fn(move |request: Request, next: Next| async move {
+        let response = next.run(request).await;
+        normalize_error_response(response, body_limit)
+    });
     let layers = ServiceBuilder::new()
         .layer(cors_layer(&config.allowed_origins))
         .layer(axum::middleware::from_fn(add_security_headers))
-        .layer(axum::middleware::from_fn(normalize_error_envelopes))
+        .layer(normalize)
         .layer(axum::middleware::from_fn(log_requests))
         .layer(timeout_layer);
     router.layer(layers)

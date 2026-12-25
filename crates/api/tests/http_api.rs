@@ -386,6 +386,12 @@ async fn request_body_over_limit_returns_413_envelope() {
         StatusCode::PAYLOAD_TOO_LARGE,
         "REQUEST_TOO_LARGE",
     );
+    let parsed = json_body(&body);
+    let message = parsed["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("256-byte limit"),
+        "expected configured limit in message, got {message}"
+    );
 }
 
 #[tokio::test]

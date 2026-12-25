@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use toolboxd_core::CoreError;
 use toolboxd_core::limits::{
     MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_FILES_RANDOM, MAX_LABEL_CHARS, MAX_OPTIONS_BYTES,
-    MAX_REQUEST_BODY_BYTES, MIN_FILES_GROUP,
+    MIN_FILES_GROUP,
 };
 
 const MAX_LABEL_BYTES: usize = MAX_LABEL_CHARS * 4;
@@ -124,6 +124,7 @@ pub fn require_multipart(
 pub async fn read_form(
     multipart: &mut Multipart,
     policy: FieldPolicy,
+    body_limit: usize,
 ) -> Result<FormFields, CoreError> {
     let mut watchlists: Vec<WatchlistUpload> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
@@ -134,7 +135,7 @@ pub async fn read_form(
         let next = multipart
             .next_field()
             .await
-            .map_err(|err| map_multipart_error(&err))?;
+            .map_err(|err| map_multipart_error(&err, body_limit))?;
         let Some(mut field) = next else {
             break;
         };
@@ -162,7 +163,7 @@ pub async fn read_form(
                         "watchlist field must include a filename".to_owned(),
                     ));
                 }
-                let bytes = match read_capped(&mut field, MAX_FILE_BYTES).await {
+                let bytes = match read_capped(&mut field, MAX_FILE_BYTES, body_limit).await {
                     Ok(bytes) => bytes,
                     Err(FieldReadError::TooLarge) => {
                         return Err(CoreError::FileTooLarge {
@@ -177,7 +178,7 @@ pub async fn read_form(
                 if !policy.allow_labels() {
                     return Err(CoreError::UnexpectedField("label".to_owned()));
                 }
-                let bytes = match read_capped(&mut field, MAX_LABEL_BYTES).await {
+                let bytes = match read_capped(&mut field, MAX_LABEL_BYTES, body_limit).await {
                     Ok(bytes) => bytes,
                     Err(FieldReadError::TooLarge) => {
                         return Err(CoreError::InvalidLabel(format!(
@@ -198,7 +199,7 @@ pub async fn read_form(
                 if options.is_some() {
                     return Err(CoreError::UnexpectedField("options".to_owned()));
                 }
-                let bytes = match read_capped(&mut field, MAX_OPTIONS_BYTES).await {
+                let bytes = match read_capped(&mut field, MAX_OPTIONS_BYTES, body_limit).await {
                     Ok(bytes) => bytes,
                     Err(FieldReadError::TooLarge) => {
                         return Err(CoreError::InvalidOptions(
@@ -249,7 +250,11 @@ enum FieldReadError {
     Multipart(CoreError),
 }
 
-async fn read_capped(field: &mut Field<'_>, limit: usize) -> Result<Vec<u8>, FieldReadError> {
+async fn read_capped(
+    field: &mut Field<'_>,
+    limit: usize,
+    body_limit: usize,
+) -> Result<Vec<u8>, FieldReadError> {
     let mut data: Vec<u8> = Vec::new();
     loop {
         match field.chunk().await {
@@ -260,16 +265,17 @@ async fn read_capped(field: &mut Field<'_>, limit: usize) -> Result<Vec<u8>, Fie
                 data.extend_from_slice(&chunk);
             }
             Ok(None) => return Ok(data),
-            Err(err) => return Err(FieldReadError::Multipart(map_multipart_error(&err))),
+            Err(err) => {
+                let mapped = map_multipart_error(&err, body_limit);
+                return Err(FieldReadError::Multipart(mapped));
+            }
         }
     }
 }
 
-fn map_multipart_error(err: &MultipartError) -> CoreError {
+fn map_multipart_error(err: &MultipartError, body_limit: usize) -> CoreError {
     if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
-        CoreError::RequestTooLarge {
-            limit: MAX_REQUEST_BODY_BYTES,
-        }
+        CoreError::RequestTooLarge { limit: body_limit }
     } else {
         CoreError::InvalidMultipart("multipart request body could not be parsed".to_owned())
     }

@@ -4,6 +4,10 @@ use std::sync::Arc;
 
 use toolboxd_core::{NativeSeedSource, SeedError, SeedSource};
 
+/// Configured request body limit shared with handlers for 413 envelope messages.
+#[derive(Clone, Copy, Debug)]
+pub struct RequestBodyLimit(pub usize);
+
 #[derive(Clone)]
 pub struct AppState {
     pub seed_source: Arc<dyn SeedSource + Send + Sync>,

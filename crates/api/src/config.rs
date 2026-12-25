@@ -59,11 +59,54 @@ impl Default for ApiConfig {
 
 impl ApiConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let raw_origins = std::env::var("API_ALLOWED_ORIGINS").ok();
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    pub fn from_lookup<F>(lookup: F) -> Result<Self, ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let defaults = Self::default();
+        let raw_origins = lookup("API_ALLOWED_ORIGINS");
         let allowed_origins = parse_allowed_origins(raw_origins.as_deref())?;
+        let request_timeout_seconds = parse_env_u64(
+            "API_REQUEST_TIMEOUT_SECONDS",
+            lookup("API_REQUEST_TIMEOUT_SECONDS"),
+            defaults.request_timeout.as_secs(),
+        )?;
+        let request_body_limit = parse_env_usize(
+            "API_REQUEST_BODY_LIMIT_BYTES",
+            lookup("API_REQUEST_BODY_LIMIT_BYTES"),
+            defaults.request_body_limit,
+        )?;
+        let max_concurrency = parse_env_usize(
+            "API_MAX_CONCURRENCY",
+            lookup("API_MAX_CONCURRENCY"),
+            defaults.max_concurrency,
+        )?;
+        let rate_limit_period_seconds = parse_env_u64(
+            "API_RATE_LIMIT_PERIOD_SECONDS",
+            lookup("API_RATE_LIMIT_PERIOD_SECONDS"),
+            defaults.rate_limit_period_seconds,
+        )?;
+        let rate_limit_burst = parse_env_u32(
+            "API_RATE_LIMIT_BURST",
+            lookup("API_RATE_LIMIT_BURST"),
+            defaults.rate_limit_burst,
+        )?;
+        let trust_proxy = parse_env_bool(
+            "API_TRUST_PROXY",
+            lookup("API_TRUST_PROXY"),
+            defaults.trust_proxy,
+        )?;
         let config = Self {
             allowed_origins,
-            ..Self::default()
+            request_timeout: Duration::from_secs(request_timeout_seconds),
+            request_body_limit,
+            max_concurrency,
+            rate_limit_period_seconds,
+            rate_limit_burst,
+            trust_proxy,
         };
         config.validate()?;
         Ok(config)
@@ -98,6 +141,53 @@ impl ApiConfig {
             }
         }
         Ok(())
+    }
+}
+
+fn trimmed_env(raw: Option<String>) -> Option<String> {
+    raw.map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_env_u64(name: &str, raw: Option<String>, default: u64) -> Result<u64, ConfigError> {
+    let Some(value) = trimmed_env(raw) else {
+        return Ok(default);
+    };
+    value
+        .parse::<u64>()
+        .map_err(|_| ConfigError::new(format!("{name} must be an unsigned integer")))
+}
+
+fn parse_env_u32(name: &str, raw: Option<String>, default: u32) -> Result<u32, ConfigError> {
+    let Some(value) = trimmed_env(raw) else {
+        return Ok(default);
+    };
+    value
+        .parse::<u32>()
+        .map_err(|_| ConfigError::new(format!("{name} must be an unsigned integer")))
+}
+
+fn parse_env_usize(
+    name: &str,
+    raw: Option<String>,
+    default: usize,
+) -> Result<usize, ConfigError> {
+    let Some(value) = trimmed_env(raw) else {
+        return Ok(default);
+    };
+    value
+        .parse::<usize>()
+        .map_err(|_| ConfigError::new(format!("{name} must be a non-negative integer")))
+}
+
+fn parse_env_bool(name: &str, raw: Option<String>, default: bool) -> Result<bool, ConfigError> {
+    let Some(value) = trimmed_env(raw) else {
+        return Ok(default);
+    };
+    match value.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" => Ok(true),
+        "0" | "false" | "no" => Ok(false),
+        _ => Err(ConfigError::new(format!("{name} must be true or false"))),
     }
 }
 
@@ -197,6 +287,57 @@ mod tests {
                 parse_allowed_origins(Some(raw)).is_err(),
                 "expected {raw} failed"
             );
+        }
+    }
+
+    #[test]
+    fn reads_operational_settings_from_the_environment() {
+        let values = [
+            ("API_ALLOWED_ORIGINS", "https://app.example.test"),
+            ("API_REQUEST_TIMEOUT_SECONDS", "15"),
+            ("API_REQUEST_BODY_LIMIT_BYTES", "4096"),
+            ("API_MAX_CONCURRENCY", "4"),
+            ("API_RATE_LIMIT_PERIOD_SECONDS", "3"),
+            ("API_RATE_LIMIT_BURST", "7"),
+            ("API_TRUST_PROXY", "yes"),
+        ];
+        let config = ApiConfig::from_lookup(|name| {
+            values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        })
+        .expect("valid config");
+        assert_eq!(config.allowed_origins, vec!["https://app.example.test"]);
+        assert_eq!(config.request_timeout, Duration::from_secs(15));
+        assert_eq!(config.request_body_limit, 4096);
+        assert_eq!(config.max_concurrency, 4);
+        assert_eq!(config.rate_limit_period_seconds, 3);
+        assert_eq!(config.rate_limit_burst, 7);
+        assert!(config.trust_proxy);
+    }
+
+    #[test]
+    fn defaults_blank_env_values_and_rejects_invalid_settings() {
+        let config = ApiConfig::from_lookup(|name| match name {
+            "API_REQUEST_TIMEOUT_SECONDS" => Some("  ".to_owned()),
+            "API_TRUST_PROXY" => Some("False".to_owned()),
+            _ => None,
+        })
+        .expect("blank values use defaults");
+        assert_eq!(config.request_timeout, DEFAULT_REQUEST_TIMEOUT);
+        assert!(!config.trust_proxy);
+
+        for (name, raw) in [
+            ("API_REQUEST_TIMEOUT_SECONDS", "soon"),
+            ("API_REQUEST_BODY_LIMIT_BYTES", "-1"),
+            ("API_MAX_CONCURRENCY", "0"),
+            ("API_RATE_LIMIT_PERIOD_SECONDS", "0"),
+            ("API_RATE_LIMIT_BURST", "many"),
+            ("API_TRUST_PROXY", "maybe"),
+        ] {
+            let result = ApiConfig::from_lookup(|key| (key == name).then(|| raw.to_owned()));
+            assert!(result.is_err(), "expected {name}={raw} to be rejected");
         }
     }
 

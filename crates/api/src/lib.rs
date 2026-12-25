@@ -18,7 +18,7 @@ pub mod state;
 pub use config::{ApiConfig, ConfigError};
 pub use error::ApiError;
 pub use middleware::RateLimitCleanup;
-pub use state::AppState;
+pub use state::{AppState, RequestBodyLimit};
 
 pub fn build_router(config: ApiConfig) -> Router {
     build_router_with_state(config, AppState::default()).0
@@ -46,7 +46,8 @@ pub fn build_router_with_state(config: ApiConfig, state: AppState) -> (Router, R
         .fallback(handlers::not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::disable())
-        .layer(RequestBodyLimitLayer::new(config.request_body_limit));
+        .layer(RequestBodyLimitLayer::new(config.request_body_limit))
+        .layer(axum::Extension(RequestBodyLimit(config.request_body_limit)));
 
     let (router, cleanup) = middleware::apply_rate_limit(router, &config);
     let router = middleware::apply_outer_layers(router, &config);
