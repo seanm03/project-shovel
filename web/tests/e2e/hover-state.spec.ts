@@ -39,6 +39,33 @@ test.describe('Visual interaction states', () => {
     );
     expect((await computedColors(remove)).color).toBe('rgb(255, 160, 168)');
 
+    const focusRing = async (locator: import('@playwright/test').Locator) =>
+      locator.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          outlineColor: style.outlineColor,
+          outlineWidth: style.outlineWidth,
+          boxShadow: style.boxShadow,
+        };
+      });
+    await page.keyboard.press('Tab');
+    await pick.focus();
+    await expect.poll(async () => pick.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    expect(await focusRing(pick)).toEqual({
+      outlineColor: 'rgb(6, 21, 10)',
+      outlineWidth: '3px',
+      boxShadow: 'rgb(15, 20, 25) 0px 0px 0px 2px, rgb(255, 255, 255) 0px 0px 0px 5px',
+    });
+    await remove.focus();
+    await expect.poll(async () => remove.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    const removeFocus = await focusRing(remove);
+    expect(removeFocus.outlineColor).toBe('rgb(6, 21, 10)');
+    expect(removeFocus.boxShadow).toContain('rgb(255, 255, 255)');
+
     const disabledStepper = page.locator('.ps-stepper__btn[aria-disabled="true"]');
     await disabledStepper.hover();
     expect((await computedColors(disabledStepper)).backgroundColor).toBe('rgb(26, 34, 42)');
@@ -77,6 +104,16 @@ test.describe('Visual interaction states', () => {
       'rgb(41, 54, 66)',
     );
     expect((await computedColors(startOver)).backgroundColor).not.toBe('rgb(49, 237, 117)');
+    await page.keyboard.press('Tab');
+    await startOver.focus();
+    await expect.poll(async () => startOver.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      true,
+    );
+    const startOverFocus = await focusRing(startOver);
+    expect(startOverFocus.outlineColor).toBe('rgb(6, 21, 10)');
+    expect(startOverFocus.boxShadow).toBe(
+      'rgb(15, 20, 25) 0px 0px 0px 2px, rgb(255, 255, 255) 0px 0px 0px 5px',
+    );
 
     await page.setInputFiles('#group-multi-files', [
       watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),

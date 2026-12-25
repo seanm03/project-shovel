@@ -4,6 +4,8 @@ import { watchlistPayload } from '../helpers/fixtures';
 interface PerformanceWindow extends Window {
   __lcp?: Array<{ value: number; element: string; fontFamily: string }>;
   __cls?: number;
+  __fontSwapCls?: number;
+  __fontsReadyAt?: number;
 }
 
 async function installPerformanceObservers(page: import('@playwright/test').Page): Promise<void> {
@@ -11,6 +13,12 @@ async function installPerformanceObservers(page: import('@playwright/test').Page
     const target = window as PerformanceWindow;
     target.__lcp = [];
     target.__cls = 0;
+    target.__fontSwapCls = 0;
+    document.addEventListener('DOMContentLoaded', () => {
+      void document.fonts.ready.then(() => {
+        target.__fontsReadyAt = performance.now();
+      });
+    });
     try {
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
@@ -31,9 +39,25 @@ async function installPerformanceObservers(page: import('@playwright/test').Page
     try {
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          const shift = entry as PerformanceEntry & { value: number; hadRecentInput?: boolean };
-          if (!shift.hadRecentInput) {
-            target.__cls = (target.__cls ?? 0) + shift.value;
+          const shift = entry as PerformanceEntry & {
+            value: number;
+            hadRecentInput?: boolean;
+            sources?: Array<{ node?: Node | null }>;
+          };
+          if (shift.hadRecentInput) {
+            continue;
+          }
+          target.__cls = (target.__cls ?? 0) + shift.value;
+          const fontsReadyAt = target.__fontsReadyAt;
+          const beforeFontsReady = fontsReadyAt === undefined || shift.startTime <= fontsReadyAt;
+          const usesBundledFont = (shift.sources ?? []).some((source) => {
+            const node = source.node;
+            const element =
+              node instanceof Element ? node : (node?.parentElement ?? null);
+            return Boolean(element && /Variable/.test(getComputedStyle(element).fontFamily));
+          });
+          if (beforeFontsReady && usesBundledFont) {
+            target.__fontSwapCls = (target.__fontSwapCls ?? 0) + shift.value;
           }
         }
       }).observe({ type: 'layout-shift', buffered: true });
@@ -55,10 +79,13 @@ async function readMetrics(page: import('@playwright/test').Page) {
       | PerformanceNavigationTiming
       | undefined;
     return {
+      viewportWidth: window.innerWidth,
       lcpMs: last?.value ?? 0,
       lcpElement: last?.element ?? 'unknown',
       lcpFontFamily: last?.fontFamily ?? '',
       cls: Number((target.__cls ?? 0).toFixed(4)),
+      fontSwapCls: Number((target.__fontSwapCls ?? 0).toFixed(4)),
+      fontsReadyMs: Number((target.__fontsReadyAt ?? 0).toFixed(1)),
       domContentLoadedMs: navigation?.domContentLoadedEventEnd ?? 0,
     };
   });

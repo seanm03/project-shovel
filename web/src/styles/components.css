@@ -59,19 +59,19 @@
 .ps-hero-art__line {
   fill: none;
   stroke: var(--color-hero-line);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 
 .ps-hero-art__accent {
   fill: none;
   stroke: var(--color-accent-green);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 
 .ps-hero-art__dice {
   fill: var(--color-bg-elevated);
   stroke: var(--color-accent-green);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 
 .ps-hero-art__pip {
@@ -81,7 +81,7 @@
 .ps-hero-art__frame {
   fill: var(--color-bg-elevated);
   stroke: var(--color-hero-line);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 
 .ps-hero-art__frame--accent {

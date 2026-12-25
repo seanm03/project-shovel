@@ -66,7 +66,7 @@
 .brand-mark__frame {
   fill: none;
   stroke: var(--color-accent-green);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
 }
 
 .brand-mark__blade {
@@ -76,7 +76,7 @@
 .brand-mark__handle {
   fill: none;
   stroke: var(--color-text);
-  stroke-width: 2;
+  stroke-width: var(--stroke-icon);
   stroke-linecap: round;
 }
 
