@@ -681,9 +681,10 @@ describe('GroupPage', () => {
         'The threshold 3 exceeds the participant count 2.',
       );
     });
-    expect(container.querySelector('.error-summary a')?.getAttribute('href')).toBe(
-      '#overlap-threshold',
-    );
+    const errorLink = container.querySelector<HTMLAnchorElement>('.error-summary a');
+    expect(errorLink?.getAttribute('href')).toBe('#overlap-threshold');
+    await fireEvent.click(errorLink!);
+    expect(document.activeElement).toBe(byId<HTMLInputElement>(container, 'overlap-threshold'));
   });
 
   it('ignores stale per-row parse results', async () => {
@@ -838,6 +839,156 @@ describe('GroupPage', () => {
         delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
       }
     }
+  });
+
+  class ManualCompareClient extends FakeCoreClient {
+    pending: Array<{
+      signal?: AbortSignal;
+      participants: ParticipantFileInput[];
+      options: GroupRequestOptions;
+      resolve: (output: GroupWatchlistOutput) => void;
+    }> = [];
+
+    override compareWatchlists(
+      participants: ParticipantFileInput[],
+      options: GroupRequestOptions,
+      signal?: AbortSignal,
+    ): Promise<GroupWatchlistOutput> {
+      return new Promise<GroupWatchlistOutput>((resolve) => {
+        this.pending.push({ signal, participants, options, resolve });
+      });
+    }
+
+    async release(index: number): Promise<void> {
+      const entry = this.pending[index];
+      entry.resolve(await super.compareWatchlists(entry.participants, entry.options));
+    }
+  }
+
+  it('aborts an in-flight comparison when participant inputs change and discards stale results', async () => {
+    const client = new ManualCompareClient();
+    const { container, rowFileInput, rowLabelInput, compareButton } = renderPage(client);
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(client.pending).toHaveLength(1);
+    });
+    expect(client.pending[0].signal?.aborted).toBe(false);
+    expect(compareButton().textContent).toBe('Comparing…');
+
+    await setInputValue(rowLabelInput(1), 'Alice');
+    await waitFor(() => {
+      expect(client.pending[0].signal?.aborted).toBe(true);
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+    expect(compareButton().textContent).toBe('Find common films');
+
+    await client.release(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.querySelector('table')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(client.pending).toHaveLength(2);
+    });
+    await client.release(1);
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain('appear in at least 2 of 2 watchlists');
+    expect(screen.getByRole('status').textContent).not.toContain('Results cleared.');
+  });
+
+  it('aborts an in-flight comparison when the threshold changes', async () => {
+    const client = new ManualCompareClient();
+    const { rowFileInput, thresholdInput, compareButton } = renderPage(client);
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(client.pending).toHaveLength(1);
+    });
+    await setInputValue(thresholdInput(), '2');
+    await waitFor(() => {
+      expect(client.pending[0].signal?.aborted).toBe(true);
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
+    expect(compareButton().textContent).toBe('Find common films');
+  });
+
+  it('keeps a superseding comparison active when a stale one settles', async () => {
+    const client = new ManualCompareClient();
+    const { container, rowFileInput, rowLabelInput, compareButton } = renderPage(client);
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(client.pending).toHaveLength(1);
+    });
+    await setInputValue(rowLabelInput(1), 'Alice');
+    await waitFor(() => {
+      expect(client.pending[0].signal?.aborted).toBe(true);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(client.pending).toHaveLength(2);
+    });
+    expect(compareButton().textContent).toBe('Comparing…');
+
+    await client.release(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(compareButton().textContent).toBe('Comparing…');
+    expect(compareButton().disabled).toBe(true);
+    expect(container.querySelector('table')).toBeNull();
+
+    await client.release(1);
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+      expect(compareButton().textContent).toBe('Find common films');
+    });
+  });
+
+  it('keeps the cleared-results notice when a later multi-file parse fails', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect((container.textContent?.match(/Found 4 film\(s\)/g) ?? []).length).toBe(2);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    const multi = byId<HTMLInputElement>(container, 'group-multi-files');
+    await selectFiles(multi, [
+      fixtureFile('group_carol.csv', 'watchlist-carol.csv'),
+      textFile('broken.csv', ''),
+    ]);
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'The file is empty or contains only whitespace.',
+      );
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      'Results cleared. Compare again to refresh.',
+    );
   });
 
   it('renders decorative poster thumbnails in the table without img or svg', async () => {

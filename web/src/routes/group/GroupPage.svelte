@@ -174,8 +174,19 @@
   }
 
   function invalidateResults(): boolean {
-    if (output) {
+    const hadOutput = output !== null;
+    const wasComparing = comparing || compareController !== null;
+    if (compareController) {
+      compareController.abort();
+      compareController = null;
+    }
+    if (wasComparing) {
+      comparing = false;
+    }
+    if (hadOutput) {
       output = null;
+    }
+    if (hadOutput || wasComparing) {
       resultsInvalidated = true;
       statusMessage = CLEARED_NOTICE;
     }
@@ -294,7 +305,7 @@
       const message = err instanceof CoreError ? err.message : 'The file could not be read.';
       updateRow(id, { bytes: null, stats: null, status: 'error', error: message });
       mergeError(`participant-file-${id}`, message);
-      statusMessage = cleared ? CLEARED_NOTICE : '';
+      statusMessage = cleared || resultsInvalidated ? CLEARED_NOTICE : '';
     }
   }
 
@@ -348,7 +359,7 @@
       confirmed: false,
     });
     mergeError(`participant-file-${id}`, message);
-    statusMessage = cleared ? CLEARED_NOTICE : '';
+    statusMessage = cleared || resultsInvalidated ? CLEARED_NOTICE : '';
   }
 
   function handleRowConfirm(id: number, value: boolean) {
@@ -466,9 +477,8 @@
     } else if (cleared) {
       statusMessage = CLEARED_NOTICE;
     }
-    for (let index = 0; index < assignments.length; index += 1) {
-      const assignment = assignments[index];
-      await parseRow(assignment.id, assignment.file, cleared && index === 0);
+    for (const assignment of assignments) {
+      await parseRow(assignment.id, assignment.file, cleared);
     }
   }
 
@@ -476,13 +486,12 @@
     clampThreshold();
     if (output) {
       void runCompare(false);
+    } else if (compareController) {
+      invalidateResults();
     }
   }
 
   async function runCompare(moveFocus: boolean) {
-    if (comparing) {
-      return;
-    }
     const validation: SummaryError[] = [];
     if (rows.length < MIN_FILES_GROUP) {
       validation.push({
@@ -546,10 +555,10 @@
       return;
     }
     errors = [];
-    comparing = true;
     compareController?.abort();
     const controller = new AbortController();
     compareController = controller;
+    comparing = true;
     try {
       const hadOutput = output !== null;
       const participants = rows.map((row) => ({
@@ -562,7 +571,7 @@
         { threshold: thresholdNumber },
         controller.signal,
       );
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || compareController !== controller) {
         return;
       }
       output = result;
@@ -577,7 +586,11 @@
         focusElement('overlap-results-heading');
       }
     } catch (err) {
-      if (err instanceof CoreError && err.code === 'CANCELLED') {
+      if (
+        (err instanceof CoreError && err.code === 'CANCELLED') ||
+        controller.signal.aborted ||
+        compareController !== controller
+      ) {
         return;
       }
       output = null;
@@ -591,7 +604,10 @@
       ];
       statusMessage = '';
     } finally {
-      comparing = false;
+      if (compareController === controller) {
+        compareController = null;
+        comparing = false;
+      }
     }
   }
 

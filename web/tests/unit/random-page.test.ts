@@ -609,6 +609,54 @@ describe('RandomPage', () => {
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
+  it('ignores a cancelled follow-up eligibility count after the pick fails', async () => {
+    class CancelledCountClient extends FakeCoreClient {
+      picked = false;
+      pendingCount = false;
+
+      override async pickRandom(): Promise<RandomPickerOutput> {
+        this.picked = true;
+        throw new CoreError(
+          'INSUFFICIENT_ELIGIBLE_FILMS',
+          'Only 0 matching film(s) are available, but 1 were requested.',
+        );
+      }
+
+      override countEligible(
+        input: WatchlistFileInput,
+        filters?: Parameters<FakeCoreClient['countEligible']>[1],
+        signal?: AbortSignal,
+      ): Promise<number> {
+        if (!this.picked) {
+          return super.countEligible(input, filters, signal);
+        }
+        this.pendingCount = true;
+        return new Promise<number>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new CoreError('CANCELLED', 'The operation was cancelled.'));
+          });
+        });
+      }
+    }
+    const client = new CancelledCountClient();
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(client.pendingCount).toBe(true);
+    });
+    await selectFiles(input(), [fixtureFile('missing_year.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 3 film(s)');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(container.querySelector('.error-summary')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Loaded watchlist');
+  });
+
   it('provides labelled sample-count steppers that clamp at 1 and 10', async () => {
     const { input, sampleInput, container } = renderPage();
     await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);

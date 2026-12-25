@@ -409,7 +409,13 @@
               statusMessage = '';
               return;
             }
-          } catch {
+          } catch (countError) {
+            if (
+              (countError instanceof CoreError && countError.code === 'CANCELLED') ||
+              controller.signal.aborted
+            ) {
+              return;
+            }
             // Fall through to the generic error mapping below.
           }
         }
