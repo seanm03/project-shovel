@@ -173,6 +173,36 @@ describe('WorkerBridge', () => {
     await expect(after).resolves.toEqual({ ok: true });
   });
 
+  it('releases the in-flight slot and disarms its timeout when a request is cancelled', async () => {
+    vi.useFakeTimers();
+    const fake = new FakeWorker();
+    const bridge = createBridge(fake, 1000);
+    const controller = new AbortController();
+    const first = bridge.request('parse', { filename: 'a.csv', bytes: new Uint8Array() }, controller.signal);
+    const next = bridge.request<{ ok: boolean }>('capabilities', {});
+    expect(fake.messages).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(fake.messages).toHaveLength(2);
+    expect(fake.messages[1].id).toBe(2);
+
+    // The cancelled job's original timer would have fired at this point.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fake.terminated).toBe(false);
+    expect(bridge.isUnavailable).toBe(false);
+
+    // A late infrastructure error for the cancelled id must not fail queued work.
+    fake.respond({ id: 1, ok: false, error: { code: 'WASM_UNAVAILABLE', message: 'late' } });
+    expect(fake.terminated).toBe(false);
+    expect(bridge.isUnavailable).toBe(false);
+
+    const assertion = expect(next).resolves.toEqual({ ok: true });
+    fake.respond({ id: 2, ok: true, raw: '{"ok":true}' });
+    await assertion;
+  });
+
   it('rejects pre-aborted signals without posting and cancels everything on dispose', async () => {
     const fake = new FakeWorker();
     const bridge = createBridge(fake);

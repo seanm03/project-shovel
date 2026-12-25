@@ -194,6 +194,60 @@ describe('HttpCoreClient', () => {
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
   });
 
+  it('classifies an abort during the response body read as CANCELLED', async () => {
+    const controller = new AbortController();
+    const abortingBody = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        text: async () => {
+          controller.abort();
+          const error = new Error('Aborted');
+          error.name = 'AbortError';
+          throw error;
+        },
+      }) as unknown as Response) as typeof fetch;
+    const client = new HttpCoreClient('', abortingBody);
+    await expect(
+      client.parseWatchlist({ filename: 'a.csv', bytes: new Uint8Array() }, controller.signal),
+    ).rejects.toMatchObject({ code: 'CANCELLED' });
+
+    const failedBody = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new Error('stream reset');
+        },
+      }) as unknown as Response) as typeof fetch;
+    const failing = new HttpCoreClient('', failedBody);
+    await expect(
+      failing.parseWatchlist({ filename: 'a.csv', bytes: new Uint8Array() }),
+    ).rejects.toMatchObject({ code: 'API_UNAVAILABLE' });
+  });
+
+  it('times out stalled requests as API_UNAVAILABLE without retrying', async () => {
+    let calls = 0;
+    const stalled = ((_: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const error = new Error('Aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      });
+    }) as typeof fetch;
+    const client = new HttpCoreClient('', stalled, 10);
+    await expect(
+      client.parseWatchlist({ filename: 'a.csv', bytes: new Uint8Array() }),
+    ).rejects.toMatchObject({
+      code: 'API_UNAVAILABLE',
+      message: 'The API did not respond in time.',
+    });
+    expect(calls).toBe(1);
+  });
+
   it('selects HttpCoreClient only in http mode and preserves fake/wasm defaults', () => {
     vi.stubEnv('VITE_CORE_MODE', 'http');
     expect(createCoreClient()).toBeInstanceOf(HttpCoreClient);

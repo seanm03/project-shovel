@@ -205,17 +205,20 @@ export class WorkerBridge {
     pending.cancelled = true;
     this.pending.delete(pending.id);
     if (this.inFlight === pending) {
-      if (pending.signal && pending.abortListener) {
-        pending.signal.removeEventListener('abort', pending.abortListener);
-      }
-    } else {
-      const index = this.queue.indexOf(pending);
-      if (index >= 0) {
-        this.queue.splice(index, 1);
-      }
+      // Release the slot and disarm the timeout so a cancelled job cannot time out
+      // and fail queued work; any late response for this id is ignored.
+      this.inFlight = null;
       this.cleanup(pending);
+      pending.reject(cancelledError());
       this.pump();
+      return;
     }
+    const index = this.queue.indexOf(pending);
+    if (index >= 0) {
+      this.queue.splice(index, 1);
+    }
+    this.cleanup(pending);
+    this.pump();
     pending.reject(cancelledError());
   }
 

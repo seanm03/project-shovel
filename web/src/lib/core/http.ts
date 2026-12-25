@@ -15,6 +15,8 @@ import {
   type WatchlistFileInput,
 } from './client';
 
+export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+
 export function resolveDefaultApiBaseUrl(): string {
   return (import.meta.env.VITE_API_BASE_URL ?? '').trim();
 }
@@ -23,6 +25,14 @@ export function resolveApiUrl(baseUrl: string, path: string): string {
   const trimmedBase = baseUrl.trim().replace(/\/+$/, '');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   return `${trimmedBase}${normalizedPath}`;
+}
+
+function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error as { name?: string } | null)?.name === 'AbortError' ||
+    signal?.aborted === true
+  );
 }
 
 function toFile(bytes: Uint8Array, filename: string): File {
@@ -35,13 +45,16 @@ export class HttpCoreClient implements CoreClient {
   readonly runsLocally = false;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
 
   constructor(
     baseUrl: string = resolveDefaultApiBaseUrl(),
     fetchImpl: typeof fetch = fetch,
+    timeoutMs: number = DEFAULT_HTTP_TIMEOUT_MS,
   ) {
     this.baseUrl = baseUrl;
     this.fetchImpl = fetchImpl;
+    this.timeoutMs = timeoutMs;
   }
 
   private async request<T>(
@@ -51,46 +64,66 @@ export class HttpCoreClient implements CoreClient {
   ): Promise<T> {
     throwIfAborted(signal);
     const url = resolveApiUrl(this.baseUrl, path);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const abortFromCaller = () => controller.abort();
+    if (signal) {
+      signal.addEventListener('abort', abortFromCaller, { once: true });
+    }
     const requestInit: RequestInit = {
       credentials: 'omit',
       cache: 'no-store',
       mode: 'cors',
       ...init,
-      ...(signal ? { signal } : {}),
+      signal: controller.signal,
     };
-    let response: Response;
-    try {
-      // ui-guard-allow: opt-in HTTP mode only
-      response = await this.fetchImpl(url, requestInit);
-    } catch (error) {
-      if (
-        (error instanceof DOMException && error.name === 'AbortError') ||
-        (error as { name?: string } | null)?.name === 'AbortError' ||
-        signal?.aborted
-      ) {
-        throw new CoreError('CANCELLED', 'The operation was cancelled.');
+    const classifyFailure = (error: unknown): CoreError => {
+      if (signal?.aborted) {
+        return new CoreError('CANCELLED', 'The operation was cancelled.');
       }
-      throw new CoreError('API_UNAVAILABLE', 'The API could not be reached.');
-    }
-    let text: string;
+      if (timedOut) {
+        return new CoreError('API_UNAVAILABLE', 'The API did not respond in time.');
+      }
+      if (isAbortFailure(error, signal)) {
+        return new CoreError('CANCELLED', 'The operation was cancelled.');
+      }
+      return new CoreError('API_UNAVAILABLE', 'The API could not be reached.');
+    };
     try {
-      text = await response.text();
-    } catch {
-      throw new CoreError('API_UNAVAILABLE', 'The API could not be reached.');
+      let response: Response;
+      try {
+        // ui-guard-allow: opt-in HTTP mode only
+        response = await this.fetchImpl(url, requestInit);
+      } catch (error) {
+        throw classifyFailure(error);
+      }
+      let text: string;
+      try {
+        text = await response.text();
+      } catch (error) {
+        throw classifyFailure(error);
+      }
+      let parsed: (T & ErrorEnvelope) | null = null;
+      try {
+        parsed = JSON.parse(text) as T & ErrorEnvelope;
+      } catch {
+        parsed = null;
+      }
+      if (parsed && parsed.error) {
+        return decodeCoreResponse<T>(text);
+      }
+      if (!response.ok || parsed === null) {
+        throw new CoreError('INTERNAL_ERROR', 'The API returned an error.');
+      }
+      return parsed as T;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abortFromCaller);
     }
-    let parsed: (T & ErrorEnvelope) | null = null;
-    try {
-      parsed = JSON.parse(text) as T & ErrorEnvelope;
-    } catch {
-      parsed = null;
-    }
-    if (parsed && parsed.error) {
-      return decodeCoreResponse<T>(text);
-    }
-    if (!response.ok || parsed === null) {
-      throw new CoreError('INTERNAL_ERROR', 'The API returned an error.');
-    }
-    return parsed as T;
   }
 
   private postForm<T>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
