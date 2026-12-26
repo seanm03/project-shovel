@@ -90,6 +90,8 @@ describe('HttpCoreClient', () => {
     const firstForm = calls[0].init.body as FormData;
     expect([...firstForm.keys()]).toEqual(['watchlist']);
 
+    // The backend contract still accepts the dormant UI-only title_contains filter; the UI no
+    // longer emits it, so pass-through behavior stays covered here.
     await expect(
       client.countEligible({ filename: 'a.csv', bytes }, { year_from: 2000, title_contains: 'x' }),
     ).resolves.toBe(3);
@@ -246,6 +248,218 @@ describe('HttpCoreClient', () => {
       message: 'The API did not respond in time.',
     });
     expect(calls).toBe(1);
+  });
+
+  it('invokes fetch with the global receiver for browser compatibility', async () => {
+    let receiver: unknown = null;
+    const fetchImpl = function (this: unknown) {
+      receiver = this;
+      return Promise.resolve(responseFor(1));
+    } as unknown as typeof fetch;
+    const client = new HttpCoreClient('', fetchImpl);
+    await expect(client.capabilities()).resolves.toBe(1);
+    expect(receiver).toBe(globalThis);
+  });
+
+  it('enrichMetadata posts watchlist then deterministic options for keys mode', async () => {
+    const body = {
+      total_candidates: 1,
+      offset: 0,
+      limit: 1,
+      next_offset: null,
+      max_films: 250,
+      films: [
+        {
+          key: 'boxd:aa01',
+          title: 'First Light',
+          year: 2001,
+          status: 'matched',
+          metadata: {
+            tmdb_id: 1,
+            runtime_minutes: 100,
+            genres: [{ id: 28, name: 'Action' }],
+            director: 'Jane Director',
+            tagline: null,
+            poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
+            poster_thumb_url: null,
+          },
+        },
+      ],
+      summary: { matched: 1, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 },
+    };
+    const { calls, fetchImpl } = createFetch(body);
+    const client = new HttpCoreClient('', fetchImpl);
+    const result = await client.enrichMetadata(
+      { filename: 'watchlist.csv', bytes: new Uint8Array([1, 2]) },
+      { keys: ['boxd:aa01', 'boxd:bb02'] },
+    );
+    expect(result).toEqual(body);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('/api/v1/metadata/enrich');
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.credentials).toBe('omit');
+    expect(calls[0].init.cache).toBe('no-store');
+    expect(calls[0].init.mode).toBe('cors');
+    expect(new Headers(calls[0].init.headers).has('content-type')).toBe(false);
+    const form = calls[0].init.body as FormData;
+    expect([...form.keys()]).toEqual(['watchlist', 'options']);
+    expect(JSON.parse(String(form.get('options')))).toEqual({ keys: ['boxd:aa01', 'boxd:bb02'] });
+  });
+
+  it('enrichMetadata serializes filter mode options in deterministic field order', async () => {
+    const { calls, fetchImpl } = createFetch({
+      total_candidates: 0,
+      offset: 5,
+      limit: 10,
+      next_offset: null,
+      max_films: 250,
+      films: [],
+      summary: { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 },
+    });
+    const client = new HttpCoreClient('', fetchImpl);
+    await client.enrichMetadata(
+      { filename: 'watchlist.csv', bytes: new Uint8Array([1]) },
+      { filters: { year_to: 1999, year_from: 1990, decades: [1990], title_contains: 'x' }, offset: 5, limit: 10 },
+    );
+    const options = String((calls[0].init.body as FormData).get('options'));
+    expect(options).toBe(
+      '{"filters":{"year_from":1990,"year_to":1999,"decades":[1990],"title_contains":"x"},"offset":5,"limit":10}',
+    );
+  });
+
+  it('appends metadata multipart JSON with sorted keys to count and pick', async () => {
+    const { calls, fetchImpl } = createFetch(2);
+    const client = new HttpCoreClient('', fetchImpl);
+    const metadata = {
+      'boxd:zz99': {
+        tmdb_id: 9,
+        runtime_minutes: 90,
+        genres: [{ id: 28, name: 'Action' }],
+        director: 'Director Z',
+        tagline: null,
+        poster_url: 'https://image.tmdb.org/t/p/w500/z.jpg',
+        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/z.jpg',
+      },
+      'boxd:aa01': {
+        tmdb_id: 1,
+        runtime_minutes: null,
+        genres: [],
+        director: null,
+        tagline: 'A tagline',
+        poster_url: null,
+        poster_thumb_url: null,
+      },
+    };
+    await client.countEligible(
+      { filename: 'a.csv', bytes: new Uint8Array([1]) },
+      { runtime_from: 80, runtime_to: 120, genres: [28] },
+      undefined,
+      metadata,
+    );
+    const countForm = calls[0].init.body as FormData;
+    expect([...countForm.keys()]).toEqual(['watchlist', 'options', 'metadata']);
+    expect(String(countForm.get('metadata'))).toBe(
+      '{"boxd:aa01":{"tmdb_id":1,"runtime_minutes":null,"genres":[],"director":null,"tagline":"A tagline","poster_url":null,"poster_thumb_url":null},' +
+        '"boxd:zz99":{"tmdb_id":9,"runtime_minutes":90,"genres":[{"id":28,"name":"Action"}],"director":"Director Z","tagline":null,"poster_url":"https://image.tmdb.org/t/p/w500/z.jpg","poster_thumb_url":"https://image.tmdb.org/t/p/w342/z.jpg"}}',
+    );
+
+    const pickFetch = createFetch({});
+    const pickClient = new HttpCoreClient('', pickFetch.fetchImpl);
+    await pickClient.pickRandom(
+      { filename: 'a.csv', bytes: new Uint8Array([1]) },
+      { sample_count: 1 },
+      undefined,
+      { 'boxd:aa01': metadata['boxd:aa01'] },
+    );
+    const pickForm = pickFetch.calls[0].init.body as FormData;
+    expect([...pickForm.keys()]).toEqual(['watchlist', 'options', 'metadata']);
+    expect(JSON.parse(String(pickForm.get('metadata')))['boxd:aa01'].tmdb_id).toBe(1);
+
+    const plainFetch = createFetch({});
+    const plainClient = new HttpCoreClient('', plainFetch.fetchImpl);
+    await plainClient.countEligible({ filename: 'a.csv', bytes: new Uint8Array([1]) });
+    expect([...(plainFetch.calls[0].init.body as FormData).keys()]).toEqual(['watchlist']);
+  });
+
+  it('maps metadata error envelopes including limit details and rate limits', async () => {
+    const limit = createFetch(
+      {
+        error: {
+          code: 'METADATA_LIMIT_EXCEEDED',
+          message: 'Metadata enrichment is limited to 250 candidate films.',
+          details: ['limit=250', 'candidates=300'],
+        },
+      },
+      422,
+    );
+    const client = new HttpCoreClient('', limit.fetchImpl);
+    await expect(
+      client.enrichMetadata(
+        { filename: 'a.csv', bytes: new Uint8Array([1]) },
+        { filters: {} },
+      ),
+    ).rejects.toMatchObject({
+      code: 'METADATA_LIMIT_EXCEEDED',
+      details: ['limit=250', 'candidates=300'],
+    });
+
+    const rate = createFetch(
+      { error: { code: 'RATE_LIMITED', message: 'Too many requests.', details: [] } },
+      429,
+    );
+    const rateClient = new HttpCoreClient('', rate.fetchImpl);
+    await expect(
+      rateClient.enrichMetadata(
+        { filename: 'a.csv', bytes: new Uint8Array([1]) },
+        { keys: ['boxd:aa01'] },
+      ),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', message: 'Too many requests.' });
+  });
+
+  it('aborts and times out metadata enrichment without retrying', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const neverCalled = vi.fn() as unknown as typeof fetch;
+    const client = new HttpCoreClient('', neverCalled);
+    await expect(
+      client.enrichMetadata(
+        { filename: 'a.csv', bytes: new Uint8Array([1]) },
+        { filters: {} },
+        preAborted.signal,
+      ),
+    ).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(neverCalled).not.toHaveBeenCalled();
+
+    let calls = 0;
+    const stalled = ((_: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const error = new Error('Aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      });
+    }) as typeof fetch;
+    const timeoutClient = new HttpCoreClient('', stalled, 10);
+    await expect(
+      timeoutClient.enrichMetadata(
+        { filename: 'a.csv', bytes: new Uint8Array([1]) },
+        { keys: ['boxd:aa01'] },
+      ),
+    ).rejects.toMatchObject({ code: 'API_UNAVAILABLE' });
+    expect(calls).toBe(1);
+  });
+
+  it('honors the fake-build test seam for the HTTP metadata client', () => {
+    vi.stubEnv('VITE_CORE_MODE', 'fake');
+    (globalThis as { __SHOVEL_TEST_CORE_MODE__?: unknown }).__SHOVEL_TEST_CORE_MODE__ = 'http';
+    try {
+      expect(createCoreClient()).toBeInstanceOf(HttpCoreClient);
+    } finally {
+      delete (globalThis as { __SHOVEL_TEST_CORE_MODE__?: unknown }).__SHOVEL_TEST_CORE_MODE__;
+    }
+    expect(createCoreClient()).toBeInstanceOf(FakeCoreClient);
   });
 
   it('selects HttpCoreClient only in http mode and preserves fake/wasm defaults', () => {

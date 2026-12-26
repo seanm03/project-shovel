@@ -86,6 +86,13 @@
   --color-poster-frame: rgba(255, 255, 255, 0.14);
   --color-hero-line: rgba(245, 247, 248, 0.18);
   --color-hero-sprocket: rgba(245, 247, 248, 0.12);
+  --color-hero-dot: rgba(245, 247, 248, 0.16);
+  --hero-dot-radius: 1px;
+  --hero-dot-edge: 1.5px;
+  --hero-dots-size: 18px;
+  --hero-dots-opacity: 0.6;
+  --pattern-hero-dots: radial-gradient(circle, var(--color-hero-dot) var(--hero-dot-radius), transparent var(--hero-dot-edge));
+  --gradient-hero-dots-fade: linear-gradient(90deg, transparent 0%, #000 46%, #000 100%);
   --gradient-page: radial-gradient(120% 80% at 100% 0%, rgba(0, 224, 84, 0.06), transparent 55%), var(--color-bg);
   --gradient-hero-scrim: linear-gradient(90deg, var(--color-bg) 0%, rgba(15, 20, 25, 0.94) 48%, rgba(15, 20, 25, 0.72) 78%, rgba(15, 20, 25, 0.55) 100%);
   --gradient-hero-base: linear-gradient(135deg, var(--color-bg-elevated), var(--color-surface));
@@ -200,6 +207,8 @@
   --shadow-focus: 0 0 0 2px var(--color-bg), 0 0 0 5px var(--color-focus-ring);
   --glow-green: 0 0 0 1px rgba(0, 224, 84, 0.35), 0 0 24px rgba(0, 224, 84, 0.14);
   --stroke-icon: 2;
+  --stroke-mark-ridge: 1.35;
+  --stroke-mark-soil: 2.2;
   --focus-ring-width: 3px;
   --focus-ring-offset: 2px;
   --focus-ring-inset: -3px;
@@ -213,6 +222,7 @@
   --badge-height: 1.5rem;
   --status-min-height: 1.25rem;
   --mini-art-size: 72px;
+  --attribution-logo-height: 18px;
   --not-found-panel-max: 720px;
   --not-found-art-size: 220px;
   --not-found-art-offset: -24px;
@@ -243,9 +253,6 @@
   --hero-art-mobile-width: 150%;
   --hero-art-mobile-opacity: 0.5;
   --not-found-art-opacity: 0.55;
-  --hero-stop-mid-opacity: 0.24;
-  --hero-stop-end-opacity: 0.14;
-  --sprocket-opacity: 0.55;
 
   /* Poster geometry */
   --poster-orb-inset: -18% -20% auto auto;

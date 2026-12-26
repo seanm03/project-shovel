@@ -139,6 +139,8 @@ describe('GroupPage', () => {
       expect(container.querySelectorAll('.participant-row').length).toBe(3);
     });
     const input = thresholdInput();
+    expect(input.type).toBe('number');
+    expect(input.getAttribute('inputmode')).toBe('numeric');
     await setInputValue(input, '5');
     await waitFor(() => {
       expect(input.value).toBe('3');

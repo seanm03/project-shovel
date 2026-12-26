@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://image.tmdb.org; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="Bingbot" content="ai-grounding:disallow" />
     <meta name="Bingbot" content="ai-training:disallow" />
@@ -17,74 +17,47 @@
     <header class="site-header">
       <div class="ps-shell ps-header__inner">
         <a class="brand" href="./">
-          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <rect class="brand-mark__frame" x="3" y="5" width="26" height="22" rx="5" />
-            <path class="brand-mark__blade" d="M9 21.5 17.5 9.5l4.5 3.2-8.5 12z" />
-            <path class="brand-mark__handle" d="M19 22 26.5 26" />
-            <rect class="brand-mark__notch" x="6.5" y="8" width="3" height="2.4" />
-            <rect class="brand-mark__notch" x="22.5" y="8" width="3" height="2.4" />
-          </svg>
-          Project Shovel
+          <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false"><path class="brand-mark__grip" fill-rule="evenodd" d="M12.7 2.2h6.6a3.2 3.2 0 0 1 3.2 3.2v1.2a3.2 3.2 0 0 1-3.2 3.2h-6.6A3.2 3.2 0 0 1 9.5 6.6V5.4a3.2 3.2 0 0 1 3.2-3.2Zm.3 2.1a1.4 1.4 0 0 0-1.4 1.4v.2a1.4 1.4 0 0 0 1.4 1.4h6a1.4 1.4 0 0 0 1.4-1.4V5.7a1.4 1.4 0 0 0-1.4-1.4Z"/><rect class="brand-mark__shaft" x="14.6" y="8.8" width="2.8" height="11.2" rx="1.4"/><path class="brand-mark__head" d="M8.4 19.5h15.2c1.0 0 1.7.9 1.5 1.9l-.9 3.6c-.2.9-.8 1.7-1.6 2.1l-5.6 2.6c-.6.3-1.4.3-2 0l-5.6-2.6c-.8-.4-1.4-1.2-1.6-2.1l-.9-3.6c-.2-1 .5-1.9 1.5-1.9Z"/><path class="brand-mark__ridge" d="M16 22.1v3.8"/><path class="brand-mark__soil" d="M4.2 29.1c1.8-1.4 3.5-1.6 5.2-.7M22.6 28.4c1.7-.9 3.4-.7 5.2.7"/></svg>
+          <span class="brand-wordmark">Project Shovel</span>
           <span class="badge">Unofficial</span>
         </a>
-        <nav class="site-nav" aria-label="Tools">
-          <a href="./random/">Random Movie Picker</a>
-          <a href="./group/">Group Watchlist Picker</a>
-        </nav>
       </div>
     </header>
     <main id="main-content" class="landing" tabindex="-1">
       <div class="privacy-strip"><div class="ps-shell"><p>Runs entirely in your browser. Files never leave this tab.</p></div></div>
       <section class="ps-hero ps-hero--landing">
         <div class="ps-hero__art" aria-hidden="true">
+          <div class="ps-hero__dots"></div>
           <svg class="ps-hero-art__svg" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
             <defs>
-              <linearGradient id="ps-beam-landing" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0%" class="ps-hero-art__stop" stop-opacity="0" />
-                <stop offset="100%" class="ps-hero-art__stop" stop-opacity="0.22" />
-              </linearGradient>
-              <pattern id="ps-sprocket-landing" width="28" height="22" patternUnits="userSpaceOnUse"><rect class="ps-hero-art__sprocket" x="8" y="6" width="12" height="10" rx="3" /></pattern>
+              <pattern id="ps-sprocket-landing" width="46" height="26" patternUnits="userSpaceOnUse"><rect class="ps-hero-art__sprocket" x="10" y="9" width="15" height="8" rx="3" /></pattern>
             </defs>
-            <rect width="1200" height="420" fill="url(#ps-beam-landing)" />
-            <rect x="1020" width="56" height="420" fill="url(#ps-sprocket-landing)" opacity="0.55" />
-            <g class="ps-hero-art__line"><circle cx="840" cy="124" r="60" /><circle cx="840" cy="124" r="12" /><path d="M840 64v120M780 124h120M798 82l84 84M882 82l-84 84" /></g>
-            <g class="ps-hero-art__dice" transform="rotate(12 812 286)"><rect x="772" y="246" width="80" height="80" rx="14" /><circle class="ps-hero-art__pip" cx="798" cy="272" r="5" /><circle class="ps-hero-art__pip" cx="826" cy="300" r="5" /></g>
-            <rect class="ps-hero-art__frame ps-hero-art__frame--accent" x="892" y="150" width="176" height="126" rx="14" />
+            <g class="ps-hero-art__ribbon" transform="rotate(-16 826 240)"><rect x="596" y="214" width="460" height="52" rx="10" fill="url(#ps-sprocket-landing)" /><rect class="ps-hero-art__line" x="596" y="214" width="460" height="52" rx="10" /></g>
+            <g class="ps-hero-art__reel ps-hero-art__line"><circle cx="770" cy="164" r="70" /><circle cx="770" cy="164" r="12" /><path d="M770 94v140M700 164h140M720 114l100 100M820 114 720 214" /></g>
+            <g class="ps-hero-art__dice" transform="rotate(12 880 288)"><rect x="838" y="246" width="84" height="84" rx="14" /><circle class="ps-hero-art__pip" cx="860" cy="268" r="5" /><circle class="ps-hero-art__pip" cx="900" cy="308" r="5" /><circle class="ps-hero-art__pip" cx="900" cy="268" r="5" /><circle class="ps-hero-art__pip" cx="860" cy="308" r="5" /></g>
           </svg>
         </div>
         <div class="ps-hero__content">
           <p class="ps-kicker">CSV-first watchlist tools</p>
           <h1 class="ps-hero__title">Project Shovel</h1>
           <p class="ps-hero__subtitle">Turn your Letterboxd watchlist export into a film for tonight, or find films your group agrees on. Everything runs in memory.</p>
-          <div class="ps-hero__actions">
-            <a class="ps-btn ps-btn--primary" href="./random/">Random Movie Picker</a>
-            <a class="ps-btn ps-btn--secondary" href="./group/">Group Watchlist Picker</a>
-          </div>
         </div>
-      </section>
-
-      <section class="ps-section" aria-labelledby="tools-heading">
-        <div class="ps-section__head">
-          <p class="ps-kicker">Two ways to pick</p>
-          <h2 id="tools-heading">Pick alone or together</h2>
-          <p class="ps-lead">Upload the CSV files you already exported. No accounts, no imports, no network.</p>
-        </div>
-        <div class="ps-tool-grid">
+        <nav class="ps-tool-grid ps-hero__tools" aria-label="Tools">
           <article class="ps-tool-card">
             <svg class="ps-mini-art" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><rect class="ps-hero-art__dice" x="14" y="14" width="44" height="44" rx="10" /><circle class="ps-hero-art__pip" cx="26" cy="26" r="3.5" /><circle class="ps-hero-art__pip" cx="46" cy="46" r="3.5" /></svg>
-            <h3>Random Movie Picker</h3>
-            <p>Draw one to ten films at random from a single watchlist, with optional year and title filters.</p>
-            <ul><li>1–10 picks</li><li>Year &amp; title filters</li><li>Uniform random</li></ul>
+            <h2>Random Movie Picker</h2>
+            <p>Draw one to ten films at random from a single watchlist, with optional year, runtime, and genre filters.</p>
+            <ul><li>1–10 picks</li><li>Year, runtime &amp; genre filters</li><li>Uniform random</li></ul>
             <a class="ps-btn ps-btn--secondary" href="./random/">Open Random Movie Picker</a>
           </article>
           <article class="ps-tool-card">
-            <svg class="ps-mini-art" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><rect class="ps-hero-art__frame" x="8" y="14" width="34" height="26" rx="6" /><rect class="ps-hero-art__frame ps-hero-art__frame--accent" x="28" y="30" width="34" height="26" rx="6" /></svg>
-            <h3>Group Watchlist Picker</h3>
+            <svg class="ps-mini-art" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><circle class="ps-hero-art__line" cx="26" cy="36" r="18" /><circle class="ps-hero-art__accent" cx="46" cy="36" r="18" /></svg>
+            <h2>Group Watchlist Picker</h2>
             <p>Compare two to ten labeled watchlists and see every film that appears in enough of them.</p>
             <ul><li>2–10 watchlists</li><li>Threshold overlap</li><li>Sortable film table</li></ul>
             <a class="ps-btn ps-btn--secondary" href="./group/">Open Group Watchlist Picker</a>
           </article>
-        </div>
+        </nav>
       </section>
 
       <section class="ps-section" aria-labelledby="how-heading">
@@ -105,10 +78,11 @@
           <h2 id="trust-heading">Your watchlist stays yours</h2>
         </div>
         <div class="ps-trust-grid">
-          <article class="ps-trust"><h3>In-memory only</h3><p>Files are read and processed in your browser and are never uploaded, stored, or logged.</p></article>
-          <article class="ps-trust"><h3>No accounts or storage</h3><p>There is no database, no tracking, and no third-party script, font, or CDN request.</p></article>
+          <article class="ps-trust"><h3>In-memory by default</h3><p>In this static site, files are read and processed in your browser and are never uploaded, stored, or logged.</p></article>
+          <article class="ps-trust"><h3>No accounts or storage</h3><p>No database, tracking, remote font, or third-party script; optional metadata is opt-in.</p></article>
           <article class="ps-trust"><h3>Clean-room open source</h3><p>Independently built with an original interface and self-hosted OFL-1.1 fonts.</p></article>
         </div>
+        <p class="ps-attribution"><img class="ps-attribution__logo" src="%BASE_URL%assets/tmdb-logo.svg" alt="TMDB" /> <span>Optional TMDB metadata, only in self-hosted HTTP mode and after opt-in, sends selected film titles and years to TMDB and loads posters from the TMDB CDN. This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span> <a href="%BASE_URL%licenses/TMDB.txt">TMDB notice</a></p>
       </section>
     </main>
 

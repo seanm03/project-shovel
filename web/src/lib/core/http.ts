@@ -8,6 +8,9 @@ import {
   type Filters,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataEnrichRequest,
+  type MetadataEnrichResponse,
+  type MetadataMap,
   type ParsedWatchlistSummary,
   type ParticipantFileInput,
   type RandomPickerOutput,
@@ -39,6 +42,51 @@ function toFile(bytes: Uint8Array, filename: string): File {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return new File([copy.buffer], filename, { type: 'text/csv' });
+}
+
+function serializeMetadataMap(metadata: MetadataMap): string {
+  const ordered: Record<string, unknown> = {};
+  for (const key of Object.keys(metadata).sort()) {
+    const entry = metadata[key];
+    ordered[key] = {
+      tmdb_id: entry.tmdb_id,
+      runtime_minutes: entry.runtime_minutes ?? null,
+      genres: (entry.genres ?? []).map((genre) => ({ id: genre.id, name: genre.name })),
+      director: entry.director ?? null,
+      tagline: entry.tagline ?? null,
+      poster_url: entry.poster_url ?? null,
+      poster_thumb_url: entry.poster_thumb_url ?? null,
+    };
+  }
+  return JSON.stringify(ordered);
+}
+
+function serializeEnrichOptions(request: MetadataEnrichRequest): string {
+  if (request.keys !== undefined) {
+    return JSON.stringify({ keys: request.keys });
+  }
+  const filters = request.filters ?? {};
+  const filterJson: Record<string, unknown> = {};
+  if (filters.year_from !== undefined) {
+    filterJson.year_from = filters.year_from;
+  }
+  if (filters.year_to !== undefined) {
+    filterJson.year_to = filters.year_to;
+  }
+  if (filters.decades !== undefined) {
+    filterJson.decades = filters.decades;
+  }
+  if (filters.title_contains !== undefined) {
+    filterJson.title_contains = filters.title_contains;
+  }
+  const options: Record<string, unknown> = { filters: filterJson };
+  if (request.offset !== undefined) {
+    options.offset = request.offset;
+  }
+  if (request.limit !== undefined) {
+    options.limit = request.limit;
+  }
+  return JSON.stringify(options);
 }
 
 export class HttpCoreClient implements CoreClient {
@@ -96,7 +144,8 @@ export class HttpCoreClient implements CoreClient {
     try {
       let response: Response;
       try {
-        response = await this.fetchImpl(url, requestInit);
+        // Browsers require the Window/Worker global receiver for native fetch.
+        response = await this.fetchImpl.call(globalThis, url, requestInit);
       } catch (error) {
         throw classifyFailure(error);
       }
@@ -147,12 +196,16 @@ export class HttpCoreClient implements CoreClient {
     input: WatchlistFileInput,
     filters?: Filters,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<number> {
     throwIfAborted(signal);
     const form = new FormData();
     form.append('watchlist', toFile(input.bytes, input.filename));
     if (filters !== undefined) {
       form.append('options', JSON.stringify({ filters }));
+    }
+    if (metadata !== undefined) {
+      form.append('metadata', serializeMetadataMap(metadata));
     }
     return this.postForm<number>('/api/v1/watchlist/count-eligible', form, signal);
   }
@@ -161,12 +214,28 @@ export class HttpCoreClient implements CoreClient {
     input: WatchlistFileInput,
     options: RandomRequestOptions,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<RandomPickerOutput> {
     throwIfAborted(signal);
     const form = new FormData();
     form.append('watchlist', toFile(input.bytes, input.filename));
     form.append('options', JSON.stringify(options));
+    if (metadata !== undefined) {
+      form.append('metadata', serializeMetadataMap(metadata));
+    }
     return this.postForm<RandomPickerOutput>('/api/v1/random-picker', form, signal);
+  }
+
+  async enrichMetadata(
+    input: WatchlistFileInput,
+    request: MetadataEnrichRequest,
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse> {
+    throwIfAborted(signal);
+    const form = new FormData();
+    form.append('watchlist', toFile(input.bytes, input.filename));
+    form.append('options', serializeEnrichOptions(request));
+    return this.postForm<MetadataEnrichResponse>('/api/v1/metadata/enrich', form, signal);
   }
 
   async compareWatchlists(

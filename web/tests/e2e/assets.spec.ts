@@ -111,6 +111,20 @@ test.describe('Assets, CSP, and self-hosted fonts', () => {
       .locator('.site-footer a', { hasText: 'Licenses' })
       .getAttribute('href');
     expect(licensesHref).toBe(`${basePath}licenses/FONTS.txt`);
+    const tmdbNotice =
+      'This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.';
+    await expect(page.locator('.ps-attribution')).toContainText(tmdbNotice);
+    const tmdbTxt = await page.request.get(`${origin}${basePath}licenses/TMDB.txt`);
+    expect(tmdbTxt.status()).toBe(200);
+    const tmdbBody = await tmdbTxt.text();
+    expect(tmdbBody).toContain(tmdbNotice);
+    expect(tmdbBody).toContain('2026-12-25');
+    const tmdbLogo = await page.request.get(`${origin}${basePath}assets/tmdb-logo.svg`);
+    expect(tmdbLogo.status()).toBe(200);
+    expect(await tmdbLogo.text()).toContain('<svg');
+    await expect(page.locator('.site-header nav')).toHaveCount(0);
+    await expect(page.locator('a[href="./random/"]')).toHaveCount(1);
+    await expect(page.locator('a[href="./group/"]')).toHaveCount(1);
     await expect(page.locator('a[href="./random/"]').first()).toBeVisible();
     await expect(page.locator('a[href="./group/"]').first()).toBeVisible();
 

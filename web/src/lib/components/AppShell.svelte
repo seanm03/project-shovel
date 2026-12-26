@@ -23,13 +23,7 @@
 <header class="site-header">
   <div class="ps-shell ps-header__inner">
     <a class="brand" href={homeHref}>
-      <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
-        <rect class="brand-mark__frame" x="3" y="5" width="26" height="22" rx="5" />
-        <path class="brand-mark__blade" d="M9 21.5 17.5 9.5l4.5 3.2-8.5 12z" />
-        <path class="brand-mark__handle" d="M19 22 26.5 26" />
-        <rect class="brand-mark__notch" x="6.5" y="8" width="3" height="2.4" rx="0.8" />
-        <rect class="brand-mark__notch" x="22.5" y="8" width="3" height="2.4" rx="0.8" />
-      </svg>
+      <svg class="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false"><path class="brand-mark__grip" fill-rule="evenodd" d="M12.7 2.2h6.6a3.2 3.2 0 0 1 3.2 3.2v1.2a3.2 3.2 0 0 1-3.2 3.2h-6.6A3.2 3.2 0 0 1 9.5 6.6V5.4a3.2 3.2 0 0 1 3.2-3.2Zm.3 2.1a1.4 1.4 0 0 0-1.4 1.4v.2a1.4 1.4 0 0 0 1.4 1.4h6a1.4 1.4 0 0 0 1.4-1.4V5.7a1.4 1.4 0 0 0-1.4-1.4Z"/><rect class="brand-mark__shaft" x="14.6" y="8.8" width="2.8" height="11.2" rx="1.4"/><path class="brand-mark__head" d="M8.4 19.5h15.2c1.0 0 1.7.9 1.5 1.9l-.9 3.6c-.2.9-.8 1.7-1.6 2.1l-5.6 2.6c-.6.3-1.4.3-2 0l-5.6-2.6c-.8-.4-1.4-1.2-1.6-2.1l-.9-3.6c-.2-1 .5-1.9 1.5-1.9Z"/><path class="brand-mark__ridge" d="M16 22.1v3.8"/><path class="brand-mark__soil" d="M4.2 29.1c1.8-1.4 3.5-1.6 5.2-.7M22.6 28.4c1.7-.9 3.4-.7 5.2.7"/></svg>
       <span class="brand-wordmark">Project Shovel</span>
       <span class="badge">Unofficial</span>
     </a>
@@ -46,7 +40,10 @@
       {#if client.runsLocally}
         <p>Runs entirely in your browser. Files never leave this tab.</p>
       {:else}
-        <p>Files are processed by the application.</p>
+        <p>
+          Files are sent to the configured API for processing. Optional TMDB metadata is opt-in and
+          sends only selected film titles and years to TMDB.
+        </p>
       {/if}
     </div>
   </div>
@@ -65,8 +62,15 @@
         Files are processed in your browser and never uploaded. Nothing is stored or sent to any
         third party.
       {:else}
-        Files are processed by the application.
+        Files are processed by the application. If metadata enrichment is enabled on this server and
+        you opt in, selected film titles and years are sent to TMDB through this API and poster
+        images load from the TMDB CDN.
       {/if}
+    </p>
+    <p class="ps-attribution">
+      <img class="ps-attribution__logo" src={`${base}assets/tmdb-logo.svg`} alt="TMDB" />
+      <span>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span>
+      <a href={`${base}licenses/TMDB.txt`}>TMDB notice</a>
     </p>
     <p class="ps-footer__links">
       <a href={`${base}licenses/FONTS.txt`}>Licenses</a>

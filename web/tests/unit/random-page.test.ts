@@ -1,9 +1,12 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import RandomPage from '../../src/routes/random/RandomPage.svelte';
 import {
   CoreError,
   FakeCoreClient,
+  type Filters,
   type ParsedWatchlistSummary,
   type RandomPickerOutput,
   type RandomRequestOptions,
@@ -388,7 +391,8 @@ describe('RandomPage', () => {
     });
     expect(container.querySelector('#filter-match-count')?.textContent).toContain('2 of 5');
 
-    await setInputValue(byId<HTMLInputElement>(container, 'title-contains'), 'no-such-title');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2005');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2005');
     await waitFor(() => {
       expect(container.querySelector('#zero-filter-state')).not.toBeNull();
     });
@@ -398,9 +402,98 @@ describe('RandomPage', () => {
     await fireEvent.click(byId<HTMLButtonElement>(container, 'clear-filters-button'));
     await waitFor(() => {
       expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+      expect(byId<HTMLInputElement>(container, 'year-to').value).toBe('');
       expect(container.querySelector('#zero-filter-state')).toBeNull();
       expect(screen.getByRole('status').textContent).toContain('5 of 5 film(s) match your filters.');
     });
+  });
+
+  it('removes the Title contains field and never sends title_contains', async () => {
+    class RecordingClient extends FakeCoreClient {
+      filterRequests: Array<Filters | undefined> = [];
+      pickOptions: RandomRequestOptions[] = [];
+
+      override async countEligible(
+        input: WatchlistFileInput,
+        filters?: Filters,
+        signal?: AbortSignal,
+      ): Promise<number> {
+        this.filterRequests.push(filters ? { ...filters } : undefined);
+        return super.countEligible(input, filters, signal);
+      }
+
+      override async pickRandom(
+        input: WatchlistFileInput,
+        options: RandomRequestOptions,
+        signal?: AbortSignal,
+      ): Promise<RandomPickerOutput> {
+        this.pickOptions.push({
+          ...options,
+          filters: options.filters ? { ...options.filters } : undefined,
+        });
+        return super.pickRandom(input, options, signal);
+      }
+    }
+    const client = new RecordingClient();
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+
+    const inputIds = Array.from(container.querySelectorAll('input')).map((element) => element.id);
+    expect(inputIds).not.toContain('title-contains');
+    expect(container.textContent).not.toContain('Title contains');
+    expect(screen.queryByLabelText('Title contains')).toBeNull();
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('2 of 5 film(s) match your filters.');
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#result-heading-0')).not.toBeNull();
+    });
+
+    expect(client.filterRequests.length).toBeGreaterThan(0);
+    for (const filters of client.filterRequests) {
+      if (filters) {
+        expect(filters).not.toHaveProperty('title_contains');
+      }
+    }
+    expect(client.pickOptions).toHaveLength(1);
+    expect(client.pickOptions[0].filters).toEqual({ year_from: 2003, year_to: 2004 });
+    expect(client.pickOptions[0]).not.toHaveProperty('title_contains');
+  });
+
+  it('hides native number spinners sitewide while keeping numeric input semantics', async () => {
+    const cssCandidates = [
+      resolve(process.cwd(), 'src', 'styles', 'base.css'),
+      resolve(process.cwd(), 'web', 'src', 'styles', 'base.css'),
+    ];
+    const cssPath = cssCandidates.find((candidate) => existsSync(candidate));
+    expect(cssPath).toBeTruthy();
+    const css = readFileSync(cssPath!, 'utf8');
+    expect(css).toMatch(
+      /input\[type='number'\]\s*\{[^}]*appearance:\s*textfield;[^}]*-moz-appearance:\s*textfield;/,
+    );
+    expect(css).toMatch(
+      /input\[type='number'\]::-webkit-outer-spin-button,\s*input\[type='number'\]::-webkit-inner-spin-button\s*\{[^}]*-webkit-appearance:\s*none;[^}]*margin:\s*0;/,
+    );
+
+    const { input, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    for (const id of ['year-from', 'year-to']) {
+      const field = byId<HTMLInputElement>(container, id);
+      expect(field.type).toBe('number');
+      expect(field.getAttribute('inputmode')).toBe('numeric');
+      expect(field.getAttribute('min')).toBe('0');
+      expect(field.getAttribute('max')).toBe('9999');
+    }
   });
 
   it('maps a zero-eligible pick failure to the zero-match state', async () => {
@@ -717,6 +810,9 @@ describe('RandomPage', () => {
     const increase = screen.getByRole('button', { name: 'Increase sample count' });
     expect(sampleInput().hidden).toBe(false);
     expect(sampleInput().type).toBe('number');
+    expect(sampleInput().getAttribute('inputmode')).toBe('numeric');
+    expect(sampleInput().getAttribute('min')).toBe('1');
+    expect(sampleInput().getAttribute('max')).toBe('10');
     expect(decrease.getAttribute('aria-disabled')).toBe('true');
     expect(decrease.hasAttribute('disabled')).toBe(false);
 

@@ -12,6 +12,13 @@
   border-radius: var(--radius-card);
 }
 
+.film-poster__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 [data-poster-palette='0'] {
   --poster-bg-a: var(--poster-0-a);
   --poster-bg-b: var(--poster-0-b);

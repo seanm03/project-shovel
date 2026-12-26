@@ -64,6 +64,28 @@ describe('CSV export', () => {
     }
   });
 
+  it('keeps the random export columns unchanged when metadata is attached', () => {
+    const csv = buildRandomCsv([
+      {
+        title: 'First Light',
+        year: 2001,
+        letterboxd_uri: 'https://boxd.it/aa01',
+        metadata: {
+          tmdb_id: 1,
+          runtime_minutes: 100,
+          genres: [{ id: 28, name: 'Action' }],
+          director: 'Jane Director',
+          tagline: 'A tagline.',
+          poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
+          poster_thumb_url: 'https://image.tmdb.org/t/p/w342/a.jpg',
+        },
+      },
+    ]);
+    expect(csv).toBe(
+      `${RANDOM_CSV_HEADER}\r\n"First Light","2001","https://boxd.it/aa01"\r\n`,
+    );
+  });
+
   it('builds group rows with overlap counts and participants in input order', () => {
     const csv = buildGroupCsv([
       {

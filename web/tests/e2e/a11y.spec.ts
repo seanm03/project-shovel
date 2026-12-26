@@ -23,12 +23,57 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Project Shovel');
     await expect(page.locator('.site-header')).toHaveCount(1);
     await expect(page.locator('.site-footer')).toHaveCount(1);
+    await expect(page.locator('.site-header nav')).toHaveCount(0);
+    await expect(
+      page.getByRole('banner').getByRole('link', { name: 'Project Shovel Unofficial' }),
+    ).toBeVisible();
+    const toolsNav = page.getByRole('navigation', { name: 'Tools' });
+    await expect(toolsNav.locator('a[href="./random/"]')).toHaveCount(1);
+    await expect(toolsNav.locator('a[href="./group/"]')).toHaveCount(1);
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
+
+    const readDotsCoverage = () =>
+      page.evaluate(() => {
+        const heroEl = document.querySelector('.ps-hero--landing');
+        const hero = heroEl?.getBoundingClientRect();
+        const dotsEl = document.querySelector('.ps-hero__dots');
+        const dots = dotsEl?.getBoundingClientRect();
+        if (!hero || !dots || !dotsEl || !heroEl) {
+          return null;
+        }
+        const style = getComputedStyle(heroEl);
+        const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+        const borderRight = parseFloat(style.borderRightWidth) || 0;
+        const borderTop = parseFloat(style.borderTopWidth) || 0;
+        const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+        return {
+          left: Math.abs(dots.left - (hero.left + borderLeft)),
+          right: Math.abs(hero.right - borderRight - dots.right),
+          top: Math.abs(dots.top - (hero.top + borderTop)),
+          bottom: Math.abs(hero.bottom - borderBottom - dots.bottom),
+          pointerEvents: getComputedStyle(dotsEl).pointerEvents,
+        };
+      });
+
+    const desktopDots = await readDotsCoverage();
+    expect(desktopDots).not.toBeNull();
+    expect(desktopDots!.left).toBeLessThanOrEqual(2);
+    expect(desktopDots!.right).toBeLessThanOrEqual(2);
+    expect(desktopDots!.top).toBeLessThanOrEqual(2);
+    expect(desktopDots!.bottom).toBeLessThanOrEqual(2);
+    expect(desktopDots!.pointerEvents).toBe('none');
 
     await page.setViewportSize({ width: 320, height: 640 });
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
+    const mobileDots = await readDotsCoverage();
+    expect(mobileDots).not.toBeNull();
+    expect(mobileDots!.left).toBeLessThanOrEqual(2);
+    expect(mobileDots!.right).toBeLessThanOrEqual(2);
+    expect(mobileDots!.top).toBeLessThanOrEqual(2);
+    expect(mobileDots!.bottom).toBeLessThanOrEqual(2);
+    expect(mobileDots!.pointerEvents).toBe('none');
 
     if (projectViewport) {
       await page.setViewportSize(projectViewport);
@@ -37,6 +82,7 @@ test.describe('Accessibility across pages and states', () => {
     await expectCspMeta(page);
     await expectSingleMainHeading(page);
     await expectLandmarks(page);
+    await expect(page.locator('.site-header nav.site-nav')).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
     await expect(page.locator('script')).toHaveCount(0);
     await expect(page.locator('#home-link')).toBeVisible();
@@ -48,6 +94,30 @@ test.describe('Accessibility across pages and states', () => {
     await expectNoHorizontalOverflow(page);
     await expectAxeClean(page);
     await expectNoCspViolations(page);
+  });
+
+  test('tool pages keep the header Tools nav with aria-current on the active tool', async ({ page }) => {
+    await page.goto('random/');
+    const toolsNav = page.locator('.site-header nav.site-nav');
+    await expect(toolsNav).toHaveAttribute('aria-label', 'Tools');
+    await expect(toolsNav.getByRole('link', { name: 'Random Movie Picker' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(toolsNav.getByRole('link', { name: 'Group Watchlist Picker' })).not.toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    await page.goto('group/');
+    await expect(toolsNav.getByRole('link', { name: 'Random Movie Picker' })).not.toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(toolsNav.getByRole('link', { name: 'Group Watchlist Picker' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   test('Random idle, ready, renamed, error, no-films, zero-filter, single, multi, and reroll states', async ({

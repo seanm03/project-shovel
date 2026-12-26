@@ -201,12 +201,8 @@ test.describe('Group picker', () => {
       - banner:
         - link "Project Shovel Unofficial":
           - /url: ./
-        - navigation "Tools":
-          - link "Random Movie Picker":
-            - /url: ./random/
-          - link "Group Watchlist Picker":
-            - /url: ./group/
     `);
+    await expect(page.getByRole('navigation', { name: 'Tools' }).locator('a')).toHaveCount(2);
     await expectAxeClean(page);
   });
 });

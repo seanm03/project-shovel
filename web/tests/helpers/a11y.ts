@@ -5,7 +5,7 @@ import { AXE_OPTIONS, AXE_TAGS } from './axe-options';
 export { AXE_OPTIONS, AXE_TAGS };
 
 export const CSP_CONTENT =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://image.tmdb.org; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests";
 
 interface CspViolation {
   directive: string;
@@ -104,8 +104,11 @@ export function monitorNetwork(page: Page): NetworkMonitor {
 
 export function expectNetworkClean(
   monitor: NetworkMonitor,
-  expected: { origin?: string; basePath?: string } = {},
+  expected: { origin?: string; basePath?: string; allowOrigins?: string[] } = {},
 ): void {
+  const allowedOrigins = [expected.origin, ...(expected.allowOrigins ?? [])].filter(
+    (value): value is string => Boolean(value),
+  );
   const thirdParty: string[] = [];
   const outsideBase: string[] = [];
   for (const url of monitor.requests) {
@@ -119,7 +122,7 @@ export function expectNetworkClean(
       thirdParty.push(url);
       continue;
     }
-    if (expected.origin && parsed.origin !== expected.origin) {
+    if (allowedOrigins.length > 0 && !allowedOrigins.includes(parsed.origin)) {
       thirdParty.push(url);
     }
     if (

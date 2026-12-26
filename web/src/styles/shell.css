@@ -63,25 +63,24 @@
   height: var(--brand-mark-size);
 }
 
-.brand-mark__frame {
-  fill: none;
-  stroke: var(--color-accent-green);
-  stroke-width: var(--stroke-icon);
-}
-
-.brand-mark__blade {
+.brand-mark__grip,
+.brand-mark__shaft,
+.brand-mark__head {
   fill: var(--color-accent-green);
 }
 
-.brand-mark__handle {
+.brand-mark__ridge {
   fill: none;
-  stroke: var(--color-text);
-  stroke-width: var(--stroke-icon);
+  stroke: var(--color-accent-green-ink);
+  stroke-width: var(--stroke-mark-ridge);
   stroke-linecap: round;
 }
 
-.brand-mark__notch {
-  fill: var(--color-text);
+.brand-mark__soil {
+  fill: none;
+  stroke: var(--color-accent-green);
+  stroke-width: var(--stroke-mark-soil);
+  stroke-linecap: round;
 }
 
 .badge {

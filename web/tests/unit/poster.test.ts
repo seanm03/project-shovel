@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import FilmMonogram from '../../src/lib/components/FilmMonogram.svelte';
 import FilmPoster from '../../src/lib/components/FilmPoster.svelte';
 import ResultsTable from '../../src/lib/components/ResultsTable.svelte';
@@ -78,6 +78,72 @@ describe('FilmPoster', () => {
     expect(poster?.querySelector('.film-poster__title')?.textContent).toBe('—');
     expect(poster?.querySelector('.film-poster__year')?.textContent).toBe('—');
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('renders an allowlisted poster image with decorative attributes and eager/lazy loading', () => {
+    const { container } = render(FilmPoster, {
+      props: {
+        title: 'First Light',
+        year: 2001,
+        posterUrl: 'https://image.tmdb.org/t/p/w500/abc.jpg',
+        eager: true,
+      },
+    });
+    const poster = container.querySelector('.film-poster');
+    expect(poster?.getAttribute('data-poster-image')).toBe('true');
+    expect(poster?.getAttribute('data-poster-placeholder')).toBeNull();
+    expect(poster?.getAttribute('aria-hidden')).toBe('true');
+    const img = container.querySelector<HTMLImageElement>('img.film-poster__image');
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute('src')).toBe('https://image.tmdb.org/t/p/w500/abc.jpg');
+    expect(img?.getAttribute('alt')).toBe('');
+    expect(img?.getAttribute('loading')).toBe('eager');
+    expect(img?.getAttribute('decoding')).toBe('async');
+    expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(container.querySelector('[style]')).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+
+    const lazy = render(FilmPoster, {
+      props: { title: 'Second Wind', year: 2002, posterUrl: 'https://image.tmdb.org/t/p/w500/def.jpg' },
+    });
+    expect(lazy.container.querySelector('img')?.getAttribute('loading')).toBe('lazy');
+  });
+
+  it('swaps back to the deterministic poster when the image errors', async () => {
+    const { container } = render(FilmPoster, {
+      props: {
+        title: 'First Light',
+        year: 2001,
+        posterUrl: 'https://image.tmdb.org/t/p/w500/abc.jpg',
+      },
+    });
+    const img = container.querySelector('img');
+    expect(img).not.toBeNull();
+    await fireEvent.error(img!);
+    await Promise.resolve();
+    expect(container.querySelector('img')).toBeNull();
+    const fallback = container.querySelector('.film-poster');
+    expect(fallback?.getAttribute('data-poster-placeholder')).toBe('true');
+    expect(fallback?.getAttribute('data-poster-palette')).toBe('2');
+    expect(fallback?.textContent).toContain('First Light');
+    expect(fallback?.textContent).toContain('2001');
+  });
+
+  it('ignores non-allowlisted poster URLs and keeps the fallback', () => {
+    for (const posterUrl of [
+      'http://image.tmdb.org/t/p/w500/abc.jpg',
+      'https://example.test/t/p/w500/abc.jpg',
+      'https://image.tmdb.org/t/p/w780/abc.jpg',
+      'javascript:alert(1)',
+      '',
+    ]) {
+      const { container, unmount } = render(FilmPoster, {
+        props: { title: 'Fallback Film', year: 2000, posterUrl },
+      });
+      expect(container.querySelector('img')).toBeNull();
+      expect(container.querySelector('.film-poster')?.getAttribute('data-poster-placeholder')).toBe('true');
+      unmount();
+    }
   });
 });
 

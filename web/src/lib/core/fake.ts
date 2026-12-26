@@ -22,17 +22,27 @@ import {
   unicodeLower,
   type Capabilities,
   type CoreClient,
+  type FilmMetadata,
   type Filters,
   type GroupMatch,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataCapabilities,
+  type MetadataEnrichFilm,
+  type MetadataEnrichRequest,
+  type MetadataEnrichResponse,
+  type MetadataEnrichSummary,
+  type MetadataMap,
+  type MetadataMatchStatus,
   type ParsedWatchlistSummary,
   type ParticipantFileInput,
   type ParticipantStats,
   type RandomPickerOutput,
   type RandomRequestOptions,
+  type ResultFilm,
   type WatchlistFileInput,
 } from './client';
+import { isCanonicalGenreId } from '../metadata/genres';
 
 const KNOWN_WRONG_COLUMNS = new Set([
   'rating',
@@ -501,14 +511,38 @@ interface ValidatedFilters {
   yearTo: number | null;
   decades: number[];
   titleContains: string | null;
+  runtimeFrom: number | null;
+  runtimeTo: number | null;
+  genres: number[];
 }
 
-function validateFilters(filters: Filters | undefined): ValidatedFilters {
+export interface FakeMetadataEntry {
+  status?: MetadataMatchStatus;
+  metadata?: FilmMetadata;
+}
+
+export interface FakeMetadataConfig {
+  enabled?: boolean;
+  max_films?: number;
+  batch_size?: number;
+  concurrency?: number;
+  upstream_timeout_seconds?: number;
+  films?: Record<string, FakeMetadataEntry>;
+}
+
+export interface FakeCoreClientOptions {
+  metadata?: FakeMetadataConfig;
+}
+
+function validateFilters(filters: Filters | undefined, hasMetadata: boolean): ValidatedFilters {
   const result: ValidatedFilters = {
     yearFrom: null,
     yearTo: null,
     decades: [],
     titleContains: null,
+    runtimeFrom: null,
+    runtimeTo: null,
+    genres: [],
   };
   if (!filters) {
     return result;
@@ -552,10 +586,60 @@ function validateFilters(filters: Filters | undefined): ValidatedFilters {
     }
     result.titleContains = normalized;
   }
+  const checkRuntime = (value: number | undefined | null, name: string): number | null => {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (!Number.isInteger(value) || value < 1 || value > 1440) {
+      throw new CoreError(
+        'INVALID_OPTIONS',
+        `Invalid options: ${name} must be between 1 and 1440 minutes.`,
+      );
+    }
+    return value;
+  };
+  result.runtimeFrom = checkRuntime(filters.runtime_from, 'runtime_from');
+  result.runtimeTo = checkRuntime(filters.runtime_to, 'runtime_to');
+  if (
+    result.runtimeFrom !== null &&
+    result.runtimeTo !== null &&
+    result.runtimeFrom > result.runtimeTo
+  ) {
+    throw new CoreError(
+      'INVALID_OPTIONS',
+      'Invalid options: runtime_from must not be greater than runtime_to.',
+    );
+  }
+  if (filters.genres) {
+    for (const id of filters.genres) {
+      if (!Number.isInteger(id) || !isCanonicalGenreId(id)) {
+        throw new CoreError(
+          'INVALID_OPTIONS',
+          'Invalid options: genres must use canonical TMDB movie genre IDs.',
+        );
+      }
+      if (!result.genres.includes(id)) {
+        result.genres.push(id);
+      }
+    }
+    result.genres.sort((a, b) => a - b);
+  }
+  const hasMetadataConstraint =
+    result.runtimeFrom !== null || result.runtimeTo !== null || result.genres.length > 0;
+  if (hasMetadataConstraint && !hasMetadata) {
+    throw new CoreError(
+      'INVALID_OPTIONS',
+      'Invalid options: runtime and genre filters require a metadata map.',
+    );
+  }
   return result;
 }
 
-function matchesFilters(film: FakeFilm, filters: ValidatedFilters): boolean {
+function matchesFilters(
+  film: FakeFilm,
+  filters: ValidatedFilters,
+  metadata?: MetadataMap,
+): boolean {
   const hasYearConstraint =
     filters.yearFrom !== null || filters.yearTo !== null || filters.decades.length > 0;
   if (hasYearConstraint) {
@@ -578,10 +662,37 @@ function matchesFilters(film: FakeFilm, filters: ValidatedFilters): boolean {
   if (filters.titleContains !== null && !film.normalizedTitle.includes(filters.titleContains)) {
     return false;
   }
+  if (filters.runtimeFrom !== null || filters.runtimeTo !== null) {
+    const runtime = metadata?.[film.key]?.runtime_minutes ?? null;
+    if (runtime === null || runtime === undefined) {
+      return false;
+    }
+    if (filters.runtimeFrom !== null && runtime < filters.runtimeFrom) {
+      return false;
+    }
+    if (filters.runtimeTo !== null && runtime > filters.runtimeTo) {
+      return false;
+    }
+  }
+  if (filters.genres.length > 0) {
+    const entry = metadata?.[film.key];
+    if (!entry || !(entry.genres ?? []).some((genre) => filters.genres.includes(genre.id))) {
+      return false;
+    }
+  }
   return true;
 }
 
-function capabilities(): Capabilities {
+function capabilities(metadataConfig: FakeMetadataConfig | null): Capabilities {
+  const metadata: MetadataCapabilities | undefined = metadataConfig
+    ? {
+        enabled: true,
+        max_films: metadataConfig.max_films ?? 250,
+        batch_size: metadataConfig.batch_size ?? 25,
+        concurrency: metadataConfig.concurrency ?? 4,
+        upstream_timeout_seconds: metadataConfig.upstream_timeout_seconds ?? 4,
+      }
+    : undefined;
   return {
     max_file_bytes: MAX_FILE_BYTES,
     max_files_random: 1,
@@ -597,14 +708,165 @@ function capabilities(): Capabilities {
     default_sample_count: 1,
     default_threshold: DEFAULT_THRESHOLD,
     max_display_filename_chars: MAX_DISPLAY_FILENAME_CHARS,
+    ...(metadata ? { metadata } : {}),
   };
+}
+
+function emptySummary(): MetadataEnrichSummary {
+  return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
+}
+
+function summarize(films: MetadataEnrichFilm[]): MetadataEnrichSummary {
+  const summary = emptySummary();
+  for (const film of films) {
+    summary[film.status] += 1;
+  }
+  return summary;
 }
 
 export class FakeCoreClient implements CoreClient {
   readonly runsLocally = true;
+  private readonly metadata: FakeMetadataConfig | null;
+
+  constructor(options: FakeCoreClientOptions = {}) {
+    this.metadata = options.metadata?.enabled === true ? options.metadata : null;
+  }
 
   async capabilities(): Promise<Capabilities> {
-    return capabilities();
+    return capabilities(this.metadata);
+  }
+
+  private lookupMetadata(film: FakeFilm): FakeMetadataEntry {
+    const films = this.metadata?.films ?? {};
+    return (
+      films[film.key] ??
+      films[film.title] ??
+      films[normalizeTitle(film.title)] ?? { status: 'unmatched' }
+    );
+  }
+
+  private enrichFilm(film: FakeFilm): MetadataEnrichFilm {
+    const entry = this.lookupMetadata(film);
+    const status: MetadataMatchStatus =
+      entry.status ?? (entry.metadata ? 'matched' : 'unmatched');
+    const metadata =
+      status === 'matched'
+        ? (entry.metadata ?? { tmdb_id: 1, runtime_minutes: null, genres: [] })
+        : null;
+    return {
+      key: film.key,
+      title: film.title,
+      year: film.year,
+      status,
+      metadata,
+    };
+  }
+
+  async enrichMetadata(
+    input: WatchlistFileInput,
+    request: MetadataEnrichRequest,
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse> {
+    throwIfAborted(signal);
+    const config = this.metadata;
+    if (!config) {
+      throw new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.');
+    }
+    const hasKeys = request.keys !== undefined;
+    const hasFilters = request.filters !== undefined;
+    if (hasKeys === hasFilters) {
+      throw new CoreError(
+        'INVALID_OPTIONS',
+        'Invalid options: provide either keys or filters.',
+      );
+    }
+    const parsed = parseWatchlistSync(input.filename, input.bytes);
+    const maxFilms = config.max_films ?? 250;
+    if (hasKeys) {
+      const rawKeys = request.keys ?? [];
+      if (rawKeys.length < 1 || rawKeys.length > 10) {
+        throw new CoreError(
+          'INVALID_OPTIONS',
+          'Invalid options: keys must contain between 1 and 10 entries.',
+        );
+      }
+      const byKey = new Map(parsed.films.map((film) => [film.key, film]));
+      const keys: string[] = [];
+      for (const key of rawKeys) {
+        if (!key || /[\u0000-\u001F\u007F]/.test(key)) {
+          throw new CoreError(
+            'INVALID_OPTIONS',
+            'Invalid options: keys must be non-empty opaque identifiers.',
+          );
+        }
+        if (!keys.includes(key)) {
+          keys.push(key);
+        }
+      }
+      const films = keys.map((key) => {
+        const film = byKey.get(key);
+        if (!film) {
+          throw new CoreError(
+            'INVALID_OPTIONS',
+            'Invalid options: keys must reference films in the uploaded watchlist.',
+          );
+        }
+        return this.enrichFilm(film);
+      });
+      return {
+        total_candidates: films.length,
+        offset: 0,
+        limit: films.length,
+        next_offset: null,
+        max_films: maxFilms,
+        films,
+        summary: summarize(films),
+      };
+    }
+    const rawFilters = (request.filters ?? {}) as Record<string, unknown>;
+    if (
+      rawFilters.runtime_from !== undefined ||
+      rawFilters.runtime_to !== undefined ||
+      rawFilters.genres !== undefined
+    ) {
+      throw new CoreError(
+        'INVALID_OPTIONS',
+        'Invalid options: runtime and genre filters are applied after metadata lookup.',
+      );
+    }
+    const filters = validateFilters(request.filters, true);
+    const seen = new Set<string>();
+    const candidates = parsed.films.filter((film) => {
+      if (seen.has(film.key)) {
+        return false;
+      }
+      seen.add(film.key);
+      return matchesFilters(film, filters);
+    });
+    if (candidates.length > maxFilms) {
+      throw new CoreError(
+        'METADATA_LIMIT_EXCEEDED',
+        `Metadata enrichment is limited to ${maxFilms} candidate films; narrow the watchlist with CSV-native filters first.`,
+        [`limit=${maxFilms}`, `candidates=${candidates.length}`],
+      );
+    }
+    const batchSize = Math.max(1, config.batch_size ?? 25);
+    const requestedLimit = request.limit ?? batchSize;
+    const limit = Math.max(1, Math.min(requestedLimit, batchSize));
+    const offset = request.offset ?? 0;
+    const start = Math.max(0, offset);
+    const end = Math.min(start + limit, candidates.length);
+    const page = start >= candidates.length ? [] : candidates.slice(start, end);
+    const films = page.map((film) => this.enrichFilm(film));
+    return {
+      total_candidates: candidates.length,
+      offset: start,
+      limit,
+      next_offset: end < candidates.length ? end : null,
+      max_films: maxFilms,
+      films,
+      summary: summarize(films),
+    };
   }
 
   dispose(): void {
@@ -623,17 +885,19 @@ export class FakeCoreClient implements CoreClient {
     input: WatchlistFileInput,
     filters?: Filters,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<number> {
     throwIfAborted(signal);
     const parsed = parseWatchlistSync(input.filename, input.bytes);
-    const validated = validateFilters(filters);
-    return parsed.films.filter((film) => matchesFilters(film, validated)).length;
+    const validated = validateFilters(filters, metadata !== undefined);
+    return parsed.films.filter((film) => matchesFilters(film, validated, metadata)).length;
   }
 
   async pickRandom(
     input: WatchlistFileInput,
     options: RandomRequestOptions,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<RandomPickerOutput> {
     throwIfAborted(signal);
     const parsed = parseWatchlistSync(input.filename, input.bytes);
@@ -644,13 +908,13 @@ export class FakeCoreClient implements CoreClient {
         `Invalid options: sample_count must be between 1 and ${MAX_SAMPLE_COUNT}.`,
       );
     }
-    const filters = validateFilters(options.filters);
+    const filters = validateFilters(options.filters, metadata !== undefined);
     const seed = parseSeed(options.seed);
     if (parsed.films.length === 0) {
       throw new CoreError('NO_VALID_FILMS', 'The watchlist contains no valid films.');
     }
     const eligible = parsed.films
-      .filter((film) => matchesFilters(film, filters))
+      .filter((film) => matchesFilters(film, filters, metadata))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     if (sampleCount > eligible.length) {
       throw new CoreError(
@@ -666,13 +930,18 @@ export class FakeCoreClient implements CoreClient {
       indices[i] = indices[j];
       indices[j] = temp;
     }
-    const results = indices.slice(0, sampleCount).map((index) => {
+    const results = indices.slice(0, sampleCount).map((index): ResultFilm => {
       const film = eligible[index];
-      return {
+      const result: ResultFilm = {
         title: film.title,
         year: film.year,
         letterboxd_uri: film.letterboxd_uri,
       };
+      const entry = metadata?.[film.key];
+      if (entry) {
+        result.metadata = entry;
+      }
+      return result;
     });
     return {
       seed: seed.text,

@@ -729,6 +729,7 @@
           <input
             id="overlap-threshold"
             type="number"
+            inputmode="numeric"
             min="2"
             max={Math.max(MIN_FILES_GROUP, rows.length)}
             step="1"

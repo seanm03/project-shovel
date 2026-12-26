@@ -3,6 +3,81 @@ export interface Filters {
   year_to?: number;
   decades?: number[];
   title_contains?: string;
+  runtime_from?: number;
+  runtime_to?: number;
+  genres?: number[];
+}
+
+export interface GenreRef {
+  id: number;
+  name: string;
+}
+
+export interface FilmMetadata {
+  tmdb_id: number;
+  runtime_minutes?: number | null;
+  genres?: GenreRef[];
+  director?: string | null;
+  tagline?: string | null;
+  poster_url?: string | null;
+  poster_thumb_url?: string | null;
+}
+
+export type MetadataMatchStatus =
+  | 'matched'
+  | 'unmatched'
+  | 'ambiguous'
+  | 'year_mismatch'
+  | 'error';
+
+export type MetadataMap = Record<string, FilmMetadata>;
+
+export interface MetadataEnrichFilters {
+  year_from?: number;
+  year_to?: number;
+  decades?: number[];
+  title_contains?: string;
+}
+
+export interface MetadataEnrichRequest {
+  keys?: string[];
+  filters?: MetadataEnrichFilters;
+  offset?: number;
+  limit?: number;
+}
+
+export interface MetadataEnrichFilm {
+  key: string;
+  title: string;
+  year: number | null;
+  status: MetadataMatchStatus;
+  metadata: FilmMetadata | null;
+}
+
+export interface MetadataEnrichSummary {
+  matched: number;
+  ambiguous: number;
+  year_mismatch: number;
+  unmatched: number;
+  error: number;
+}
+
+export interface MetadataEnrichResponse {
+  total_candidates: number;
+  offset: number;
+  limit: number;
+  next_offset: number | null;
+  max_films: number;
+  films: MetadataEnrichFilm[];
+  summary: MetadataEnrichSummary;
+}
+
+export interface MetadataCapabilities {
+  enabled: boolean;
+  max_films?: number;
+  batch_size?: number;
+  concurrency?: number;
+  upstream_timeout_seconds?: number;
 }
 
 export interface RandomRequestOptions {
@@ -35,6 +110,7 @@ export interface ResultFilm {
   title: string;
   year: number | null;
   letterboxd_uri: string | null;
+  metadata?: FilmMetadata | null;
 }
 
 export interface RandomPickerOutput {
@@ -82,6 +158,7 @@ export interface Capabilities {
   default_sample_count: number;
   default_threshold: number;
   max_display_filename_chars: number;
+  metadata?: MetadataCapabilities;
 }
 
 export interface WatchlistFileInput {
@@ -113,17 +190,24 @@ export interface CoreClient {
     input: WatchlistFileInput,
     filters?: Filters,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<number>;
   pickRandom(
     input: WatchlistFileInput,
     options: RandomRequestOptions,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<RandomPickerOutput>;
   compareWatchlists(
     participants: ParticipantFileInput[],
     options: GroupRequestOptions,
     signal?: AbortSignal,
   ): Promise<GroupWatchlistOutput>;
+  enrichMetadata?(
+    input: WatchlistFileInput,
+    request: MetadataEnrichRequest,
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse>;
   dispose?(): void;
 }
 

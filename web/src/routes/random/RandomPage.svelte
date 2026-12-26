@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { focusElement, focusFirstResultHeading } from '../../lib/a11y/live';
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
@@ -17,13 +17,21 @@
     fileToBytes,
     isSafeLetterboxdUri,
     type CoreClient,
+    type FilmMetadata,
     type Filters,
+    type MetadataCapabilities,
+    type MetadataEnrichFilm,
+    type MetadataEnrichSummary,
+    type MetadataMap,
     type RandomPickerOutput,
     type RandomRequestOptions,
+    type ResultFilm,
     type SummaryError,
     type WatchlistStats,
   } from '../../lib/core';
   import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
+  import { GENRE_OPTIONS } from '../../lib/metadata/genres';
+  import { deriveDedupeKey, deriveResultKeys } from '../../lib/metadata/keys';
 
   let { client = createCoreClient() }: { client?: CoreClient } = $props();
 
@@ -33,10 +41,14 @@
   let stats = $state<WatchlistStats | null>(null);
   let fileError = $state<string | null>(null);
   let confirmed = $state(false);
-  let yearFrom = $state<string | number>('');
-  let yearTo = $state<string | number>('');
+  let yearFrom = $state<string | number | null>('');
+  let yearTo = $state<string | number | null>('');
   let requireKnownYear = $state(false);
-  let titleContains = $state('');
+  let runtimeMin = $state<string | number | null>('');
+  let runtimeMax = $state<string | number | null>('');
+  let selectedGenres = $state<number[]>([]);
+  let genresOpen = $state(false);
+  let genresTrigger: HTMLButtonElement | undefined = $state();
   let sampleCount = $state<number | undefined>(1);
   let picking = $state(false);
   let output = $state<RandomPickerOutput | null>(null);
@@ -50,10 +62,79 @@
   let filterController: AbortController | null = null;
   let pickController: AbortController | null = null;
 
+  let metadataCapability = $state<MetadataCapabilities | undefined>(undefined);
+  let metadataCapabilityLoaded = $state(false);
+  let resultsConsent = $state(false);
+  let filtersConsent = $state(false);
+  let resultsMetadata = $state<MetadataMap>({});
+  let resultsMetadataLoading = $state(false);
+  let resultsMetadataError = $state<string | null>(null);
+  let resultsMetadataToken = 0;
+  let resultsMetadataController: AbortController | null = null;
+  let candidateMetadata = $state<MetadataMap>({});
+  let candidateStatus = $state<'idle' | 'loading' | 'complete' | 'partial' | 'error'>('idle');
+  let candidateSummary = $state<MetadataEnrichSummary>(emptySummary());
+  let candidateTotal = $state(0);
+  let candidateProcessed = $state(0);
+  let candidateNotice = $state<string | null>(null);
+  let candidateController: AbortController | null = null;
+  let candidateToken = 0;
+  let candidateEnrichKey = $state<string | null>(null);
+  let candidateResume: {
+    offset: number;
+    summary: MetadataEnrichSummary;
+    processed: number;
+    total: number;
+  } | null = null;
+  let candidateDebounce: ReturnType<typeof setTimeout> | null = null;
+  let metadataVersion = $state(0);
+
+  function emptySummary(): MetadataEnrichSummary {
+    return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
+  }
+
+  function addSummary(a: MetadataEnrichSummary, b: MetadataEnrichSummary): MetadataEnrichSummary {
+    return {
+      matched: a.matched + b.matched,
+      ambiguous: a.ambiguous + b.ambiguous,
+      year_mismatch: a.year_mismatch + b.year_mismatch,
+      unmatched: a.unmatched + b.unmatched,
+      error: a.error + b.error,
+    };
+  }
+
+  onMount(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const capabilities = await client.capabilities();
+        if (!cancelled) {
+          metadataCapability = capabilities.metadata;
+        }
+      } catch {
+        if (!cancelled) {
+          metadataCapability = undefined;
+        }
+      } finally {
+        if (!cancelled) {
+          metadataCapabilityLoaded = true;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
   onDestroy(() => {
     fileController?.abort();
     filterController?.abort();
     pickController?.abort();
+    resultsMetadataController?.abort();
+    candidateController?.abort();
+    if (candidateDebounce) {
+      clearTimeout(candidateDebounce);
+    }
     client.dispose?.();
   });
 
@@ -80,6 +161,34 @@
       ? 'Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored.'
       : 'Upload one watchlist CSV exported from Letterboxd. The file is sent to the configured application service for this draw.',
   );
+  const metadataEnabled = $derived(metadataCapability?.enabled === true);
+  const metadataMaxFilms = $derived(metadataCapability?.max_films ?? 250);
+  const metadataBatchSize = $derived(Math.max(1, metadataCapability?.batch_size ?? 25));
+  const metadataUnavailableNotice = $derived(
+    metadataCapabilityLoaded && !metadataEnabled && !client.runsLocally,
+  );
+  const hasCandidateMetadata = $derived(Object.keys(candidateMetadata).length > 0);
+  const candidateReady = $derived(
+    metadataEnabled && filtersConsent && candidateStatus === 'complete' && hasCandidateMetadata,
+  );
+  const runtimeControlsEnabled = $derived(candidateReady);
+  const candidateLoading = $derived(candidateStatus === 'loading');
+  const genreSummary = $derived(
+    selectedGenres.length === 0
+      ? 'All genres'
+      : selectedGenres.length === 1
+        ? '1 genre selected'
+        : `${selectedGenres.length} genres selected`,
+  );
+  const csvFilterKey = $derived(
+    JSON.stringify({
+      yearFrom,
+      yearTo,
+      requireKnownYear,
+      yearMin: stats?.year_min ?? null,
+      yearMax: stats?.year_max ?? null,
+    }),
+  );
 
   function stepSample(delta: number) {
     const raw = Number(sampleCount);
@@ -100,6 +209,10 @@
     filterController = null;
   }
 
+  function metadataRequestMap(): MetadataMap | undefined {
+    return candidateReady && hasCandidateMetadata ? candidateMetadata : undefined;
+  }
+
   async function refreshFilterCount() {
     if (!file || !bytes || !stats || status !== 'ready') {
       return;
@@ -118,6 +231,7 @@
         { filename: file.name, bytes },
         Object.keys(filters).length > 0 ? filters : undefined,
         controller.signal,
+        metadataRequestMap(),
       );
       if (token !== filterCountToken || controller.signal.aborted) {
         return;
@@ -143,7 +257,20 @@
 
   $effect(() => {
     const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
-    void [status, stats, bytes, file, yearFrom, yearTo, requireKnownYear, titleContains];
+    void [
+      status,
+      stats,
+      bytes,
+      file,
+      yearFrom,
+      yearTo,
+      requireKnownYear,
+      runtimeMin,
+      runtimeMax,
+      selectedGenres.join(','),
+      metadataVersion,
+      candidateReady,
+    ];
     if (!ready) {
       filteredCount = null;
       return;
@@ -153,6 +280,393 @@
     }, 120);
     return () => clearTimeout(timer);
   });
+
+  function clearRuntimeSelection() {
+    runtimeMin = '';
+    runtimeMax = '';
+    selectedGenres = [];
+    errors = errors.filter((error) => !['runtime-min', 'runtime-max'].includes(error.id));
+  }
+
+  function invalidateCandidate(clearMetadata: boolean) {
+    candidateToken += 1;
+    candidateController?.abort();
+    candidateController = null;
+    if (candidateDebounce) {
+      clearTimeout(candidateDebounce);
+      candidateDebounce = null;
+    }
+    candidateStatus = 'idle';
+    candidateNotice = null;
+    candidateResume = null;
+    if (clearMetadata) {
+      candidateMetadata = {};
+      candidateSummary = emptySummary();
+      candidateTotal = 0;
+      candidateProcessed = 0;
+      metadataVersion += 1;
+    }
+    clearRuntimeSelection();
+  }
+
+  function resetMetadataLifecycle() {
+    invalidateCandidate(true);
+    candidateEnrichKey = null;
+    resultsMetadataToken += 1;
+    resultsMetadataController?.abort();
+    resultsMetadataController = null;
+    resultsMetadata = {};
+    resultsMetadataError = null;
+    resultsMetadataLoading = false;
+    resultsConsent = false;
+    filtersConsent = false;
+    genresOpen = false;
+  }
+
+  function mergeEnrichedFilms(
+    films: MetadataEnrichFilm[],
+    target: 'candidate' | 'results',
+  ) {
+    const next: MetadataMap = target === 'candidate' ? { ...candidateMetadata } : { ...resultsMetadata };
+    for (const film of films) {
+      if (film.status === 'matched' && film.metadata) {
+        next[film.key] = film.metadata;
+      }
+    }
+    if (target === 'candidate') {
+      candidateMetadata = next;
+      metadataVersion += 1;
+    } else {
+      resultsMetadata = next;
+    }
+  }
+
+  function parseLimitDetails(details: string[]): { limit?: number; candidates?: number } {
+    const output: { limit?: number; candidates?: number } = {};
+    for (const detail of details) {
+      if (detail.startsWith('limit=')) {
+        const value = Number(detail.slice('limit='.length));
+        if (Number.isFinite(value)) {
+          output.limit = value;
+        }
+      }
+      if (detail.startsWith('candidates=')) {
+        const value = Number(detail.slice('candidates='.length));
+        if (Number.isFinite(value)) {
+          output.candidates = value;
+        }
+      }
+    }
+    return output;
+  }
+
+  function candidateErrorNotice(error: unknown): string {
+    const code = error instanceof CoreError ? error.code : '';
+    if (code === 'METADATA_LIMIT_EXCEEDED') {
+      const details = parseLimitDetails(error instanceof CoreError ? error.details : []);
+      const limit = details.limit ?? metadataMaxFilms;
+      const candidates =
+        details.candidates !== undefined ? ` (${details.candidates} match your filters)` : '';
+      return `Metadata enrichment is limited to ${limit} candidate films${candidates}. Narrow your filters, for example by year, then retry.`;
+    }
+    if (code === 'RATE_LIMITED') {
+      return 'The metadata service is rate limited. Wait a moment, then retry.';
+    }
+    if (code === 'CANCELLED') {
+      return 'Metadata enrichment was cancelled. Runtime and genre filters are unavailable until retry completes.';
+    }
+    if (code === 'API_UNAVAILABLE' || code === 'METADATA_UNAVAILABLE' || code === 'UPSTREAM_TIMEOUT') {
+      return 'The metadata service could not be reached. Runtime and genre filters are unavailable until retry completes.';
+    }
+    const message =
+      error instanceof CoreError && error.message
+        ? error.message
+        : 'Metadata enrichment could not be completed.';
+    return `${message} Runtime and genre filters are unavailable until retry completes.`;
+  }
+
+  function failCandidateEnrichment(
+    error: unknown,
+    offset: number,
+    summaryBefore: MetadataEnrichSummary,
+    processedBefore: number,
+    total: number,
+  ) {
+    candidateStatus = 'error';
+    candidateSummary = summaryBefore;
+    candidateProcessed = processedBefore;
+    candidateTotal = total;
+    candidateNotice = candidateErrorNotice(error);
+    candidateResume = { offset, summary: { ...summaryBefore }, processed: processedBefore, total };
+    clearRuntimeSelection();
+    candidateController = null;
+  }
+
+  async function runCandidateEnrichment(startOffset: number, keepProgress: boolean) {
+    if (!metadataEnabled || !client.enrichMetadata || !file || !bytes || !stats || status !== 'ready') {
+      return;
+    }
+    if (!filtersConsent) {
+      return;
+    }
+    const { filters: csvFilters, validation } = buildCsvFilters();
+    if (validation.length > 0) {
+      candidateStatus = 'idle';
+      return;
+    }
+    const token = ++candidateToken;
+    candidateController?.abort();
+    const controller = new AbortController();
+    candidateController = controller;
+    if (!keepProgress) {
+      candidateMetadata = {};
+      candidateSummary = emptySummary();
+      candidateTotal = 0;
+      candidateProcessed = 0;
+      metadataVersion += 1;
+    }
+    candidateEnrichKey = csvFilterKey;
+    candidateResume = null;
+    candidateNotice = null;
+    candidateStatus = 'loading';
+    let offset = startOffset;
+    let summary = { ...candidateSummary };
+    let processed = candidateProcessed;
+    let total = candidateTotal;
+    try {
+      for (;;) {
+        if (token !== candidateToken || controller.signal.aborted) {
+          if (token === candidateToken && controller.signal.aborted) {
+            failCandidateEnrichment(new CoreError('CANCELLED', 'Cancelled.'), offset, summary, processed, total);
+          }
+          return;
+        }
+        const summaryBefore = { ...summary };
+        const processedBefore = processed;
+        let response;
+        try {
+          response = await client.enrichMetadata(
+            { filename: file.name, bytes },
+            { filters: csvFilters, offset, limit: metadataBatchSize },
+            controller.signal,
+          );
+        } catch (error) {
+          if (token !== candidateToken) {
+            return;
+          }
+          failCandidateEnrichment(error, offset, summaryBefore, processedBefore, total);
+          return;
+        }
+        if (token !== candidateToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failCandidateEnrichment(
+            new CoreError('CANCELLED', 'Cancelled.'),
+            offset,
+            summaryBefore,
+            processedBefore,
+            total,
+          );
+          return;
+        }
+        total = response.total_candidates;
+        candidateTotal = total;
+        processed = response.offset + response.films.length;
+        summary = addSummary(summary, response.summary);
+        candidateSummary = summary;
+        candidateProcessed = processed;
+        const batchHasError =
+          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
+        if (batchHasError) {
+          candidateStatus = 'partial';
+          candidateNotice =
+            'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
+          candidateResume = {
+            offset: response.offset,
+            summary: summaryBefore,
+            processed: processedBefore,
+            total,
+          };
+          clearRuntimeSelection();
+          candidateController = null;
+          return;
+        }
+        mergeEnrichedFilms(response.films, 'candidate');
+        if (response.next_offset === null) {
+          break;
+        }
+        offset = response.next_offset;
+      }
+      candidateProcessed = total;
+      candidateStatus = 'complete';
+      candidateNotice = null;
+      candidateController = null;
+    } catch (error) {
+      if (token !== candidateToken) {
+        return;
+      }
+      failCandidateEnrichment(error, offset, summary, processed, total);
+    }
+  }
+
+  function scheduleCandidateEnrichment() {
+    if (candidateDebounce) {
+      clearTimeout(candidateDebounce);
+    }
+    candidateDebounce = setTimeout(() => {
+      candidateDebounce = null;
+      void runCandidateEnrichment(0, false);
+    }, 120);
+  }
+
+  function retryCandidateEnrichment() {
+    if (!filtersConsent) {
+      return;
+    }
+    const resume = candidateResume;
+    candidateResume = null;
+    if (resume) {
+      candidateSummary = { ...resume.summary };
+      candidateProcessed = resume.processed;
+      candidateTotal = resume.total;
+      void runCandidateEnrichment(resume.offset, true);
+    } else {
+      void runCandidateEnrichment(0, false);
+    }
+  }
+
+  function cancelCandidateEnrichment() {
+    if (candidateStatus === 'loading') {
+      candidateController?.abort();
+    }
+  }
+
+  function handleFiltersConsent(event: Event) {
+    const checked = (event.currentTarget as HTMLInputElement).checked;
+    filtersConsent = checked;
+    if (checked) {
+      candidateEnrichKey = csvFilterKey;
+      void runCandidateEnrichment(0, false);
+    } else {
+      invalidateCandidate(true);
+      candidateEnrichKey = csvFilterKey;
+    }
+  }
+
+  $effect(() => {
+    const key = csvFilterKey;
+    const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
+    void metadataEnabled;
+    void filtersConsent;
+    if (!ready) {
+      candidateEnrichKey = null;
+      return;
+    }
+    if (!metadataEnabled || !filtersConsent) {
+      candidateEnrichKey = key;
+      return;
+    }
+    if (candidateEnrichKey === null) {
+      candidateEnrichKey = key;
+      return;
+    }
+    if (key === candidateEnrichKey) {
+      return;
+    }
+    candidateEnrichKey = key;
+    invalidateCandidate(true);
+    scheduleCandidateEnrichment();
+  });
+
+  function mergeResultMetadata(films: MetadataEnrichFilm[]) {
+    mergeEnrichedFilms(films, 'results');
+  }
+
+  async function enrichPickedResults() {
+    if (!metadataEnabled || !resultsConsent || !client.enrichMetadata || !output || !file || !bytes) {
+      return;
+    }
+    const keys = deriveResultKeys(output.results);
+    if (keys.length === 0) {
+      return;
+    }
+    const token = ++resultsMetadataToken;
+    resultsMetadataController?.abort();
+    const controller = new AbortController();
+    resultsMetadataController = controller;
+    resultsMetadataLoading = true;
+    resultsMetadataError = null;
+    try {
+      const response = await client.enrichMetadata(
+        { filename: file.name, bytes },
+        { keys },
+        controller.signal,
+      );
+      if (token !== resultsMetadataToken || controller.signal.aborted) {
+        return;
+      }
+      mergeResultMetadata(response.films);
+      if (response.summary.error > 0 || response.films.some((film) => film.status === 'error')) {
+        resultsMetadataError = 'Some film details could not be loaded. Retry to look them up again.';
+      }
+    } catch (error) {
+      if (token !== resultsMetadataToken) {
+        return;
+      }
+      if (error instanceof CoreError && error.code === 'CANCELLED' && !resultsConsent) {
+        return;
+      }
+      const message =
+        error instanceof CoreError && error.message
+          ? error.message
+          : 'Film details could not be loaded.';
+      resultsMetadataError = `${message} Retry to look them up again.`;
+    } finally {
+      if (token === resultsMetadataToken) {
+        resultsMetadataLoading = false;
+      }
+    }
+  }
+
+  function handleResultsConsent(event: Event) {
+    const checked = (event.currentTarget as HTMLInputElement).checked;
+    resultsConsent = checked;
+    if (checked) {
+      void enrichPickedResults();
+    } else {
+      resultsMetadataToken += 1;
+      resultsMetadataController?.abort();
+      resultsMetadataController = null;
+      resultsMetadata = {};
+      resultsMetadataError = null;
+      resultsMetadataLoading = false;
+    }
+  }
+
+  function retryResultsEnrichment() {
+    void enrichPickedResults();
+  }
+
+  function metadataForResult(result: ResultFilm): FilmMetadata | null {
+    if (!metadataEnabled) {
+      return null;
+    }
+    const allow = resultsConsent || (filtersConsent && candidateReady);
+    if (!allow) {
+      return null;
+    }
+    const key = deriveDedupeKey(result);
+    if (key) {
+      if (resultsConsent && resultsMetadata[key]) {
+        return resultsMetadata[key];
+      }
+      if (candidateReady && candidateMetadata[key]) {
+        return candidateMetadata[key];
+      }
+    }
+    return result.metadata ?? null;
+  }
 
   async function handleFile(selected: File | null) {
     const token = ++fileToken;
@@ -166,6 +680,7 @@
     confirmed = false;
     fileError = null;
     resetFilterCount();
+    resetMetadataLifecycle();
     if (!selected) {
       file = null;
       bytes = null;
@@ -229,6 +744,7 @@
     confirmed = false;
     status = 'error';
     resetFilterCount();
+    resetMetadataLifecycle();
     fileError = message;
     errors = [{ id: 'random-watchlist-file', text: message }];
     statusMessage = '';
@@ -256,11 +772,12 @@
     errors = [];
     status = 'idle';
     resetFilterCount();
+    resetMetadataLifecycle();
     statusMessage = 'File removed.';
     void tick().then(() => focusElement('random-watchlist-file'));
   }
 
-  function parseYearField(raw: string | number): number | null | 'invalid' {
+  function parseYearField(raw: string | number | null): number | null | 'invalid' {
     const trimmed = String(raw).trim();
     if (trimmed === '') {
       return null;
@@ -275,7 +792,25 @@
     return value;
   }
 
-  function buildFilters(): { filters: Filters; validation: SummaryError[] } {
+  function parseRuntimeField(raw: string | number | null): number | null | 'invalid' {
+    if (raw === null || raw === undefined) {
+      return null;
+    }
+    const trimmed = String(raw).trim();
+    if (trimmed === '') {
+      return null;
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      return 'invalid';
+    }
+    const value = Number(trimmed);
+    if (!Number.isInteger(value) || value < 1 || value > 1440) {
+      return 'invalid';
+    }
+    return value;
+  }
+
+  function buildCsvFilters(): { filters: Filters; validation: SummaryError[] } {
     const validation: SummaryError[] = [];
     const from = parseYearField(yearFrom);
     const to = parseYearField(yearTo);
@@ -306,18 +841,75 @@
     ) {
       validation.push({ id: 'year-from', text: 'The "from" year must not be after the "to" year.' });
     }
-    const trimmedTitle = titleContains.trim();
-    if (trimmedTitle !== '') {
-      if (Array.from(trimmedTitle).length > 100) {
-        validation.push({
-          id: 'title-contains',
-          text: 'Title text must be 100 characters or fewer.',
-        });
-      } else {
-        filters.title_contains = trimmedTitle;
+    return { filters, validation };
+  }
+
+  function buildFilters(): { filters: Filters; validation: SummaryError[] } {
+    const { filters, validation } = buildCsvFilters();
+    const fromRuntime = parseRuntimeField(runtimeMin);
+    const toRuntime = parseRuntimeField(runtimeMax);
+    if (fromRuntime === 'invalid') {
+      validation.push({ id: 'runtime-min', text: 'Enter runtime in whole minutes between 1 and 1440.' });
+    }
+    if (toRuntime === 'invalid') {
+      validation.push({ id: 'runtime-max', text: 'Enter runtime in whole minutes between 1 and 1440.' });
+    }
+    const effectiveRuntimeFrom = typeof fromRuntime === 'number' ? fromRuntime : null;
+    const effectiveRuntimeTo = typeof toRuntime === 'number' ? toRuntime : null;
+    if (
+      effectiveRuntimeFrom !== null &&
+      effectiveRuntimeTo !== null &&
+      effectiveRuntimeFrom > effectiveRuntimeTo
+    ) {
+      validation.push({
+        id: 'runtime-min',
+        text: 'The runtime "from" value must not be greater than the "to" value.',
+      });
+    }
+    if (runtimeControlsEnabled) {
+      if (effectiveRuntimeFrom !== null) {
+        filters.runtime_from = effectiveRuntimeFrom;
+      }
+      if (effectiveRuntimeTo !== null) {
+        filters.runtime_to = effectiveRuntimeTo;
+      }
+      if (selectedGenres.length > 0) {
+        filters.genres = [...selectedGenres].sort((a, b) => a - b);
       }
     }
     return { filters, validation };
+  }
+
+  function toggleGenres() {
+    if (!runtimeControlsEnabled) {
+      return;
+    }
+    genresOpen = !genresOpen;
+  }
+
+  function toggleGenre(id: number, checked: boolean) {
+    if (checked) {
+      if (!selectedGenres.includes(id)) {
+        selectedGenres = [...selectedGenres, id];
+      }
+    } else {
+      selectedGenres = selectedGenres.filter((genreId) => genreId !== id);
+    }
+  }
+
+  function clearGenres() {
+    if (selectedGenres.length === 0) {
+      return;
+    }
+    selectedGenres = [];
+  }
+
+  function handleGenresEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape' && genresOpen) {
+      event.preventDefault();
+      genresOpen = false;
+      genresTrigger?.focus();
+    }
   }
 
   function buildOptions(): { options: RandomRequestOptions | null; validation: SummaryError[] } {
@@ -343,9 +935,12 @@
     yearFrom = '';
     yearTo = '';
     requireKnownYear = false;
-    titleContains = '';
+    runtimeMin = '';
+    runtimeMax = '';
+    selectedGenres = [];
+    genresOpen = false;
     errors = errors.filter(
-      (error) => !['year-from', 'year-to', 'title-contains'].includes(error.id),
+      (error) => !['year-from', 'year-to', 'runtime-min', 'runtime-max'].includes(error.id),
     );
     statusMessage = 'Filters cleared.';
   }
@@ -370,6 +965,7 @@
         { filename: file.name, bytes },
         options,
         controller.signal,
+        metadataRequestMap(),
       );
       if (controller.signal.aborted) {
         return;
@@ -382,6 +978,9 @@
       statusMessage = moveFocus
         ? `${prefix}${countMessage}.`
         : `${prefix}${countMessage}: ${pickedTitles}.`;
+      if (metadataEnabled && resultsConsent) {
+        void enrichPickedResults();
+      }
       if (moveFocus) {
         await tick();
         focusFirstResultHeading('result-heading-');
@@ -401,6 +1000,7 @@
               { filename: file.name, bytes },
               Object.keys(filters).length > 0 ? filters : undefined,
               controller.signal,
+              metadataRequestMap(),
             );
             if (controller.signal.aborted) {
               return;
@@ -512,6 +1112,7 @@
               <input
                 id="year-from"
                 type="number"
+                inputmode="numeric"
                 min="0"
                 max="9999"
                 placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
@@ -528,6 +1129,7 @@
               <input
                 id="year-to"
                 type="number"
+                inputmode="numeric"
                 min="0"
                 max="9999"
                 placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
@@ -537,20 +1139,6 @@
               />
               {#if fieldError('year-to')}
                 <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
-              {/if}
-            </div>
-            <div class="field-group">
-              <label for="title-contains">Title contains</label>
-              <input
-                id="title-contains"
-                type="text"
-                maxlength="100"
-                bind:value={titleContains}
-                aria-invalid={fieldError('title-contains') ? 'true' : undefined}
-                aria-describedby={fieldError('title-contains') ? 'title-contains-error' : undefined}
-              />
-              {#if fieldError('title-contains')}
-                <p id="title-contains-error" class="field-error">{fieldError('title-contains')}</p>
               {/if}
             </div>
           </div>
@@ -564,6 +1152,171 @@
             Watchlist years run from {stats.year_min ?? 'unknown'} to {stats.year_max ?? 'unknown'} and
             options apply when you pick.
           </p>
+
+          {#if metadataEnabled}
+            <div class="field-group" id="metadata-filter-optin">
+              <label for="metadata-filter-opt-in" class="ps-check">
+                <input
+                  id="metadata-filter-opt-in"
+                  type="checkbox"
+                  checked={filtersConsent}
+                  onchange={handleFiltersConsent}
+                />
+                <span>Enrich filters with TMDB metadata (opt-in)</span>
+              </label>
+              <p class="hint" id="metadata-filter-disclosure">
+                Applies your year filters, then sends those candidate film titles and years (up to
+                {metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.
+              </p>
+              {#if candidateLoading}
+                <p class="hint" id="metadata-enrich-progress">
+                  Enriching metadata… {candidateProcessed} of {candidateTotal > 0 ? candidateTotal : '…'} candidate films.
+                </p>
+                <div class="actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    id="metadata-enrich-cancel"
+                    onclick={cancelCandidateEnrichment}>Cancel</button
+                  >
+                </div>
+              {/if}
+              {#if candidateNotice}
+                <div class="empty-state" id="metadata-enrich-notice">
+                  <p>{candidateNotice}</p>
+                  <button
+                    type="button"
+                    class="secondary"
+                    id="metadata-enrich-retry"
+                    onclick={retryCandidateEnrichment}>Retry</button
+                  >
+                </div>
+              {/if}
+            </div>
+
+            <fieldset class="field-group" disabled={!runtimeControlsEnabled}>
+              <legend>Runtime (minutes)</legend>
+              <div class="inline-controls">
+                <div class="field-group">
+                  <label for="runtime-min">From</label>
+                  <input
+                    id="runtime-min"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max="1440"
+                    placeholder="Any"
+                    bind:value={runtimeMin}
+                    disabled={!runtimeControlsEnabled}
+                    aria-invalid={fieldError('runtime-min') ? 'true' : undefined}
+                    aria-describedby={fieldError('runtime-min') ? 'runtime-hint runtime-min-error' : 'runtime-hint'}
+                  />
+                  {#if fieldError('runtime-min')}
+                    <p id="runtime-min-error" class="field-error">{fieldError('runtime-min')}</p>
+                  {/if}
+                </div>
+                <div class="field-group">
+                  <label for="runtime-max">To</label>
+                  <input
+                    id="runtime-max"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max="1440"
+                    placeholder="Any"
+                    bind:value={runtimeMax}
+                    disabled={!runtimeControlsEnabled}
+                    aria-invalid={fieldError('runtime-max') ? 'true' : undefined}
+                    aria-describedby={fieldError('runtime-max') ? 'runtime-hint runtime-max-error' : 'runtime-hint'}
+                  />
+                  {#if fieldError('runtime-max')}
+                    <p id="runtime-max-error" class="field-error">{fieldError('runtime-max')}</p>
+                  {/if}
+                </div>
+              </div>
+              <p class="hint" id="runtime-hint">
+                Blank = no limit; films missing runtime are excluded while active.
+              </p>
+            </fieldset>
+
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="field-group" onkeydown={handleGenresEscape}>
+              <button
+                type="button"
+                id="genres-trigger"
+                class="secondary"
+                aria-expanded={genresOpen ? 'true' : 'false'}
+                aria-controls="genres-panel"
+                aria-describedby="genres-hint"
+                disabled={!runtimeControlsEnabled}
+                bind:this={genresTrigger}
+                onclick={toggleGenres}
+                onkeydown={handleGenresEscape}
+              >Genres: {genreSummary}</button>
+              <div id="genres-panel" class="genre-panel" hidden={!genresOpen}>
+                <fieldset disabled={!runtimeControlsEnabled}>
+                  <legend class="visually-hidden">Filter by genres</legend>
+                  <ul class="genre-list">
+                    {#each GENRE_OPTIONS as genre (genre.id)}
+                      <li>
+                        <label class="ps-check">
+                          <input
+                            type="checkbox"
+                            id={`genre-${genre.id}`}
+                            checked={selectedGenres.includes(genre.id)}
+                            disabled={!runtimeControlsEnabled}
+                            onchange={(event) => toggleGenre(genre.id, event.currentTarget.checked)}
+                          />
+                          <span dir="auto">{genre.name}</span>
+                        </label>
+                      </li>
+                    {/each}
+                  </ul>
+                  <button
+                    type="button"
+                    class="secondary"
+                    id="clear-genres-button"
+                    disabled={!runtimeControlsEnabled}
+                    aria-disabled={selectedGenres.length === 0 ? 'true' : undefined}
+                    onclick={clearGenres}>Clear genres</button
+                  >
+                </fieldset>
+              </div>
+              <p class="hint" id="genres-hint">
+                All genres when none are selected. Selected genres match films in any chosen genre,
+                combined with year and runtime; films missing genre data are excluded while active.
+              </p>
+            </div>
+
+            {#if !runtimeControlsEnabled}
+              <p class="hint" id="metadata-filter-unavailable">
+                {candidateLoading
+                  ? 'Runtime and genre filters are unavailable while metadata enrichment is in progress.'
+                  : candidateStatus === 'partial' || candidateStatus === 'error'
+                    ? 'Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.'
+                    : filtersConsent && candidateStatus === 'complete' && !hasCandidateMetadata
+                      ? 'No candidate films matched metadata; runtime and genre filters are unavailable.'
+                      : 'Turn on metadata enrichment to use runtime and genre filters.'}
+              </p>
+            {/if}
+            {#if candidateStatus === 'complete'}
+              <p class="hint" id="metadata-match-summary">
+                Matched {candidateSummary.matched} of {candidateTotal} candidate films; ambiguous
+                {candidateSummary.ambiguous}, year mismatch {candidateSummary.year_mismatch}, unmatched
+                {candidateSummary.unmatched}, errors {candidateSummary.error}.
+              </p>
+              <p class="hint" id="metadata-match-hint">
+                Films missing runtime or genre metadata are excluded only while that constraint is
+                active.
+              </p>
+            {/if}
+          {:else if metadataUnavailableNotice}
+            <p class="hint" id="metadata-unavailable-notice">
+              Runtime and genre filters require the optional metadata service, which is not enabled on
+              this server.
+            </p>
+          {/if}
+
           <p class="hint" id="filter-match-count">
             {filteredCount !== null
               ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
@@ -584,6 +1337,7 @@
             <input
               id="sample-count"
               type="number"
+              inputmode="numeric"
               min="1"
               max={MAX_SAMPLE_COUNT}
               step="1"
@@ -620,6 +1374,37 @@
 
     <section class="results" aria-labelledby="results-heading">
       <h2 id="results-heading">{output && output.results.length > 1 ? 'Your picks' : 'Your pick'}</h2>
+      {#if metadataEnabled}
+        <div class="field-group" id="metadata-results-optin">
+          <label for="metadata-results-opt-in" class="ps-check">
+            <input
+              id="metadata-results-opt-in"
+              type="checkbox"
+              checked={resultsConsent}
+              onchange={handleResultsConsent}
+            />
+            <span>Show TMDB posters and film details for picks (opt-in)</span>
+          </label>
+          <p class="hint" id="metadata-results-disclosure">
+            Sends only the titles and years of your 1–10 picked films through this site's API to TMDB.
+            Nothing is stored or logged. Poster images load from the TMDB CDN.
+          </p>
+          {#if resultsConsent && resultsMetadataLoading}
+            <p class="hint" id="results-metadata-loading">Loading film details…</p>
+          {/if}
+          {#if resultsMetadataError}
+            <div class="empty-state" id="results-metadata-notice">
+              <p>{resultsMetadataError}</p>
+              <button
+                type="button"
+                class="secondary"
+                id="results-metadata-retry"
+                onclick={retryResultsEnrichment}>Retry</button
+              >
+            </div>
+          {/if}
+        </div>
+      {/if}
       {#if output}
         <div
           class={output.results.length > 4 ? 'ps-result-grid ps-result-grid--compact' : 'ps-result-grid'}
@@ -628,12 +1413,25 @@
           {#each output.results as result, index}
             <article class="result-card">
               <div class="result-card__poster">
-                <FilmPoster title={result.title} year={result.year} />
+                <FilmPoster
+                  title={result.title}
+                  year={result.year}
+                  posterUrl={metadataForResult(result)?.poster_url ?? null}
+                  eager={index === 0}
+                />
               </div>
               <div class="result-card__body">
                 <h3 id={`result-heading-${index}`} tabindex="-1">
                   <span dir="auto">{result.title}</span> ({result.year !== null ? result.year : 'Year unknown'})
                 </h3>
+                {#if metadataForResult(result)?.director?.trim()}
+                  <p class="hint result-card__director" dir="auto">Directed by {metadataForResult(result)?.director?.trim()}</p>
+                {/if}
+                {#if metadataForResult(result)?.tagline?.trim()}
+                  <p class="result-card__tagline" dir="auto">
+                    <span class="visually-hidden">Tagline: </span>{metadataForResult(result)?.tagline?.trim()}
+                  </p>
+                {/if}
                 {#if result.letterboxd_uri}
                   {#if isSafeLetterboxdUri(result.letterboxd_uri)}
                     <p>

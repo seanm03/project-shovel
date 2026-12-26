@@ -3,6 +3,41 @@ import { GROUP_TABLE_PAGINATION_THRESHOLD } from './pagination';
 export const POSTER_PALETTE_COUNT = 8;
 export const GROUP_MONOGRAM_ROW_THRESHOLD = GROUP_TABLE_PAGINATION_THRESHOLD;
 
+const TMDB_POSTER_HOST = 'image.tmdb.org';
+
+/** Accepts only server-built HTTPS TMDB poster URLs at fixed sizes. */
+export function isAllowedPosterUrl(raw: string | null | undefined): raw is string {
+  if (!raw) {
+    return false;
+  }
+  try {
+    const url = new URL(raw);
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.hostname !== TMDB_POSTER_HOST ||
+      url.search ||
+      url.hash
+    ) {
+      return false;
+    }
+    const segments = url.pathname.split('/').filter((segment) => segment.length > 0);
+    if (segments.length < 4 || segments[0] !== 't' || segments[1] !== 'p') {
+      return false;
+    }
+    if (segments[2] !== 'w500' && segments[2] !== 'w342') {
+      return false;
+    }
+    return segments
+      .slice(3)
+      .every((segment) => segment !== '.' && segment !== '..' && /^[A-Za-z0-9._-]+$/.test(segment));
+  } catch {
+    return false;
+  }
+}
+
 export function shouldUseMonogram(rowCount: number): boolean {
   return rowCount > GROUP_MONOGRAM_ROW_THRESHOLD;
 }

@@ -3,6 +3,28 @@ import { expectNoHorizontalOverflow } from '../helpers/a11y';
 import { csvPayload, watchlistPayload } from '../helpers/fixtures';
 
 test.describe('Resilience: motion, Unicode, long titles, safe links, forced colors', () => {
+  test('ships static hero art with the full-bleed dot layer on every page', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    for (const path of ['./', 'random/', 'group/']) {
+      await page.goto(path);
+      const result = await page.evaluate(() => {
+        const art = document.querySelector('.ps-hero__art');
+        const svg = document.querySelector('.ps-hero-art__svg');
+        const dots = document.querySelector('.ps-hero__dots');
+        return {
+          artAnimation: art ? getComputedStyle(art).animationName : null,
+          svgAnimation: svg ? getComputedStyle(svg).animationName : null,
+          dotsPointer: dots ? getComputedStyle(dots).pointerEvents : null,
+          artHidden: art?.getAttribute('aria-hidden') ?? null,
+        };
+      });
+      expect(result.artAnimation, path).toBe('none');
+      expect(result.svgAnimation, path).toBe('none');
+      expect(result.dotsPointer, path).toBe('none');
+      expect(result.artHidden, path).toBe('true');
+    }
+  });
+
   test('defines real transitions in normal mode and disables them for reduced motion on both tools', async ({
     page,
   }) => {

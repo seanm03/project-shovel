@@ -1,10 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { CoreError, FakeCoreClient, MAX_FIELD_BYTES } from '../../src/lib/core';
+import {
+  CoreError,
+  FakeCoreClient,
+  MAX_FIELD_BYTES,
+  type FilmMetadata,
+  type MetadataMap,
+} from '../../src/lib/core';
 import { generateCsv } from '../helpers/csv';
 
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text);
 const header = 'Date,Name,Year,Letterboxd URI\n';
+
+function sampleMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
+  return {
+    tmdb_id: 1,
+    runtime_minutes: 100,
+    genres: [{ id: 28, name: 'Action' }],
+    director: 'Jane Director',
+    tagline: 'A tagline.',
+    poster_url: 'https://image.tmdb.org/t/p/w500/abc.jpg',
+    poster_thumb_url: 'https://image.tmdb.org/t/p/w342/abc.jpg',
+    ...overrides,
+  };
+}
+
+function smallWatchlist() {
+  const csv =
+    header +
+    '2024-01-05,First Light,2001,https://boxd.it/aa01\n' +
+    '2024-01-06,Second Wind,2002,https://boxd.it/bb02\n' +
+    '2024-01-07,Third Coast,2003,https://boxd.it/cc03\n' +
+    '2024-01-08,Fourth Estate,2004,https://boxd.it/dd04\n' +
+    '2024-01-09,Fifth Element,1997,https://boxd.it/ee05\n';
+  return { filename: 'watchlist.csv', bytes: bytes(csv) };
+}
 
 function participant(label: string, csv: string) {
   return { filename: 'watchlist.csv', label, bytes: bytes(csv) };
@@ -116,5 +146,163 @@ describe('FakeCoreClient parity and limits', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(CoreError);
     expect((error as CoreError).code).toBe('WRONG_EXPORT_TYPE');
+  });
+});
+
+describe('FakeCoreClient metadata support', () => {
+  it('stays metadata-disabled by default and rejects metadata-only filters', async () => {
+    const client = new FakeCoreClient();
+    const capabilities = await client.capabilities();
+    expect(capabilities.metadata).toBeUndefined();
+    const input = smallWatchlist();
+    await expect(client.enrichMetadata!(input, { filters: {} })).rejects.toMatchObject({
+      code: 'METADATA_UNAVAILABLE',
+    });
+    await expect(
+      client.countEligible(input, { runtime_from: 90, runtime_to: 120 }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.countEligible(input, { genres: [28] }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+  });
+
+  it('reports metadata capabilities and enriches keys in requested deduped order', async () => {
+    const client = new FakeCoreClient({
+      metadata: {
+        enabled: true,
+        max_films: 10,
+        batch_size: 2,
+        films: {
+          'boxd:aa01': { metadata: sampleMetadata({ tmdb_id: 11 }) },
+          'boxd:bb02': { status: 'unmatched' },
+        },
+      },
+    });
+    const capabilities = await client.capabilities();
+    expect(capabilities.metadata).toEqual({
+      enabled: true,
+      max_films: 10,
+      batch_size: 2,
+      concurrency: 4,
+      upstream_timeout_seconds: 4,
+    });
+    const response = await client.enrichMetadata!(smallWatchlist(), {
+      keys: ['boxd:bb02', 'boxd:aa01', 'boxd:bb02'],
+    });
+    expect(response.total_candidates).toBe(2);
+    expect(response.offset).toBe(0);
+    expect(response.limit).toBe(2);
+    expect(response.next_offset).toBeNull();
+    expect(response.max_films).toBe(10);
+    expect(response.films.map((film) => film.key)).toEqual(['boxd:bb02', 'boxd:aa01']);
+    expect(response.films.map((film) => film.status)).toEqual(['unmatched', 'matched']);
+    expect(response.films[1].metadata?.tmdb_id).toBe(11);
+    expect(response.summary).toEqual({
+      matched: 1,
+      ambiguous: 0,
+      year_mismatch: 0,
+      unmatched: 1,
+      error: 0,
+    });
+    await expect(
+      client.enrichMetadata!(smallWatchlist(), { keys: ['boxd:missing'] }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(client.enrichMetadata!(smallWatchlist(), { keys: [] })).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+    });
+  });
+
+  it('paginates filter enrichment, keeps per-batch summaries, and enforces max_films', async () => {
+    const client = new FakeCoreClient({
+      metadata: {
+        enabled: true,
+        max_films: 5,
+        batch_size: 2,
+        films: {
+          'First Light': { metadata: sampleMetadata() },
+          'Third Coast': { metadata: sampleMetadata({ runtime_minutes: 130 }) },
+        },
+      },
+    });
+    const input = smallWatchlist();
+    const first = await client.enrichMetadata!(input, { filters: {}, offset: 0, limit: 2 });
+    expect(first.total_candidates).toBe(5);
+    expect(first.offset).toBe(0);
+    expect(first.limit).toBe(2);
+    expect(first.next_offset).toBe(2);
+    expect(first.films.map((film) => film.key)).toEqual(['boxd:aa01', 'boxd:bb02']);
+    expect(first.summary).toEqual({
+      matched: 1,
+      ambiguous: 0,
+      year_mismatch: 0,
+      unmatched: 1,
+      error: 0,
+    });
+    const second = await client.enrichMetadata!(input, { filters: {}, offset: 2, limit: 25 });
+    expect(second.limit).toBe(2);
+    expect(second.next_offset).toBe(4);
+    const last = await client.enrichMetadata!(input, { filters: {}, offset: 4 });
+    expect(last.films.map((film) => film.key)).toEqual(['boxd:ee05']);
+    expect(last.next_offset).toBeNull();
+    const filtered = await client.enrichMetadata!(input, {
+      filters: { year_from: 2002, year_to: 2003 },
+    });
+    expect(filtered.total_candidates).toBe(2);
+    expect(filtered.films.map((film) => film.title)).toEqual(['Second Wind', 'Third Coast']);
+    await expect(
+      client.enrichMetadata!(input, { filters: { runtime_from: 90 } as never }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+
+    const limited = new FakeCoreClient({ metadata: { enabled: true, max_films: 2 } });
+    await expect(limited.enrichMetadata!(input, { filters: {} })).rejects.toMatchObject({
+      code: 'METADATA_LIMIT_EXCEEDED',
+      details: ['limit=2', 'candidates=5'],
+    });
+  });
+
+  it('applies runtime/genres filters against metadata with OR genres and missing exclusion', async () => {
+    const metadata: MetadataMap = {
+      'boxd:aa01': sampleMetadata({ runtime_minutes: 100, genres: [{ id: 28, name: 'Action' }] }),
+      'boxd:bb02': sampleMetadata({ runtime_minutes: 130, genres: [{ id: 18, name: 'Drama' }] }),
+      'boxd:cc03': sampleMetadata({ runtime_minutes: 90, genres: [{ id: 28, name: 'Action' }] }),
+    };
+    const client = new FakeCoreClient({
+      metadata: {
+        enabled: true,
+        films: {
+          'boxd:aa01': { metadata: metadata['boxd:aa01'] },
+          'boxd:bb02': { metadata: metadata['boxd:bb02'] },
+          'boxd:cc03': { metadata: metadata['boxd:cc03'] },
+        },
+      },
+    });
+    const input = smallWatchlist();
+    expect(await client.countEligible(input, { runtime_from: 1, runtime_to: 120 }, undefined, metadata)).toBe(
+      2,
+    );
+    expect(await client.countEligible(input, { genres: [18] }, undefined, metadata)).toBe(1);
+    expect(await client.countEligible(input, { genres: [28, 18] }, undefined, metadata)).toBe(3);
+    expect(
+      await client.countEligible(input, { genres: [28], runtime_to: 100 }, undefined, metadata),
+    ).toBe(2);
+    const picked = await client.pickRandom(input, { sample_count: 5, seed: '1' }, undefined, metadata);
+    expect(picked.results).toHaveLength(5);
+    expect(picked.results.filter((film) => film.metadata).length).toBe(3);
+    expect(picked.results.find((film) => film.title === 'Fourth Estate')?.metadata).toBeUndefined();
+    await expect(
+      client.countEligible(input, { runtime_from: 0 }, undefined, metadata),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.countEligible(input, { runtime_from: 1441 }, undefined, metadata),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.countEligible(input, { runtime_from: 120, runtime_to: 90 }, undefined, metadata),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.countEligible(input, { genres: [999_999] }, undefined, metadata),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(client.countEligible(input, { runtime_from: 90 })).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+    });
   });
 });
