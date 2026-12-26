@@ -115,25 +115,92 @@ function parseRetryAfter(value: string | null): number | undefined {
   return undefined;
 }
 
+function blockedUrl(): never {
+  throw new CoreError('METADATA_UNAVAILABLE', BLOCKED_MESSAGE);
+}
+
+function assertUniqueSearchParams(params: URLSearchParams): Map<string, string> {
+  const entries = new Map<string, string>();
+  for (const [name, value] of params.entries()) {
+    if (entries.has(name)) {
+      blockedUrl();
+    }
+    entries.set(name, value);
+  }
+  return entries;
+}
+
+function assertAllowedSearchParams(params: URLSearchParams): void {
+  const entries = assertUniqueSearchParams(params);
+  const allowed = new Set(['query', 'include_adult', 'language', 'page', 'year']);
+  for (const name of entries.keys()) {
+    if (!allowed.has(name)) {
+      blockedUrl();
+    }
+  }
+  const query = entries.get('query');
+  if (
+    query === undefined ||
+    query.length === 0 ||
+    entries.get('include_adult') !== 'false' ||
+    entries.get('language') !== 'en-US' ||
+    entries.get('page') !== '1'
+  ) {
+    blockedUrl();
+  }
+  const year = entries.get('year');
+  if (year !== undefined && !/^\d{1,4}$/.test(year)) {
+    blockedUrl();
+  }
+}
+
+function assertAllowedDetailsParams(params: URLSearchParams): void {
+  const entries = assertUniqueSearchParams(params);
+  if (
+    entries.size !== 2 ||
+    entries.get('language') !== 'en-US' ||
+    entries.get('append_to_response') !== 'credits'
+  ) {
+    blockedUrl();
+  }
+}
+
 function assertAllowedUrl(url: string): void {
   if (!url.startsWith(TMDB_API_BASE)) {
-    throw new CoreError('METADATA_UNAVAILABLE', BLOCKED_MESSAGE);
+    blockedUrl();
   }
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    throw new CoreError('METADATA_UNAVAILABLE', BLOCKED_MESSAGE);
+    blockedUrl();
   }
   if (
+    parsed.protocol !== 'https:' ||
     parsed.origin !== TMDB_API_ORIGIN ||
     parsed.username ||
     parsed.password ||
     parsed.port ||
+    parsed.hash ||
     parsed.searchParams.has('api_key')
   ) {
-    throw new CoreError('METADATA_UNAVAILABLE', BLOCKED_MESSAGE);
+    blockedUrl();
   }
+  if (parsed.pathname === '/3/configuration') {
+    if ([...parsed.searchParams.keys()].length > 0) {
+      blockedUrl();
+    }
+    return;
+  }
+  if (parsed.pathname === '/3/search/movie') {
+    assertAllowedSearchParams(parsed.searchParams);
+    return;
+  }
+  if (/^\/3\/movie\/[1-9]\d*$/.test(parsed.pathname)) {
+    assertAllowedDetailsParams(parsed.searchParams);
+    return;
+  }
+  blockedUrl();
 }
 
 function emptySummary(): MetadataEnrichSummary {

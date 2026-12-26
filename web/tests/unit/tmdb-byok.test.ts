@@ -599,6 +599,64 @@ describe('ByokMetadataTransport enrichment', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('rejects non-allowlisted TMDb endpoint paths and query shapes before fetch', async () => {
+    const badSearchUrls = [
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=false&language=en-US&page=1&api_key=1',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=false&language=en-US&page=1&extra=1',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=true&language=en-US&page=1',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=false&language=fr&page=1',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=false&language=en-US&page=2',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&include_adult=false&language=en-US&page=1&year=abcd',
+      'https://api.themoviedb.org/3/search/movie?query=First%20Light&query=Second&include_adult=false&language=en-US&page=1',
+      'https://api.themoviedb.org/3/search/tv?query=First%20Light&include_adult=false&language=en-US&page=1',
+      'https://api.themoviedb.org/3/search/movie/../recommendations',
+      'https://api.themoviedb.org/3/configuration?api_key=1',
+      'https://api.themoviedb.org/3/movie/0?language=en-US&append_to_response=credits',
+      'https://api.themoviedb.org/3/movie/abc?language=en-US&append_to_response=credits',
+      'https://api.themoviedb.org/3/movie/42?language=en-US',
+      'https://api.themoviedb.org/3/movie/42?language=en-US&append_to_response=credits&extra=1',
+    ];
+    for (const badUrl of badSearchUrls) {
+      const { fetchImpl, calls } = makeFetch(() => mockedResponse(200, '{}'));
+      const matcher = defaultMatcher({
+        prepareLookup: vi.fn(async () => ({
+          kind: 'search' as const,
+          url: badUrl,
+        })),
+      });
+      const transport = new ByokMetadataTransport({ matcher, fetchImpl });
+      transport.setToken(TOKEN);
+      await expect(
+        transport.enrichItems({ items: [item('k', 'First Light', 2001)] }),
+      ).rejects.toMatchObject({ code: 'METADATA_UNAVAILABLE' });
+      expect(calls, badUrl).toHaveLength(0);
+    }
+
+    for (const badDetailsUrl of [
+      'https://api.themoviedb.org/3/movie/42/recommendations?language=en-US&append_to_response=credits',
+      'https://api.themoviedb.org/3/movie/42?language=fr&append_to_response=credits',
+      'https://api.themoviedb.org/3/movie/42?language=en-US&append_to_response=credits&api_key=1',
+    ]) {
+      const { fetchImpl, calls } = makeFetch(() => mockedResponse(200, '{}'));
+      const matcher = defaultMatcher({
+        resolveSearch: vi.fn(
+          async (): Promise<TmdbSearchDecision> => ({
+            kind: 'details',
+            tmdb_id: 42,
+            details_url: badDetailsUrl,
+            expected_year: 2001,
+          }),
+        ),
+      });
+      const transport = new ByokMetadataTransport({ matcher, fetchImpl });
+      transport.setToken(TOKEN);
+      await expect(
+        transport.enrichItems({ items: [item('k', 'First Light', 2001)] }),
+      ).rejects.toMatchObject({ code: 'METADATA_UNAVAILABLE' });
+      expect(calls, badDetailsUrl).toHaveLength(1);
+    }
+  });
+
   it('aborts in-flight requests with CANCELLED and requires a token', async () => {
     const { fetchImpl } = makeFetch(
       (_url, init) =>
