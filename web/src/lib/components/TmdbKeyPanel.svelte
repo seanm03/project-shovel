@@ -1,0 +1,110 @@
+<script lang="ts">
+  type KeyState = 'idle' | 'validating' | 'active' | 'invalid' | 'transient';
+
+  let {
+    keyState = 'idle',
+    error = null,
+    notice = null,
+    onSubmit,
+    onClear,
+    onRetry,
+  }: {
+    keyState?: KeyState;
+    error?: string | null;
+    notice?: string | null;
+    onSubmit: (token: string) => void;
+    onClear: () => void;
+    onRetry: () => void;
+  } = $props();
+
+  let draft = $state('');
+  const canSubmit = $derived(draft.trim().length > 0 && keyState !== 'validating');
+  const showClear = $derived(keyState !== 'idle');
+
+  function submit() {
+    if (!canSubmit) {
+      return;
+    }
+    const value = draft;
+    draft = '';
+    onSubmit(value);
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submit();
+    }
+  }
+</script>
+
+<section class="field-group" id="tmdb-key-panel" aria-labelledby="tmdb-key-heading">
+  <h2 id="tmdb-key-heading" class="tmdb-key-panel__heading">
+    TMDB metadata (use your own API Read Access Token)
+  </h2>
+  <div class="field-group">
+    <label for="tmdb-key-input">TMDB API Read Access Token</label>
+    <input
+      id="tmdb-key-input"
+      name="tmdb-read-access-token"
+      type="password"
+      autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck="false"
+      aria-describedby="tmdb-key-hint tmdb-key-disclosure tmdb-key-error"
+      bind:value={draft}
+      onkeydown={handleKeydown}
+    />
+  </div>
+  <p class="hint" id="tmdb-key-hint">
+    To use TMDB posters, director/tagline, and Runtime/Genres filters, enter your own TMDB API Read
+    Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
+    (choose personal use for your own non-commercial watchlist), and copy the API Read Access Token.
+    It is tied to your TMDB account and rate limit and is not shared with Project Shovel.
+    <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer"
+      >Open TMDB API settings <span class="visually-hidden">(opens in a new tab)</span></a
+    >. If you paste the v3 API Key instead of the API Read Access Token, TMDB will reject it here;
+    paste the API Read Access Token (the long v4 token).
+  </p>
+  <div class="actions">
+    <button type="button" class="primary" id="tmdb-key-submit" disabled={!canSubmit} onclick={submit}>
+      Use TMDB token
+    </button>
+    {#if keyState === 'transient'}
+      <button type="button" class="secondary" id="tmdb-key-retry" onclick={onRetry}>
+        Retry validation
+      </button>
+    {/if}
+    {#if showClear}
+      <button type="button" class="secondary" id="tmdb-key-clear" onclick={onClear}>Clear key</button>
+    {/if}
+  </div>
+  {#if keyState === 'validating'}
+    <p class="hint" id="tmdb-key-status">Validating TMDB token…</p>
+  {:else if keyState === 'active'}
+    <p class="hint" id="tmdb-key-status">TMDB token is active for this page session.</p>
+  {:else if notice}
+    <p class="hint" id="tmdb-key-notice">{notice}</p>
+  {/if}
+  <p id="tmdb-key-error" class="field-error" hidden={!error}>{error ?? ''}</p>
+  <p class="hint" id="tmdb-key-disclosure">
+    Your TMDB API Read Access Token stays in this page's memory only. It is sent only to
+    api.themoviedb.org in an Authorization header — never saved, logged, or added to the URL. Any
+    script running on this page (for example through an XSS flaw) could read a token held in memory,
+    so use your own token and clear it when finished. Once a token is accepted, TMDB metadata loads
+    automatically: the titles and years of your 1–10 picks are sent to TMDB, and when you use Runtime
+    or Genres, up to 250 matching candidate film titles and years are sent. If more than 250
+    candidates match, no request is sent until you narrow your filters. Poster images load from the
+    TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not
+    store or log these requests.
+  </p>
+</section>
+
+<style>
+  .tmdb-key-panel__heading {
+    font-size: var(--text-h3);
+    line-height: var(--leading-snug);
+    letter-spacing: var(--tracking-h3);
+  }
+</style>

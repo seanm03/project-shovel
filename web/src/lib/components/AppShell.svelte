@@ -38,11 +38,15 @@
   <div class="privacy-strip">
     <div class="ps-shell">
       {#if client.runsLocally}
-        <p>Runs entirely in your browser. Files never leave this tab.</p>
+        <p>
+          Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata on the
+          Random Movie Picker uses your own token and sends selected titles and years directly to TMDB;
+          poster images load from the TMDB CDN.
+        </p>
       {:else}
         <p>
-          Files are sent to the configured API for processing. Optional TMDB metadata is opt-in and
-          sends only selected film titles and years to TMDB.
+          Files are sent to the configured API for processing. TMDB metadata on the Random Movie
+          Picker uses this server's metadata service and sends selected film titles and years to TMDB.
         </p>
       {/if}
     </div>
@@ -57,11 +61,20 @@
       or sponsored by Toolboxd or Letterboxd Limited. Letterboxd is a trademark of Letterboxd
       Limited.
     </p>
-    {#if !client.runsLocally}
+    {#if client.runsLocally}
+      <p>
+        Your watchlist CSV never leaves this browser tab. TMDB metadata on the Random Movie Picker is
+        optional: when you enter your own memory-only API Read Access Token, selected titles and years
+        are sent directly to TMDB and posters load from the TMDB CDN. Project Shovel holds no TMDB
+        credential and does not store or log these requests. The Group Watchlist Picker uses placeholder
+        posters only.
+      </p>
+    {:else}
       <p>
         Files are processed by the application. If metadata enrichment is enabled on this server and
-        you opt in, selected film titles and years are sent to TMDB through this API and poster
-        images load from the TMDB CDN.
+        you use the Random Movie Picker, selected film titles and years are sent to TMDB through this
+        API and poster images load from the TMDB CDN. The Group Watchlist Picker uses placeholder
+        posters only.
       </p>
     {/if}
     <p class="ps-attribution">

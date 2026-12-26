@@ -8,17 +8,24 @@
   import FilmPoster from '../../lib/components/FilmPoster.svelte';
   import Hero from '../../lib/components/Hero.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
+  import TmdbKeyPanel from '../../lib/components/TmdbKeyPanel.svelte';
   import {
+    ByokMetadataTransport,
     CoreError,
     MAX_FILE_BYTES,
     MAX_SAMPLE_COUNT,
+    byokMetadataCapabilities,
     capDisplayName,
     createCoreClient,
+    createMetadataRuntime,
     fileToBytes,
     isSafeLetterboxdUri,
+    normalizeTokenInput,
+    type Capabilities,
     type CoreClient,
     type FilmMetadata,
     type Filters,
+    type MetadataCandidate,
     type MetadataCapabilities,
     type MetadataEnrichFilm,
     type MetadataEnrichSummary,
@@ -62,10 +69,16 @@
   let filterController: AbortController | null = null;
   let pickController: AbortController | null = null;
 
-  let metadataCapability = $state<MetadataCapabilities | undefined>(undefined);
+  let serverCapabilities = $state<Capabilities | undefined>(undefined);
   let metadataCapabilityLoaded = $state(false);
-  let resultsConsent = $state(false);
-  let filtersConsent = $state(false);
+  let keyState = $state<'idle' | 'validating' | 'active' | 'invalid' | 'transient'>('idle');
+  let keyError = $state<string | null>(null);
+  let keyNotice = $state<string | null>(null);
+  let keyToken = 0;
+  let keyController: AbortController | null = null;
+  let metadataTransport: ByokMetadataTransport | null = null;
+  let candidateWanted = $state(false);
+  let candidateFilms: MetadataCandidate[] = [];
   let resultsMetadata = $state<MetadataMap>({});
   let resultsMetadataLoading = $state(false);
   let resultsMetadataError = $state<string | null>(null);
@@ -89,6 +102,13 @@
   let candidateDebounce: ReturnType<typeof setTimeout> | null = null;
   let metadataVersion = $state(0);
 
+  const INVALID_KEY_MESSAGE =
+    'TMDB rejected this token. Check that you pasted the API Read Access Token from your TMDB account settings, or generate a new token.';
+  const metadataRuntime = $derived(createMetadataRuntime(client, serverCapabilities));
+  const metadataMode = $derived(metadataRuntime.mode);
+  const isByokMetadata = $derived(metadataMode === 'byok');
+  const isServerMetadata = $derived(metadataMode === 'server');
+
   function emptySummary(): MetadataEnrichSummary {
     return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
   }
@@ -109,11 +129,11 @@
       try {
         const capabilities = await client.capabilities();
         if (!cancelled) {
-          metadataCapability = capabilities.metadata;
+          serverCapabilities = capabilities;
         }
       } catch {
         if (!cancelled) {
-          metadataCapability = undefined;
+          serverCapabilities = undefined;
         }
       } finally {
         if (!cancelled) {
@@ -130,25 +150,21 @@
     fileController?.abort();
     filterController?.abort();
     pickController?.abort();
+    keyController?.abort();
+    keyToken += 1;
     resultsMetadataController?.abort();
     candidateController?.abort();
     if (candidateDebounce) {
       clearTimeout(candidateDebounce);
     }
+    metadataTransport?.clearToken();
+    metadataTransport = null;
     client.dispose?.();
   });
 
   const needsConfirmation = $derived(Boolean(stats?.requires_confirmation));
   const confirmedOk = $derived(!needsConfirmation || confirmed);
   const hasFilms = $derived(stats !== null && stats.unique_film_count > 0);
-  const canPick = $derived(
-    status === 'ready' &&
-      stats !== null &&
-      hasFilms &&
-      confirmedOk &&
-      !picking &&
-      filteredCount !== 0,
-  );
   const displayFilename = $derived(stats?.filename_display || capDisplayName(file?.name ?? ''));
   const validSampleCount = $derived.by(() => {
     const count = Number(sampleCount);
@@ -161,18 +177,40 @@
       ? 'Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored.'
       : 'Upload one watchlist CSV exported from Letterboxd. The file is sent to the configured application service for this draw.',
   );
+  const metadataCapability = $derived<MetadataCapabilities | undefined>(
+    metadataMode === 'byok'
+      ? byokMetadataCapabilities(keyState === 'active')
+      : metadataRuntime.capabilities,
+  );
   const metadataEnabled = $derived(metadataCapability?.enabled === true);
   const metadataMaxFilms = $derived(metadataCapability?.max_films ?? 250);
   const metadataBatchSize = $derived(Math.max(1, metadataCapability?.batch_size ?? 25));
   const metadataUnavailableNotice = $derived(
-    metadataCapabilityLoaded && !metadataEnabled && !client.runsLocally,
+    metadataCapabilityLoaded && metadataMode === 'none' && !client.runsLocally,
   );
   const hasCandidateMetadata = $derived(Object.keys(candidateMetadata).length > 0);
   const candidateReady = $derived(
-    metadataEnabled && filtersConsent && candidateStatus === 'complete' && hasCandidateMetadata,
+    metadataEnabled && candidateStatus === 'complete' && hasCandidateMetadata,
   );
-  const runtimeControlsEnabled = $derived(candidateReady);
+  const runtimeControlsEnabled = $derived(
+    metadataEnabled &&
+      (candidateStatus === 'idle' || candidateStatus === 'loading' || candidateReady),
+  );
   const candidateLoading = $derived(candidateStatus === 'loading');
+  const metadataSelectionPending = $derived(
+    String(runtimeMin ?? '').trim() !== '' ||
+      String(runtimeMax ?? '').trim() !== '' ||
+      selectedGenres.length > 0,
+  );
+  const canPick = $derived(
+    status === 'ready' &&
+      stats !== null &&
+      hasFilms &&
+      confirmedOk &&
+      !picking &&
+      filteredCount !== 0 &&
+      !(metadataSelectionPending && !candidateReady),
+  );
   const genreSummary = $derived(
     selectedGenres.length === 0
       ? 'All genres'
@@ -288,7 +326,7 @@
     errors = errors.filter((error) => !['runtime-min', 'runtime-max'].includes(error.id));
   }
 
-  function invalidateCandidate(clearMetadata: boolean) {
+  function abortCandidateWork() {
     candidateToken += 1;
     candidateController?.abort();
     candidateController = null;
@@ -296,6 +334,10 @@
       clearTimeout(candidateDebounce);
       candidateDebounce = null;
     }
+  }
+
+  function invalidateCandidate(clearMetadata: boolean, clearSelections = true) {
+    abortCandidateWork();
     candidateStatus = 'idle';
     candidateNotice = null;
     candidateResume = null;
@@ -304,23 +346,61 @@
       candidateSummary = emptySummary();
       candidateTotal = 0;
       candidateProcessed = 0;
+      candidateFilms = [];
       metadataVersion += 1;
     }
-    clearRuntimeSelection();
+    if (clearSelections) {
+      clearRuntimeSelection();
+    }
   }
 
-  function resetMetadataLifecycle() {
-    invalidateCandidate(true);
-    candidateEnrichKey = null;
+  function clearResultsState() {
     resultsMetadataToken += 1;
     resultsMetadataController?.abort();
     resultsMetadataController = null;
     resultsMetadata = {};
     resultsMetadataError = null;
     resultsMetadataLoading = false;
-    resultsConsent = false;
-    filtersConsent = false;
+  }
+
+  function resetMetadataLifecycle() {
+    invalidateCandidate(true, true);
+    candidateWanted = false;
+    candidateEnrichKey = null;
+    clearResultsState();
     genresOpen = false;
+  }
+
+  function ensureByokTransport(): ByokMetadataTransport | null {
+    if (metadataMode !== 'byok' || !client.tmdbMatcher) {
+      return null;
+    }
+    if (!metadataTransport) {
+      metadataTransport = new ByokMetadataTransport({ matcher: client.tmdbMatcher });
+    }
+    return metadataTransport;
+  }
+
+  function metadataActiveNow(): boolean {
+    return metadataMode === 'server' || (metadataMode === 'byok' && keyState === 'active');
+  }
+
+  function handleMetadataAuthFailure() {
+    const keepWanted = metadataMode === 'byok' ? candidateWanted : false;
+    keyToken += 1;
+    keyController?.abort();
+    keyController = null;
+    metadataTransport?.clearToken();
+    invalidateCandidate(true, true);
+    candidateWanted = keepWanted;
+    candidateEnrichKey = null;
+    clearResultsState();
+    genresOpen = false;
+    keyState = 'invalid';
+    keyError = INVALID_KEY_MESSAGE;
+    keyNotice = null;
+    errors = [{ id: 'tmdb-key-input', text: INVALID_KEY_MESSAGE }];
+    statusMessage = 'TMDB metadata is now off because the token was rejected.';
   }
 
   function mergeEnrichedFilms(
@@ -370,7 +450,7 @@
       return `Metadata enrichment is limited to ${limit} candidate films${candidates}. Narrow your filters, for example by year, then retry.`;
     }
     if (code === 'RATE_LIMITED') {
-      return 'The metadata service is rate limited. Wait a moment, then retry.';
+      return 'TMDB is rate limiting requests right now. Wait a moment, then retry. Runtime and genre filters are unavailable until retry completes.';
     }
     if (code === 'CANCELLED') {
       return 'Metadata enrichment was cancelled. Runtime and genre filters are unavailable until retry completes.';
@@ -392,6 +472,10 @@
     processedBefore: number,
     total: number,
   ) {
+    if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+      handleMetadataAuthFailure();
+      return;
+    }
     candidateStatus = 'error';
     candidateSummary = summaryBefore;
     candidateProcessed = processedBefore;
@@ -402,33 +486,179 @@
     candidateController = null;
   }
 
-  async function runCandidateEnrichment(startOffset: number, keepProgress: boolean) {
-    if (!metadataEnabled || !client.enrichMetadata || !file || !bytes || !stats || status !== 'ready') {
+  async function runByokCandidateEnrichment(
+    token: number,
+    controller: AbortController,
+    csvFilters: Filters,
+    startOffset: number,
+    keepProgress: boolean,
+  ) {
+    const transport = ensureByokTransport();
+    if (!transport || !client.listMetadataCandidates || !file || !bytes) {
+      failCandidateEnrichment(
+        new CoreError('METADATA_UNAVAILABLE', 'TMDB metadata is unavailable.'),
+        startOffset,
+        { ...candidateSummary },
+        candidateProcessed,
+        candidateTotal,
+      );
       return;
     }
-    if (!filtersConsent) {
+    let summary = { ...candidateSummary };
+    let processed = candidateProcessed;
+    let total = candidateTotal;
+    let currentIndex = Math.max(0, startOffset);
+    try {
+      if (startOffset === 0 || candidateFilms.length === 0) {
+        const list = await client.listMetadataCandidates(
+          { filename: file.name, bytes },
+          Object.keys(csvFilters).length > 0 ? csvFilters : undefined,
+          controller.signal,
+        );
+        if (token !== candidateToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failCandidateEnrichment(
+            new CoreError('CANCELLED', 'The operation was cancelled.'),
+            currentIndex,
+            summary,
+            processed,
+            total,
+          );
+          return;
+        }
+        total = list.total_candidates;
+        candidateTotal = total;
+        candidateFilms = list.films;
+        if (total > metadataMaxFilms) {
+          candidateStatus = 'error';
+          candidateNotice = `Metadata enrichment is limited to ${metadataMaxFilms} candidate films (${total} match your filters). Narrow your filters, for example by year, then retry.`;
+          candidateResume = null;
+          clearRuntimeSelection();
+          candidateController = null;
+          return;
+        }
+        if (total === 0 || candidateFilms.length === 0) {
+          summary = emptySummary();
+          processed = 0;
+          candidateSummary = summary;
+          candidateProcessed = 0;
+          candidateStatus = 'complete';
+          candidateNotice = null;
+          metadataVersion += 1;
+          clearRuntimeSelection();
+          candidateController = null;
+          return;
+        }
+        currentIndex = keepProgress ? currentIndex : 0;
+      }
+      while (currentIndex < candidateFilms.length) {
+        if (token !== candidateToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failCandidateEnrichment(
+            new CoreError('CANCELLED', 'The operation was cancelled.'),
+            currentIndex,
+            summary,
+            processed,
+            total,
+          );
+          return;
+        }
+        const chunk = candidateFilms.slice(currentIndex, currentIndex + metadataBatchSize);
+        const summaryBefore = { ...summary };
+        const processedBefore = processed;
+        let response;
+        try {
+          response = await transport.enrichItems({ items: chunk }, { signal: controller.signal });
+        } catch (error) {
+          if (token !== candidateToken) {
+            return;
+          }
+          if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+            handleMetadataAuthFailure();
+            return;
+          }
+          failCandidateEnrichment(error, currentIndex, summaryBefore, processedBefore, total);
+          return;
+        }
+        if (token !== candidateToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failCandidateEnrichment(
+            new CoreError('CANCELLED', 'The operation was cancelled.'),
+            currentIndex,
+            summaryBefore,
+            processedBefore,
+            total,
+          );
+          return;
+        }
+        const batchHasError =
+          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
+        if (batchHasError) {
+          candidateStatus = 'partial';
+          candidateNotice =
+            'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
+          candidateResume = {
+            offset: currentIndex,
+            summary: { ...summaryBefore },
+            processed: processedBefore,
+            total,
+          };
+          candidateSummary = summaryBefore;
+          candidateProcessed = processedBefore;
+          candidateTotal = total;
+          clearRuntimeSelection();
+          candidateController = null;
+          return;
+        }
+        mergeEnrichedFilms(response.films, 'candidate');
+        summary = addSummary(summary, response.summary);
+        currentIndex += chunk.length;
+        processed = currentIndex;
+        candidateSummary = summary;
+        candidateProcessed = processed;
+        candidateTotal = total;
+      }
+      candidateProcessed = total;
+      candidateStatus = 'complete';
+      candidateNotice = null;
+      candidateController = null;
+      if (summary.matched === 0) {
+        clearRuntimeSelection();
+      }
+    } catch (error) {
+      if (token !== candidateToken) {
+        return;
+      }
+      if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+        handleMetadataAuthFailure();
+        return;
+      }
+      failCandidateEnrichment(error, currentIndex, summary, processed, total);
+    }
+  }
+
+  async function runServerCandidateEnrichment(
+    token: number,
+    controller: AbortController,
+    csvFilters: Filters,
+    startOffset: number,
+  ) {
+    if (!client.enrichMetadata || !file || !bytes) {
+      failCandidateEnrichment(
+        new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.'),
+        startOffset,
+        { ...candidateSummary },
+        candidateProcessed,
+        candidateTotal,
+      );
       return;
     }
-    const { filters: csvFilters, validation } = buildCsvFilters();
-    if (validation.length > 0) {
-      candidateStatus = 'idle';
-      return;
-    }
-    const token = ++candidateToken;
-    candidateController?.abort();
-    const controller = new AbortController();
-    candidateController = controller;
-    if (!keepProgress) {
-      candidateMetadata = {};
-      candidateSummary = emptySummary();
-      candidateTotal = 0;
-      candidateProcessed = 0;
-      metadataVersion += 1;
-    }
-    candidateEnrichKey = csvFilterKey;
-    candidateResume = null;
-    candidateNotice = null;
-    candidateStatus = 'loading';
     let offset = startOffset;
     let summary = { ...candidateSummary };
     let processed = candidateProcessed;
@@ -437,7 +667,13 @@
       for (;;) {
         if (token !== candidateToken || controller.signal.aborted) {
           if (token === candidateToken && controller.signal.aborted) {
-            failCandidateEnrichment(new CoreError('CANCELLED', 'Cancelled.'), offset, summary, processed, total);
+            failCandidateEnrichment(
+              new CoreError('CANCELLED', 'Cancelled.'),
+              offset,
+              summary,
+              processed,
+              total,
+            );
           }
           return;
         }
@@ -452,6 +688,10 @@
           );
         } catch (error) {
           if (token !== candidateToken) {
+            return;
+          }
+          if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+            handleMetadataAuthFailure();
             return;
           }
           failCandidateEnrichment(error, offset, summaryBefore, processedBefore, total);
@@ -488,6 +728,8 @@
             processed: processedBefore,
             total,
           };
+          candidateSummary = summaryBefore;
+          candidateProcessed = processedBefore;
           clearRuntimeSelection();
           candidateController = null;
           return;
@@ -502,6 +744,9 @@
       candidateStatus = 'complete';
       candidateNotice = null;
       candidateController = null;
+      if (summary.matched === 0) {
+        clearRuntimeSelection();
+      }
     } catch (error) {
       if (token !== candidateToken) {
         return;
@@ -510,18 +755,60 @@
     }
   }
 
-  function scheduleCandidateEnrichment() {
+  async function runCandidateEnrichment(startOffset: number, keepProgress: boolean) {
+    if (
+      !metadataActiveNow() ||
+      !candidateWanted ||
+      !file ||
+      !bytes ||
+      !stats ||
+      status !== 'ready'
+    ) {
+      return;
+    }
+    const { filters: csvFilters, validation } = buildCsvFilters();
+    if (validation.length > 0) {
+      candidateStatus = 'idle';
+      return;
+    }
+    const token = ++candidateToken;
+    candidateController?.abort();
+    const controller = new AbortController();
+    candidateController = controller;
+    if (!keepProgress) {
+      candidateMetadata = {};
+      candidateSummary = emptySummary();
+      candidateTotal = 0;
+      candidateProcessed = 0;
+      candidateFilms = [];
+      metadataVersion += 1;
+    }
+    candidateEnrichKey = csvFilterKey;
+    candidateResume = null;
+    candidateNotice = null;
+    candidateStatus = 'loading';
+    if (metadataMode === 'byok') {
+      await runByokCandidateEnrichment(token, controller, csvFilters, startOffset, keepProgress);
+    } else if (metadataMode === 'server') {
+      await runServerCandidateEnrichment(token, controller, csvFilters, startOffset);
+    } else {
+      candidateStatus = 'idle';
+      candidateController = null;
+    }
+  }
+
+  function scheduleCandidateEnrichment(delayMs = 120) {
     if (candidateDebounce) {
       clearTimeout(candidateDebounce);
     }
     candidateDebounce = setTimeout(() => {
       candidateDebounce = null;
       void runCandidateEnrichment(0, false);
-    }, 120);
+    }, delayMs);
   }
 
   function retryCandidateEnrichment() {
-    if (!filtersConsent) {
+    if (!metadataActiveNow() || !candidateWanted) {
       return;
     }
     const resume = candidateResume;
@@ -542,28 +829,49 @@
     }
   }
 
-  function handleFiltersConsent(event: Event) {
-    const checked = (event.currentTarget as HTMLInputElement).checked;
-    filtersConsent = checked;
-    if (checked) {
-      candidateEnrichKey = csvFilterKey;
-      void runCandidateEnrichment(0, false);
-    } else {
-      invalidateCandidate(true);
-      candidateEnrichKey = csvFilterKey;
+  function handleRuntimeGenreChange() {
+    if (!metadataEnabled) {
+      return;
     }
+    const from = parseRuntimeField(runtimeMin);
+    const to = parseRuntimeField(runtimeMax);
+    if (from === 'invalid' || to === 'invalid') {
+      return;
+    }
+    const hasSelection =
+      typeof from === 'number' || typeof to === 'number' || selectedGenres.length > 0;
+    if (!hasSelection) {
+      return;
+    }
+    if (!candidateWanted) {
+      candidateWanted = true;
+      candidateEnrichKey = csvFilterKey;
+      if (candidateStatus === 'idle') {
+        scheduleCandidateEnrichment(120);
+      }
+    }
+  }
+
+  function updateRuntimeMin(event: Event) {
+    runtimeMin = (event.currentTarget as HTMLInputElement).value;
+    handleRuntimeGenreChange();
+  }
+
+  function updateRuntimeMax(event: Event) {
+    runtimeMax = (event.currentTarget as HTMLInputElement).value;
+    handleRuntimeGenreChange();
   }
 
   $effect(() => {
     const key = csvFilterKey;
     const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
     void metadataEnabled;
-    void filtersConsent;
+    void candidateWanted;
     if (!ready) {
       candidateEnrichKey = null;
       return;
     }
-    if (!metadataEnabled || !filtersConsent) {
+    if (!metadataEnabled || !candidateWanted) {
       candidateEnrichKey = key;
       return;
     }
@@ -575,16 +883,85 @@
       return;
     }
     candidateEnrichKey = key;
-    invalidateCandidate(true);
-    scheduleCandidateEnrichment();
+    invalidateCandidate(true, false);
+    scheduleCandidateEnrichment(300);
   });
 
   function mergeResultMetadata(films: MetadataEnrichFilm[]) {
     mergeEnrichedFilms(films, 'results');
   }
 
+  function resultErrorNotice(error: unknown): string {
+    const message =
+      error instanceof CoreError && error.message
+        ? error.message
+        : 'Film details could not be loaded.';
+    return `${message} Retry to look them up again.`;
+  }
+
   async function enrichPickedResults() {
-    if (!metadataEnabled || !resultsConsent || !client.enrichMetadata || !output || !file || !bytes) {
+    if (!metadataActiveNow() || !output || !file || !bytes) {
+      return;
+    }
+    if (metadataMode === 'byok') {
+      const transport = ensureByokTransport();
+      if (!transport) {
+        return;
+      }
+      const items: MetadataCandidate[] = [];
+      const seen = new Set<string>();
+      for (const result of output.results) {
+        if (result.metadata) {
+          continue;
+        }
+        const key = deriveDedupeKey(result);
+        if (!key || seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        items.push({ key, title: result.title, year: result.year });
+      }
+      if (items.length === 0) {
+        resultsMetadataLoading = false;
+        return;
+      }
+      const token = ++resultsMetadataToken;
+      resultsMetadataController?.abort();
+      const controller = new AbortController();
+      resultsMetadataController = controller;
+      resultsMetadataLoading = true;
+      resultsMetadataError = null;
+      try {
+        const response = await transport.enrichItems({ items }, { signal: controller.signal });
+        if (token !== resultsMetadataToken || controller.signal.aborted) {
+          return;
+        }
+        mergeResultMetadata(response.films);
+        if (response.summary.error > 0 || response.films.some((film) => film.status === 'error')) {
+          resultsMetadataError = 'Some film details could not be loaded. Retry to look them up again.';
+        }
+      } catch (error) {
+        if (token !== resultsMetadataToken) {
+          return;
+        }
+        if (error instanceof CoreError) {
+          if (error.code === 'CANCELLED') {
+            return;
+          }
+          if (error.code === 'METADATA_AUTH_FAILED') {
+            handleMetadataAuthFailure();
+            return;
+          }
+        }
+        resultsMetadataError = resultErrorNotice(error);
+      } finally {
+        if (token === resultsMetadataToken) {
+          resultsMetadataLoading = false;
+        }
+      }
+      return;
+    }
+    if (!client.enrichMetadata) {
       return;
     }
     const keys = deriveResultKeys(output.results);
@@ -614,14 +991,16 @@
       if (token !== resultsMetadataToken) {
         return;
       }
-      if (error instanceof CoreError && error.code === 'CANCELLED' && !resultsConsent) {
-        return;
+      if (error instanceof CoreError) {
+        if (error.code === 'CANCELLED') {
+          return;
+        }
+        if (error.code === 'METADATA_AUTH_FAILED') {
+          handleMetadataAuthFailure();
+          return;
+        }
       }
-      const message =
-        error instanceof CoreError && error.message
-          ? error.message
-          : 'Film details could not be loaded.';
-      resultsMetadataError = `${message} Retry to look them up again.`;
+      resultsMetadataError = resultErrorNotice(error);
     } finally {
       if (token === resultsMetadataToken) {
         resultsMetadataLoading = false;
@@ -629,22 +1008,10 @@
     }
   }
 
-  function handleResultsConsent(event: Event) {
-    const checked = (event.currentTarget as HTMLInputElement).checked;
-    resultsConsent = checked;
-    if (checked) {
-      void enrichPickedResults();
-    } else {
-      resultsMetadataToken += 1;
-      resultsMetadataController?.abort();
-      resultsMetadataController = null;
-      resultsMetadata = {};
-      resultsMetadataError = null;
-      resultsMetadataLoading = false;
-    }
-  }
-
   function retryResultsEnrichment() {
+    if (!metadataActiveNow()) {
+      return;
+    }
     void enrichPickedResults();
   }
 
@@ -652,13 +1019,9 @@
     if (!metadataEnabled) {
       return null;
     }
-    const allow = resultsConsent || (filtersConsent && candidateReady);
-    if (!allow) {
-      return null;
-    }
     const key = deriveDedupeKey(result);
     if (key) {
-      if (resultsConsent && resultsMetadata[key]) {
+      if (resultsMetadata[key]) {
         return resultsMetadata[key];
       }
       if (candidateReady && candidateMetadata[key]) {
@@ -666,6 +1029,157 @@
       }
     }
     return result.metadata ?? null;
+  }
+
+  function tokenInputError(code: 'EMPTY' | 'INVALID' | 'TOO_LONG'): string {
+    if (code === 'EMPTY') {
+      return 'Enter your TMDB API Read Access Token.';
+    }
+    if (code === 'TOO_LONG') {
+      return 'That value is too long to be a TMDB API Read Access Token. Paste only the token.';
+    }
+    return 'That value contains characters that cannot be part of a TMDB API Read Access Token.';
+  }
+
+  async function validateKey(tokenValue: number, controller: AbortController) {
+    const transport = ensureByokTransport();
+    if (!transport) {
+      return;
+    }
+    try {
+      const result = await transport.validateToken(controller.signal);
+      if (tokenValue !== keyToken || controller.signal.aborted) {
+        return;
+      }
+      keyController = null;
+      if (result.state === 'active') {
+        keyState = 'active';
+        keyError = null;
+        keyNotice = null;
+        errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+        statusMessage =
+          'TMDB token accepted. TMDB posters, director, tagline, and Runtime/Genres filters are now available for this page.';
+        if (output) {
+          void enrichPickedResults();
+        }
+        if (candidateWanted) {
+          candidateEnrichKey = csvFilterKey;
+          scheduleCandidateEnrichment(0);
+        }
+        return;
+      }
+      if (result.state === 'invalid') {
+        transport.clearToken();
+        keyState = 'invalid';
+        keyError = INVALID_KEY_MESSAGE;
+        keyNotice = null;
+        errors = [{ id: 'tmdb-key-input', text: INVALID_KEY_MESSAGE }];
+        statusMessage = 'TMDB token was not accepted.';
+        return;
+      }
+      keyState = 'transient';
+      keyError = null;
+      const retryAfter =
+        result.retryAfterSeconds !== undefined
+          ? ` Try again in ${result.retryAfterSeconds} second(s).`
+          : ' Wait a moment, then retry token validation.';
+      keyNotice =
+        result.code === 'RATE_LIMITED'
+          ? `TMDB is rate limiting requests right now.${retryAfter}`
+          : result.code === 'UPSTREAM_TIMEOUT'
+            ? 'TMDB did not respond in time to verify the token. Retry validation or clear the key.'
+            : 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
+      statusMessage = keyNotice;
+      errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    } catch (error) {
+      if (tokenValue !== keyToken) {
+        return;
+      }
+      if (error instanceof CoreError && error.code === 'CANCELLED') {
+        return;
+      }
+      keyController = null;
+      keyState = 'transient';
+      keyError = null;
+      keyNotice = 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
+      statusMessage = keyNotice;
+    }
+  }
+
+  function prepareForKeyValidation(): { controller: AbortController; token: number } {
+    keyToken += 1;
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
+    invalidateCandidate(true, true);
+    candidateEnrichKey = null;
+    clearResultsState();
+    genresOpen = false;
+    keyError = null;
+    keyNotice = null;
+    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    return { controller, token: keyToken };
+  }
+
+  function handleKeySubmit(raw: string) {
+    if (!isByokMetadata) {
+      return;
+    }
+    const normalized = normalizeTokenInput(raw);
+    if (!normalized.ok) {
+      const message = tokenInputError(normalized.code);
+      keyError = message;
+      errors = [{ id: 'tmdb-key-input', text: message }];
+      return;
+    }
+    const transport = ensureByokTransport();
+    if (!transport) {
+      return;
+    }
+    const { controller, token } = prepareForKeyValidation();
+    transport.setToken(normalized.token);
+    keyState = 'validating';
+    statusMessage = 'Validating TMDB token…';
+    void validateKey(token, controller);
+  }
+
+  function handleKeyRetry() {
+    if (!isByokMetadata || keyState !== 'transient') {
+      return;
+    }
+    const transport = ensureByokTransport();
+    if (!transport || !transport.hasToken) {
+      return;
+    }
+    keyToken += 1;
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
+    keyNotice = null;
+    keyError = null;
+    keyState = 'validating';
+    statusMessage = 'Validating TMDB token…';
+    void validateKey(keyToken, controller);
+  }
+
+  function handleKeyClear() {
+    if (!isByokMetadata) {
+      return;
+    }
+    keyToken += 1;
+    keyController?.abort();
+    keyController = null;
+    metadataTransport?.clearToken();
+    invalidateCandidate(true, true);
+    candidateWanted = false;
+    candidateEnrichKey = null;
+    clearResultsState();
+    genresOpen = false;
+    keyState = 'idle';
+    keyError = null;
+    keyNotice = null;
+    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    statusMessage = 'TMDB token cleared from this page.';
   }
 
   async function handleFile(selected: File | null) {
@@ -866,7 +1380,7 @@
         text: 'The runtime "from" value must not be greater than the "to" value.',
       });
     }
-    if (runtimeControlsEnabled) {
+    if (candidateReady) {
       if (effectiveRuntimeFrom !== null) {
         filters.runtime_from = effectiveRuntimeFrom;
       }
@@ -949,6 +1463,9 @@
     if (picking || !file || !bytes || !stats) {
       return;
     }
+    if (metadataSelectionPending && !candidateReady) {
+      return;
+    }
     const { options, validation } = buildOptions();
     if (!options) {
       errors = validation;
@@ -971,6 +1488,9 @@
         return;
       }
       output = result;
+      resultsMetadata = {};
+      resultsMetadataError = null;
+      resultsMetadataLoading = false;
       const pickedTitles = result.results
         .map((film) => `${film.title} (${film.year !== null ? film.year : 'Year unknown'})`)
         .join(', ');
@@ -978,7 +1498,7 @@
       statusMessage = moveFocus
         ? `${prefix}${countMessage}.`
         : `${prefix}${countMessage}: ${pickedTitles}.`;
-      if (metadataEnabled && resultsConsent) {
+      if (metadataActiveNow()) {
         void enrichPickedResults();
       }
       if (moveFocus) {
@@ -1087,6 +1607,17 @@
         </div>
       {/if}
 
+      {#if isByokMetadata}
+        <TmdbKeyPanel
+          keyState={keyState}
+          error={keyError}
+          notice={keyNotice}
+          onSubmit={handleKeySubmit}
+          onClear={handleKeyClear}
+          onRetry={handleKeyRetry}
+        />
+      {/if}
+
       {#if status === 'ready' && stats}
         {#if !hasFilms}
           <p class="empty-state">
@@ -1153,46 +1684,44 @@
             options apply when you pick.
           </p>
 
-          {#if metadataEnabled}
-            <div class="field-group" id="metadata-filter-optin">
-              <label for="metadata-filter-opt-in" class="ps-check">
-                <input
-                  id="metadata-filter-opt-in"
-                  type="checkbox"
-                  checked={filtersConsent}
-                  onchange={handleFiltersConsent}
-                />
-                <span>Enrich filters with TMDB metadata (opt-in)</span>
-              </label>
+          {#if isByokMetadata || isServerMetadata}
+            {#if metadataEnabled}
               <p class="hint" id="metadata-filter-disclosure">
-                Applies your year filters, then sends those candidate film titles and years (up to
-                {metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.
+                {#if isByokMetadata}
+                  Using Runtime or Genres automatically loads TMDB metadata for up to
+                  {metadataMaxFilms} candidate films (after your year filters) directly from your browser to
+                  TMDB using your token. Project Shovel does not store or log these requests. If more than
+                  {metadataMaxFilms} candidates match, no request is sent until you narrow your filters.
+                {:else}
+                  Applies your year filters, then sends those candidate film titles and years (up to
+                  {metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.
+                {/if}
               </p>
-              {#if candidateLoading}
-                <p class="hint" id="metadata-enrich-progress">
-                  Enriching metadata… {candidateProcessed} of {candidateTotal > 0 ? candidateTotal : '…'} candidate films.
-                </p>
-                <div class="actions">
-                  <button
-                    type="button"
-                    class="secondary"
-                    id="metadata-enrich-cancel"
-                    onclick={cancelCandidateEnrichment}>Cancel</button
-                  >
-                </div>
-              {/if}
-              {#if candidateNotice}
-                <div class="empty-state" id="metadata-enrich-notice">
-                  <p>{candidateNotice}</p>
-                  <button
-                    type="button"
-                    class="secondary"
-                    id="metadata-enrich-retry"
-                    onclick={retryCandidateEnrichment}>Retry</button
-                  >
-                </div>
-              {/if}
-            </div>
+            {/if}
+            {#if candidateLoading}
+              <p class="hint" id="metadata-enrich-progress">
+                Enriching metadata… {candidateProcessed} of {candidateTotal > 0 ? candidateTotal : '…'} candidate films.
+              </p>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="secondary"
+                  id="metadata-enrich-cancel"
+                  onclick={cancelCandidateEnrichment}>Cancel</button
+                >
+              </div>
+            {/if}
+            {#if candidateNotice}
+              <div class="empty-state" id="metadata-enrich-notice">
+                <p>{candidateNotice}</p>
+                <button
+                  type="button"
+                  class="secondary"
+                  id="metadata-enrich-retry"
+                  onclick={retryCandidateEnrichment}>Retry</button
+                >
+              </div>
+            {/if}
 
             <fieldset class="field-group" disabled={!runtimeControlsEnabled}>
               <legend>Runtime (minutes)</legend>
@@ -1206,7 +1735,9 @@
                     min="1"
                     max="1440"
                     placeholder="Any"
-                    bind:value={runtimeMin}
+                    value={runtimeMin ?? ''}
+                    oninput={updateRuntimeMin}
+                    onchange={updateRuntimeMin}
                     disabled={!runtimeControlsEnabled}
                     aria-invalid={fieldError('runtime-min') ? 'true' : undefined}
                     aria-describedby={fieldError('runtime-min') ? 'runtime-hint runtime-min-error' : 'runtime-hint'}
@@ -1224,7 +1755,9 @@
                     min="1"
                     max="1440"
                     placeholder="Any"
-                    bind:value={runtimeMax}
+                    value={runtimeMax ?? ''}
+                    oninput={updateRuntimeMax}
+                    onchange={updateRuntimeMax}
                     disabled={!runtimeControlsEnabled}
                     aria-invalid={fieldError('runtime-max') ? 'true' : undefined}
                     aria-describedby={fieldError('runtime-max') ? 'runtime-hint runtime-max-error' : 'runtime-hint'}
@@ -1265,7 +1798,10 @@
                             id={`genre-${genre.id}`}
                             checked={selectedGenres.includes(genre.id)}
                             disabled={!runtimeControlsEnabled}
-                            onchange={(event) => toggleGenre(genre.id, event.currentTarget.checked)}
+                            onchange={(event) => {
+                              toggleGenre(genre.id, event.currentTarget.checked);
+                              handleRuntimeGenreChange();
+                            }}
                           />
                           <span dir="auto">{genre.name}</span>
                         </label>
@@ -1290,13 +1826,19 @@
 
             {#if !runtimeControlsEnabled}
               <p class="hint" id="metadata-filter-unavailable">
-                {candidateLoading
-                  ? 'Runtime and genre filters are unavailable while metadata enrichment is in progress.'
-                  : candidateStatus === 'partial' || candidateStatus === 'error'
-                    ? 'Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.'
-                    : filtersConsent && candidateStatus === 'complete' && !hasCandidateMetadata
-                      ? 'No candidate films matched metadata; runtime and genre filters are unavailable.'
-                      : 'Turn on metadata enrichment to use runtime and genre filters.'}
+                {#if !metadataEnabled}
+                  {keyState === 'validating'
+                    ? 'Verifying your TMDB token before runtime and genre filters become available.'
+                    : 'Enter your TMDB API Read Access Token to use runtime and genre filters.'}
+                {:else if candidateLoading}
+                  Runtime and genre filters will apply when TMDB metadata loading completes.
+                {:else if candidateStatus === 'partial' || candidateStatus === 'error'}
+                  Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.
+                {:else if candidateStatus === 'complete' && !hasCandidateMetadata}
+                  No candidate films matched metadata; runtime and genre filters are unavailable.
+                {:else}
+                  Runtime and genre filters require TMDB metadata.
+                {/if}
               </p>
             {/if}
             {#if candidateStatus === 'complete'}
@@ -1374,22 +1916,24 @@
 
     <section class="results" aria-labelledby="results-heading">
       <h2 id="results-heading">{output && output.results.length > 1 ? 'Your picks' : 'Your pick'}</h2>
+      {#if isByokMetadata && !metadataEnabled}
+        <p class="hint" id="metadata-results-prompt">
+          Add your TMDB token above to load posters, director, and tagline for picks.
+        </p>
+      {/if}
       {#if metadataEnabled}
-        <div class="field-group" id="metadata-results-optin">
-          <label for="metadata-results-opt-in" class="ps-check">
-            <input
-              id="metadata-results-opt-in"
-              type="checkbox"
-              checked={resultsConsent}
-              onchange={handleResultsConsent}
-            />
-            <span>Show TMDB posters and film details for picks (opt-in)</span>
-          </label>
+        <div class="field-group" id="metadata-results-status">
           <p class="hint" id="metadata-results-disclosure">
-            Sends only the titles and years of your 1–10 picked films through this site's API to TMDB.
-            Nothing is stored or logged. Poster images load from the TMDB CDN.
+            {#if isByokMetadata}
+              TMDB posters, director, and tagline load automatically for your 1–10 picks using your token.
+              Only the picked films' titles and years are sent directly from your browser to TMDB; poster
+              images load from the TMDB CDN. Project Shovel does not store or log these requests.
+            {:else}
+              Sends only the titles and years of your 1–10 picked films through this site's API to TMDB.
+              Nothing is stored or logged. Poster images load from the TMDB CDN.
+            {/if}
           </p>
-          {#if resultsConsent && resultsMetadataLoading}
+          {#if resultsMetadataLoading}
             <p class="hint" id="results-metadata-loading">Loading film details…</p>
           {/if}
           {#if resultsMetadataError}

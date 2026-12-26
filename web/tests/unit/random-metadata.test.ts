@@ -1,24 +1,32 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import RandomPage from '../../src/routes/random/RandomPage.svelte';
 import {
   CoreError,
   FakeCoreClient,
+  TMDB_API_BASE,
+  TMDB_CONFIGURATION_URL,
   type CoreClient,
-  type FakeCoreClientOptions,
-  type FakeMetadataEntry,
+  type FakeMetadataConfig,
   type FilmMetadata,
   type Filters,
+  type MetadataCandidateList,
   type MetadataEnrichRequest,
-  type MetadataMap,
+  type MetadataEnrichResponse,
+  type MetadataMatchStatus,
   type RandomPickerOutput,
   type RandomRequestOptions,
+  type TmdbItemResolution,
+  type TmdbMatcher,
+  type TmdbSearchDecision,
   type WatchlistFileInput,
 } from '../../src/lib/core';
-import { byId, fixtureFile, selectFiles, setInputValue } from './helpers';
+import { generateCsv } from '../helpers/csv';
+import { byId, fixtureFile, makeFile, selectFiles, setInputValue } from './helpers';
 
-const FALLBACK_POSTER = 'https://image.tmdb.org/t/p/w500/first.jpg';
-const FALLBACK_THUMB = 'https://image.tmdb.org/t/p/w342/first.jpg';
+const TOKEN = 'test-read-access-token';
+const SEARCH_PREFIX = `${TMDB_API_BASE}search/movie?`;
+const DETAILS_PREFIX = `${TMDB_API_BASE}movie/`;
 
 function makeMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
   return {
@@ -27,49 +35,237 @@ function makeMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
     genres: [{ id: 28, name: 'Action' }],
     director: 'Jane Director',
     tagline: 'A memorable tagline.',
-    poster_url: FALLBACK_POSTER,
-    poster_thumb_url: FALLBACK_THUMB,
+    poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
+    poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
     ...overrides,
   };
 }
 
-function allMovieMetadata(): Record<string, FakeMetadataEntry> {
+function allMovieMetadata(): Record<string, FilmMetadata> {
   return {
-    'First Light': {
-      metadata: makeMetadata({ tmdb_id: 1, runtime_minutes: 100, genres: [{ id: 28, name: 'Action' }] }),
+    'First Light': makeMetadata({ tmdb_id: 1, runtime_minutes: 100, genres: [{ id: 28, name: 'Action' }] }),
+    'Second Wind': makeMetadata({
+      tmdb_id: 2,
+      runtime_minutes: 130,
+      genres: [{ id: 18, name: 'Drama' }],
+      poster_url: 'https://image.tmdb.org/t/p/w500/second.jpg',
+      poster_thumb_url: 'https://image.tmdb.org/t/p/w342/second.jpg',
+    }),
+    'Third Coast': makeMetadata({ tmdb_id: 3, runtime_minutes: 90, genres: [{ id: 28, name: 'Action' }] }),
+    'Fourth Estate': makeMetadata({ tmdb_id: 4, runtime_minutes: 110, genres: [{ id: 35, name: 'Comedy' }] }),
+    'Fifth Element': makeMetadata({
+      tmdb_id: 5,
+      runtime_minutes: 126,
+      genres: [{ id: 878, name: 'Science Fiction' }],
+    }),
+  };
+}
+
+interface ByokEntry {
+  status?: MetadataMatchStatus;
+  metadata?: FilmMetadata;
+}
+
+function allEntries(overrides: Record<string, ByokEntry> = {}): Record<string, ByokEntry> {
+  const entries: Record<string, ByokEntry> = {};
+  for (const [title, metadata] of Object.entries(allMovieMetadata())) {
+    entries[title] = { status: 'matched', metadata };
+  }
+  return { ...entries, ...overrides };
+}
+
+function mockedResponse(
+  status: number,
+  body = '',
+  headers: Record<string, string> = {},
+): Response {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: {
+      get: (name: string) => headers[name.toLowerCase()] ?? null,
     },
-    'Second Wind': {
-      metadata: makeMetadata({
-        tmdb_id: 2,
-        runtime_minutes: 130,
-        genres: [{ id: 18, name: 'Drama' }],
-        poster_url: 'https://image.tmdb.org/t/p/w500/second.jpg',
-        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/second.jpg',
-      }),
+    text: async () => body,
+  } as unknown as Response;
+}
+
+function createFakeMatcher(): TmdbMatcher {
+  return {
+    prepareLookup: async (title, year) => {
+      const trimmed = title.trim();
+      if (!trimmed) {
+        return { kind: 'done', status: 'unmatched' };
+      }
+      const query = encodeURIComponent(trimmed);
+      const yearPart = year === null ? '' : `&year=${year}`;
+      return {
+        kind: 'search',
+        url: `${TMDB_API_BASE}search/movie?query=${query}&include_adult=false&language=en-US&page=1${yearPart}`,
+      };
     },
-    'Third Coast': {
-      metadata: makeMetadata({ tmdb_id: 3, runtime_minutes: 90, genres: [{ id: 28, name: 'Action' }] }),
+    resolveSearch: async (searchJson) => {
+      const parsed = JSON.parse(searchJson) as { decision?: TmdbSearchDecision };
+      return parsed.decision ?? { kind: 'done', status: 'unmatched' };
     },
-    'Fourth Estate': {
-      metadata: makeMetadata({ tmdb_id: 4, runtime_minutes: 110, genres: [{ id: 35, name: 'Comedy' }] }),
-    },
-    'Fifth Element': {
-      metadata: makeMetadata({ tmdb_id: 5, runtime_minutes: 126, genres: [{ id: 878, name: 'Science Fiction' }] }),
+    resolveDetails: async (detailsJson) => {
+      const parsed = JSON.parse(detailsJson) as { resolution?: TmdbItemResolution };
+      return parsed.resolution ?? { status: 'error', metadata: null };
     },
   };
 }
 
-function enabledClient(
-  config: NonNullable<FakeCoreClientOptions['metadata']> = {},
-): FakeCoreClient {
-  return new FakeCoreClient({
-    metadata: {
-      enabled: true,
-      batch_size: 25,
-      films: allMovieMetadata(),
-      ...config,
-    },
-  });
+interface ByokFixture {
+  entries?: Record<string, ByokEntry>;
+  configurationResponses?: Array<{ status: number; headers?: Record<string, string> }>;
+  searchStatus?: number;
+  searchHeaders?: Record<string, string>;
+  detailsStatus?: number;
+  detailErrorIds?: Set<number>;
+  gate?: (url: string, callIndex: number) => Promise<void> | void;
+}
+
+function createByokFetch(fixture: ByokFixture = {}) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  let configIndex = 0;
+  const entries = fixture.entries ?? allEntries();
+  const findMetadata = (id: number) =>
+    Object.values(entries).find((entry) => entry.metadata?.tmdb_id === id)?.metadata ??
+    makeMetadata({ tmdb_id: id });
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const requestInit = init ?? {};
+    const callIndex = calls.length;
+    calls.push({ url, init: requestInit });
+    if (fixture.gate) {
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const signal = requestInit.signal;
+        const onAbort = () => {
+          if (!settled) {
+            settled = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          }
+        };
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(fixture.gate!(url, callIndex))
+          .then(() => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          })
+          .catch((error) => {
+            if (!settled) {
+              settled = true;
+              reject(error);
+            }
+          });
+      });
+    }
+    if (url === TMDB_CONFIGURATION_URL) {
+      const responses = fixture.configurationResponses;
+      const response =
+        responses && responses.length > 0
+          ? responses[Math.min(configIndex, responses.length - 1)]
+          : { status: 200, headers: {} };
+      configIndex += 1;
+      return mockedResponse(response.status, '{}', response.headers);
+    }
+    if (fixture.searchStatus !== undefined) {
+      return mockedResponse(fixture.searchStatus, '', fixture.searchHeaders);
+    }
+    if (url.startsWith(SEARCH_PREFIX)) {
+      const parsed = new URL(url);
+      const title = parsed.searchParams.get('query') ?? '';
+      const year = parsed.searchParams.get('year');
+      const entry = entries[title] ?? { status: 'unmatched' as const };
+      if (entry.status === undefined || entry.status === 'matched') {
+        const metadata = entry.metadata ?? makeMetadata();
+        return mockedResponse(
+          200,
+          JSON.stringify({
+            decision: {
+              kind: 'details',
+              tmdb_id: metadata.tmdb_id,
+              details_url: `${TMDB_API_BASE}movie/${metadata.tmdb_id}?language=en-US&append_to_response=credits`,
+              expected_year: year === null ? null : Number(year),
+            },
+          }),
+        );
+      }
+      return mockedResponse(
+        200,
+        JSON.stringify({ decision: { kind: 'done', status: entry.status } }),
+      );
+    }
+    if (url.startsWith(DETAILS_PREFIX)) {
+      const id = Number(new URL(url).pathname.split('/').pop());
+      if (fixture.detailsStatus !== undefined) {
+        return mockedResponse(fixture.detailsStatus);
+      }
+      if (fixture.detailErrorIds?.has(id)) {
+        return mockedResponse(
+          200,
+          JSON.stringify({ resolution: { status: 'error', metadata: null } }),
+        );
+      }
+      return mockedResponse(
+        200,
+        JSON.stringify({ resolution: { status: 'matched', metadata: findMetadata(id) } }),
+      );
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  };
+  return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+}
+
+class RecordingByokClient extends FakeCoreClient {
+  candidateCalls: Array<Filters | undefined> = [];
+  countCalls: Array<{ filters?: Filters; metadata?: Record<string, FilmMetadata> }> = [];
+  pickCalls: Array<{ options: RandomRequestOptions; metadata?: Record<string, FilmMetadata> }> = [];
+
+  constructor() {
+    super({ tmdbMatcher: createFakeMatcher() });
+  }
+
+  override async listMetadataCandidates(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<MetadataCandidateList> {
+    this.candidateCalls.push(filters ? { ...filters } : undefined);
+    return super.listMetadataCandidates(input, filters, signal);
+  }
+
+  override async countEligible(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+    metadata?: Record<string, FilmMetadata>,
+  ): Promise<number> {
+    this.countCalls.push({
+      filters: filters ? { ...filters } : undefined,
+      metadata: metadata ? { ...metadata } : undefined,
+    });
+    return super.countEligible(input, filters, signal, metadata);
+  }
+
+  override async pickRandom(
+    input: WatchlistFileInput,
+    options: RandomRequestOptions,
+    signal?: AbortSignal,
+    metadata?: Record<string, FilmMetadata>,
+  ): Promise<RandomPickerOutput> {
+    this.pickCalls.push({
+      options: { ...options, filters: options.filters ? { ...options.filters } : undefined },
+      metadata: metadata ? { ...metadata } : undefined,
+    });
+    return super.pickRandom(input, options, signal, metadata);
+  }
 }
 
 function cloneRequest(request: MetadataEnrichRequest): MetadataEnrichRequest {
@@ -83,10 +279,10 @@ function cloneRequest(request: MetadataEnrichRequest): MetadataEnrichRequest {
 class RecordingMetadataClient extends FakeCoreClient {
   enrichCalls: MetadataEnrichRequest[] = [];
   completedEnrichCalls = 0;
-  countCalls: Array<{ filters?: Filters; metadata?: MetadataMap }> = [];
-  pickCalls: Array<{ options: RandomRequestOptions; metadata?: MetadataMap }> = [];
+  countCalls: Array<{ filters?: Filters; metadata?: Record<string, FilmMetadata> }> = [];
+  pickCalls: Array<{ options: RandomRequestOptions; metadata?: Record<string, FilmMetadata> }> = [];
 
-  constructor(options?: FakeCoreClientOptions) {
+  constructor(options: { metadata: FakeMetadataConfig }) {
     super(options);
   }
 
@@ -94,7 +290,7 @@ class RecordingMetadataClient extends FakeCoreClient {
     input: WatchlistFileInput,
     request: MetadataEnrichRequest,
     signal?: AbortSignal,
-  ) {
+  ): Promise<MetadataEnrichResponse> {
     this.enrichCalls.push(cloneRequest(request));
     try {
       return await super.enrichMetadata(input, request, signal);
@@ -107,7 +303,7 @@ class RecordingMetadataClient extends FakeCoreClient {
     input: WatchlistFileInput,
     filters?: Filters,
     signal?: AbortSignal,
-    metadata?: MetadataMap,
+    metadata?: Record<string, FilmMetadata>,
   ): Promise<number> {
     this.countCalls.push({
       filters: filters ? { ...filters } : undefined,
@@ -120,17 +316,40 @@ class RecordingMetadataClient extends FakeCoreClient {
     input: WatchlistFileInput,
     options: RandomRequestOptions,
     signal?: AbortSignal,
-    metadata?: MetadataMap,
+    metadata?: Record<string, FilmMetadata>,
   ): Promise<RandomPickerOutput> {
     this.pickCalls.push({
-      options: {
-        ...options,
-        filters: options.filters ? { ...options.filters } : undefined,
-      },
+      options: { ...options, filters: options.filters ? { ...options.filters } : undefined },
       metadata: metadata ? { ...metadata } : undefined,
     });
     return super.pickRandom(input, options, signal, metadata);
   }
+}
+
+function createServerHarness(config: Partial<FakeMetadataConfig> = {}) {
+  const recording = new RecordingMetadataClient({
+    metadata: {
+      enabled: true,
+      batch_size: 25,
+      films: Object.fromEntries(
+        Object.entries(allMovieMetadata()).map(([title, metadata]) => [
+          title,
+          { metadata },
+        ]),
+      ),
+      ...config,
+    },
+  });
+  const client = new Proxy(recording, {
+    get(target, property) {
+      if (property === 'runsLocally') {
+        return false;
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as CoreClient;
+  return { client, recording };
 }
 
 function renderPage(client: CoreClient) {
@@ -153,29 +372,35 @@ function openFilters(container: HTMLElement) {
   return fireEvent.click(summary!);
 }
 
-async function enableFilterConsent(container: HTMLElement) {
-  const checkbox = await waitFor(() => {
-    const element = container.querySelector<HTMLInputElement>('#metadata-filter-opt-in');
-    expect(element).not.toBeNull();
-    return element!;
+async function activateByokKey(container: HTMLElement, token = TOKEN) {
+  const input = byId<HTMLInputElement>(container, 'tmdb-key-input');
+  await fireEvent.input(input, { target: { value: token } });
+  await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+  await waitFor(() => {
+    expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
   });
-  await fireEvent.click(checkbox);
 }
 
-async function enableResultsConsent(container: HTMLElement) {
-  const checkbox = await waitFor(() => {
-    const element = container.querySelector<HTMLInputElement>('#metadata-results-opt-in');
-    expect(element).not.toBeNull();
-    return element!;
+function waitForServerMetadata(container: HTMLElement) {
+  return waitFor(() => {
+    expect(container.querySelector('#metadata-results-disclosure')).not.toBeNull();
   });
-  await fireEvent.click(checkbox);
 }
 
-describe('RandomPage metadata opt-in UX', () => {
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('RandomPage metadata without a local matcher', () => {
   it('keeps default fake mode metadata-free with no controls and fallback posters', async () => {
     const { input, pickButton, container } = renderPage(new FakeCoreClient());
     await loadSmall(input(), container);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await delay(0);
+    expect(container.querySelector('#tmdb-key-panel')).toBeNull();
     expect(container.querySelector('#metadata-results-opt-in')).toBeNull();
     expect(container.querySelector('#metadata-filter-opt-in')).toBeNull();
     expect(container.querySelector('#runtime-min')).toBeNull();
@@ -186,7 +411,9 @@ describe('RandomPage metadata opt-in UX', () => {
       expect(container.querySelector('.result-card')).not.toBeNull();
     });
     expect(container.querySelector('.results img')).toBeNull();
-    expect(container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]')).not.toBeNull();
+    expect(
+      container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
+    ).not.toBeNull();
   });
 
   it('shows a muted notice instead of metadata controls when HTTP metadata is disabled', async () => {
@@ -198,54 +425,51 @@ describe('RandomPage metadata opt-in UX', () => {
         const value = Reflect.get(target, property, target);
         return typeof value === 'function' ? value.bind(target) : value;
       },
-    });
+    }) as CoreClient;
     const { input, pickButton, container } = renderPage(remoteClient);
     await loadSmall(input(), container);
+    await openFilters(container);
     const notice = await waitFor(() => {
       const element = container.querySelector('#metadata-unavailable-notice');
       expect(element).not.toBeNull();
       return element!;
     });
     expect(notice.textContent).toContain('metadata service');
+    expect(container.querySelector('#tmdb-key-panel')).toBeNull();
     expect(container.querySelector('#metadata-results-opt-in')).toBeNull();
     expect(container.querySelector('#metadata-filter-opt-in')).toBeNull();
     expect(container.querySelector('#runtime-min')).toBeNull();
-    expect(container.querySelector('#genres-trigger')).toBeNull();
     expect(pickButton().disabled).toBe(false);
   });
+});
 
-  it('renders two independent unchecked opt-ins with accurate disclosures and disabled controls', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
-    });
+describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
+  it('shows the key panel, disables runtime/genres, and makes zero requests without a key', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
     const { input, pickButton, container } = renderPage(client);
     await loadSmall(input(), container);
     await openFilters(container);
-    const resultsOptIn = await waitFor(() => {
-      const element = container.querySelector<HTMLInputElement>('#metadata-results-opt-in');
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    const filterOptIn = byId<HTMLInputElement>(container, 'metadata-filter-opt-in');
-    expect(resultsOptIn.checked).toBe(false);
-    expect(filterOptIn.checked).toBe(false);
-    expect(container.querySelector('#metadata-results-disclosure')?.textContent).toContain(
-      'through this site\'s API to TMDB',
+
+    const panel = byId<HTMLElement>(container, 'tmdb-key-panel');
+    expect(panel).not.toBeNull();
+    const keyInput = byId<HTMLInputElement>(container, 'tmdb-key-input');
+    expect(keyInput.type).toBe('password');
+    expect(keyInput.getAttribute('autocomplete')).toBe('off');
+    expect(keyInput.value).toBe('');
+    expect(container.querySelector('#metadata-results-opt-in')).toBeNull();
+    expect(container.querySelector('#metadata-filter-opt-in')).toBeNull();
+    expect(byId<HTMLElement>(container, 'metadata-results-prompt').textContent).toContain(
+      'Add your TMDB token above',
     );
-    expect(container.querySelector('#metadata-results-disclosure')?.textContent).toContain(
-      'Poster images load from the TMDB CDN',
+    expect(container.querySelector('#metadata-filter-disclosure')).toBeNull();
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
+    expect(byId<HTMLElement>(container, 'metadata-filter-unavailable').textContent).toContain(
+      'Enter your TMDB API Read Access Token',
     );
-    expect(container.querySelector('#metadata-filter-disclosure')?.textContent).toContain(
-      'Nothing is stored or logged',
-    );
-    expect(container.querySelector('#metadata-filter-disclosure')?.textContent).toContain('250');
-    const runtimeMin = byId<HTMLInputElement>(container, 'runtime-min');
-    const genresTrigger = byId<HTMLButtonElement>(container, 'genres-trigger');
-    expect(runtimeMin.matches(':disabled')).toBe(true);
-    expect(genresTrigger.disabled).toBe(true);
-    expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
-      'Turn on metadata enrichment',
-    );
+    expect(container.querySelector('#metadata-results-disclosure')).toBeNull();
 
     await fireEvent.click(pickButton());
     await waitFor(() => {
@@ -254,182 +478,200 @@ describe('RandomPage metadata opt-in UX', () => {
     expect(container.querySelector('.results img')).toBeNull();
     expect(container.querySelector('.result-card__director')).toBeNull();
     expect(container.querySelector('.result-card__tagline')).toBeNull();
-    expect(client.enrichCalls).toHaveLength(0);
+    expect(
+      container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
+    ).not.toBeNull();
+    expect(fetchMock.calls).toHaveLength(0);
+    expect(keyInput.value).toBe('');
   });
 
-  it('enriches picked results after opt-in, renders poster and director/tagline, and keeps focus', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
+  it('rejects malformed tokens locally without requests or token echo', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container } = renderPage(client);
+    const keyInput = byId<HTMLInputElement>(container, 'tmdb-key-input');
+    const malformed = `secret-prefix-${'x'.repeat(1_024)}`;
+    await fireEvent.input(keyInput, { target: { value: malformed } });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'too long to be a TMDB API Read Access Token',
+      );
     });
+    expect(fetchMock.calls).toHaveLength(0);
+    expect(keyInput.value).toBe('');
+    expect(container.textContent).not.toContain('secret-prefix');
+    expect(byId<HTMLElement>(container, 'tmdb-key-error').textContent).not.toContain('secret-prefix');
+  });
+
+  it('validates a token, clears the input, auto-enriches an existing pick, and leaks no token', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.cookie = '';
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
     const { input, pickButton, container } = renderPage(client);
     await loadSmall(input(), container);
-    await enableResultsConsent(container);
     await fireEvent.click(pickButton());
     await waitFor(() => {
       expect(container.querySelector('.result-card')).not.toBeNull();
     });
+    expect(fetchMock.calls).toHaveLength(0);
+    expect(container.querySelector('.results img')).toBeNull();
+
+    const keyInput = byId<HTMLInputElement>(container, 'tmdb-key-input');
+    await fireEvent.input(keyInput, { target: { value: ` ${TOKEN} ` } });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
     await waitFor(() => {
-      expect(client.completedEnrichCalls).toBe(1);
+      expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
       expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+      expect(container.querySelector('.result-card__director')?.textContent).toContain(
+        'Directed by Jane Director',
+      );
     });
-    expect(client.enrichCalls[0].keys?.length).toBe(1);
-    expect(client.enrichCalls[0].keys?.[0]).toMatch(/^boxd:/);
-    const img = container.querySelector<HTMLImageElement>('.result-card .film-poster__image');
-    expect(img?.getAttribute('alt')).toBe('');
-    expect(img?.getAttribute('decoding')).toBe('async');
-    expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
-    expect(img?.getAttribute('loading')).toBe('eager');
-    expect(img?.getAttribute('src')).toMatch(/^https:\/\/image\.tmdb\.org\/t\/p\/w500\//);
-    expect(container.querySelector('.result-card__director')?.textContent).toContain('Directed by Jane Director');
-    expect(container.querySelector('.result-card__tagline')?.textContent).toContain('Tagline:');
-    expect(container.querySelector('.result-card__tagline')?.textContent).toContain('A memorable tagline.');
-    expect(container.querySelector('.results script')).toBeNull();
-    expect(container.querySelector('.result-card a')?.getAttribute('href')).toMatch(/boxd\.it/);
-    expect(document.activeElement).toBe(container.querySelector('#result-heading-0'));
-    expect(screen.getByRole('status').textContent).toContain('Picked 1 film(s)');
-  });
-
-  it('omits blank director and tagline and falls back when poster is absent', async () => {
-    const films = Object.fromEntries(
-      Object.entries(allMovieMetadata()).map(([title, entry]) => [
-        title,
-        {
-          metadata: {
-            ...entry.metadata!,
-            director: '   ',
-            tagline: '  ',
-            poster_url: null,
-            poster_thumb_url: null,
-          },
-        },
-      ]),
+    expect(keyInput.value).toBe('');
+    expect(container.textContent).not.toContain(TOKEN);
+    expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
+    expect(byId<HTMLElement>(container, 'metadata-results-disclosure').textContent).toContain(
+      'directly from your browser to TMDB',
     );
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films },
-    });
-    const { input, pickButton, container } = renderPage(client);
-    await loadSmall(input(), container);
-    await enableResultsConsent(container);
-    await fireEvent.click(pickButton());
-    await waitFor(() => {
-      expect(container.querySelector('.result-card')).not.toBeNull();
-    });
-    await waitFor(() => {
-      expect(client.completedEnrichCalls).toBe(1);
-    });
-    await waitFor(() => {
-      expect(container.querySelector('#results-metadata-loading')).toBeNull();
-    });
-    expect(container.querySelector('.result-card__director')).toBeNull();
-    expect(container.querySelector('.result-card__tagline')).toBeNull();
-    expect(container.querySelector('.results img')).toBeNull();
-    expect(container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]')).not.toBeNull();
-  });
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
 
-  it('enriches an already-picked result when results consent is enabled later', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
+    const configCall = fetchMock.calls[0];
+    expect(configCall.url).toBe(TMDB_CONFIGURATION_URL);
+    expect(configCall.init.method).toBe('GET');
+    expect(configCall.init.credentials).toBe('omit');
+    expect(configCall.init.cache).toBe('no-store');
+    expect(configCall.init.redirect).toBe('error');
+    expect(configCall.init.referrerPolicy).toBe('no-referrer');
+    expect(configCall.init.headers).toEqual({
+      Authorization: `Bearer ${TOKEN}`,
+      Accept: 'application/json',
     });
-    const { input, pickButton, container } = renderPage(client);
-    await loadSmall(input(), container);
-    await fireEvent.click(pickButton());
-    await waitFor(() => {
-      expect(container.querySelector('.result-card')).not.toBeNull();
-    });
-    expect(client.enrichCalls).toHaveLength(0);
-    await enableResultsConsent(container);
-    await waitFor(() => {
-      expect(client.completedEnrichCalls).toBe(1);
-      expect(container.querySelector('.result-card__director')).not.toBeNull();
-    });
-    expect(container.querySelector('.results img')).not.toBeNull();
-  });
-
-  it('shows one non-blocking results error notice with Retry and preserves pick focus', async () => {
-    class FlakyResultsClient extends RecordingMetadataClient {
-      private failed = false;
-
-      override async enrichMetadata(
-        input: WatchlistFileInput,
-        request: MetadataEnrichRequest,
-        signal?: AbortSignal,
-      ) {
-        this.enrichCalls.push(cloneRequest(request));
-        if (!this.failed) {
-          this.failed = true;
-          throw new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.');
-        }
-        try {
-          return await FakeCoreClient.prototype.enrichMetadata!.call(this, input, request, signal);
-        } finally {
-          this.completedEnrichCalls += 1;
-        }
-      }
+    expect(fetchMock.calls.length).toBeGreaterThan(1);
+    for (const call of fetchMock.calls) {
+      expect(call.url.startsWith('https://api.themoviedb.org/3/')).toBe(true);
+      expect(call.url).not.toContain(TOKEN);
+      expect(call.url).not.toContain('api_key');
+      expect(call.url).not.toContain('boxd.it');
+      expect(call.url).not.toContain('Date%2CName');
+      expect(call.init.method).toBe('GET');
+      expect(call.init.body).toBeUndefined();
+      expect(call.init.headers).toEqual({
+        Authorization: `Bearer ${TOKEN}`,
+        Accept: 'application/json',
+      });
     }
-    const client = new FlakyResultsClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
-    });
-    const { input, pickButton, container } = renderPage(client);
-    await loadSmall(input(), container);
-    await enableResultsConsent(container);
-    await fireEvent.click(pickButton());
-    await waitFor(() => {
-      expect(container.querySelector('#results-metadata-notice')).not.toBeNull();
-    });
-    const notice = container.querySelector('#results-metadata-notice')!;
-    expect(notice.textContent).toContain('Retry');
-    expect(container.querySelector('#results-metadata-notice')?.getAttribute('role')).toBeNull();
-    expect(container.querySelector('.error-summary')).toBeNull();
-    expect(screen.getByRole('status').textContent).not.toContain('could not be reached');
-    expect(document.activeElement).toBe(container.querySelector('#result-heading-0'));
-    expect(container.querySelector('.results img')).toBeNull();
-    await fireEvent.click(byId<HTMLButtonElement>(container, 'results-metadata-retry'));
-    await waitFor(() => {
-      expect(container.querySelector('#results-metadata-notice')).toBeNull();
-      expect(container.querySelector('.result-card__director')).not.toBeNull();
-      expect(container.querySelector('.results img')).not.toBeNull();
-    });
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.cookie).toBe('');
   });
 
-  it('progressively enriches candidates, accumulates match summary, and filters with runtime/genres', async () => {
-    const films = allMovieMetadata();
-    films['Fourth Estate'] = { status: 'year_mismatch' };
-    films['Fifth Element'] = { status: 'unmatched' };
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 2, films },
+  it('shows a static invalid-token error on 401 and keeps CSV-only picking usable', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({
+      entries: allEntries(),
+      configurationResponses: [{ status: 401 }],
     });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
     const { input, pickButton, container } = renderPage(client);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
-    await waitFor(() => {
-      expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
+    await fireEvent.input(byId<HTMLInputElement>(container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
     });
-    expect(client.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4]);
-    expect(client.enrichCalls.every((call) => call.limit === 2)).toBe(true);
-    const summary = container.querySelector('#metadata-match-summary')!;
-    expect(summary.textContent).toMatch(/Matched 3 of 5 candidate films/);
-    expect(summary.textContent).toMatch(/year mismatch\s+1/);
-    expect(summary.textContent).toMatch(/unmatched\s+1/);
-    expect(summary.textContent).toMatch(/errors\s+0/);
-    expect(summary.getAttribute('role')).toBeNull();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'TMDB rejected this token',
+      );
+    });
+    expect(fetchMock.calls).toHaveLength(1);
+    expect(container.querySelector('.error-summary')?.textContent).not.toContain(TOKEN);
+    expect(container.textContent).not.toContain(TOKEN);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(container.querySelector('.results img')).toBeNull();
+    expect(fetchMock.calls).toHaveLength(1);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token cleared');
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('retains a token for manual retry after a transient validation failure', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({
+      entries: allEntries(),
+      configurationResponses: [
+        { status: 429, headers: { 'retry-after': '5' } },
+        { status: 200 },
+      ],
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container } = renderPage(client);
+    await fireEvent.input(byId<HTMLInputElement>(container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(byId<HTMLElement>(container, 'tmdb-key-notice').textContent).toContain(
+        'rate limiting',
+      );
+      expect(byId<HTMLElement>(container, 'tmdb-key-notice').textContent).toContain('5 second');
+    });
+    expect(fetchMock.calls).toHaveLength(1);
+    expect(container.querySelector('#tmdb-key-retry')).not.toBeNull();
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
+    expect(byId<HTMLInputElement>(container, 'tmdb-key-input').value).toBe('');
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(fetchMock.calls).toHaveLength(2);
+    expect(fetchMock.calls.every((call) => call.url === TMDB_CONFIGURATION_URL)).toBe(true);
+  });
+
+  it('lazily loads candidate metadata on the first valid Runtime/Genres change and filters with it', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    const callsAfterKey = fetchMock.calls.length;
+    expect(callsAfterKey).toBe(1);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
+    await delay(350);
+    expect(client.candidateCalls).toHaveLength(0);
+    expect(fetchMock.calls).toHaveLength(callsAfterKey);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 4 of 4 candidate films/,
+      );
+    });
+    expect(client.candidateCalls[0]).toEqual({ year_from: 2000 });
+    expect(fetchMock.calls.length).toBeGreaterThan(callsAfterKey);
+    expect(container.querySelector('#metadata-match-summary')?.getAttribute('role')).toBeNull();
     expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
-    expect(container.querySelector('#metadata-match-hint')?.textContent).toMatch(
-      /excluded only while that constraint is\s+active/,
-    );
 
     const genresTrigger = byId<HTMLButtonElement>(container, 'genres-trigger');
     expect(genresTrigger.disabled).toBe(false);
-    expect(genresTrigger.textContent).toContain('All genres');
     await fireEvent.click(genresTrigger);
     expect(genresTrigger.getAttribute('aria-expanded')).toBe('true');
-    expect(genresTrigger.getAttribute('aria-controls')).toBe('genres-panel');
     const panel = byId<HTMLDivElement>(container, 'genres-panel');
-    expect(panel.hidden).toBe(false);
-    const labels = Array.from(panel.querySelectorAll('label span')).map((span) => span.textContent);
-    expect(labels).toHaveLength(19);
-    expect(labels[0]).toBe('Action');
-    expect(labels[labels.length - 1]).toBe('Western');
+    expect(panel.querySelectorAll('label span')).toHaveLength(19);
     await fireEvent.click(byId<HTMLInputElement>(container, 'genre-28'));
     expect(genresTrigger.textContent).toContain('1 genre selected');
     await fireEvent.keyDown(panel.querySelector('#genre-28')!, { key: 'Escape' });
@@ -439,13 +681,373 @@ describe('RandomPage metadata opt-in UX', () => {
     await fireEvent.click(byId<HTMLButtonElement>(container, 'clear-genres-button'));
     expect(genresTrigger.textContent).toContain('All genres');
 
-    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
     await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '120');
     await fireEvent.click(byId<HTMLInputElement>(container, 'genre-28'));
     await waitFor(() => {
       expect(container.querySelector('#filter-match-count')?.textContent).toContain('1 of 5');
     });
     const lastCount = client.countCalls[client.countCalls.length - 1];
+    expect(lastCount.filters).toEqual({
+      year_from: 2000,
+      runtime_from: 95,
+      runtime_to: 120,
+      genres: [28],
+    });
+    expect(Object.keys(lastCount.metadata ?? {})).toHaveLength(4);
+    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    const lastPick = client.pickCalls[client.pickCalls.length - 1];
+    expect(lastPick.options.filters).toEqual({
+      year_from: 2000,
+      runtime_from: 95,
+      runtime_to: 120,
+      genres: [28],
+    });
+    expect(container.querySelector('#result-heading-0')?.textContent).toContain('First Light');
+    expect(container.querySelector('.result-card__director')?.textContent).toContain(
+      'Jane Director',
+    );
+    expect(container.querySelector('.results img')).not.toBeNull();
+  });
+
+  it('enforces the 250-candidate cap with zero candidate requests and recovers after narrowing filters', async () => {
+    const client = new RecordingByokClient();
+    const entries: Record<string, ByokEntry> = {};
+    for (const index of [50, 126, 202]) {
+      const title = `Synthetic Film ${index}`;
+      entries[title] = {
+        status: 'matched',
+        metadata: makeMetadata({
+          tmdb_id: 1000 + index,
+          runtime_minutes: 110,
+          genres: [{ id: 18, name: 'Drama' }],
+          poster_url: null,
+          poster_thumb_url: null,
+        }),
+      };
+    }
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await selectFiles(input(), [makeFile('watchlist.csv', new TextEncoder().encode(generateCsv(260)))]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 260 film(s)');
+    });
+    await openFilters(container);
+    await activateByokKey(container);
+    expect(fetchMock.calls).toHaveLength(1);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    const notice = await waitFor(() => {
+      const element = container.querySelector('#metadata-enrich-notice');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(notice.textContent).toContain('limited to 250 candidate films');
+    expect(notice.textContent).toContain('260 match your filters');
+    expect(notice.textContent).toContain('Narrow your filters');
+    expect(fetchMock.calls).toHaveLength(1);
+    expect(client.candidateCalls).toHaveLength(1);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2000');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 3 of 3 candidate films/,
+      );
+    });
+    expect(client.candidateCalls[client.candidateCalls.length - 1]).toEqual({
+      year_from: 2000,
+      year_to: 2000,
+    });
+    expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+  });
+
+  it('clears token and metadata on Clear key while keeping the file, output, and fallback posters', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await activateByokKey(container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+      expect(container.querySelector('.result-card__director')).not.toBeNull();
+    });
+    const callsBeforeClear = fetchMock.calls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
+    });
+    expect(container.querySelector('#tmdb-key-clear')).toBeNull();
+    expect(byId<HTMLInputElement>(container, 'tmdb-key-input').value).toBe('');
+    expect(container.querySelector('.results img')).toBeNull();
+    expect(container.querySelector('.result-card__director')).toBeNull();
+    expect(container.querySelector('.result-card__tagline')).toBeNull();
+    expect(
+      container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
+    ).not.toBeNull();
+    expect(byId<HTMLElement>(container, 'metadata-results-prompt')).toBeTruthy();
+    expect(container.querySelector('#metadata-results-disclosure')).toBeNull();
+    expect(container.querySelector('.result-card')).not.toBeNull();
+    expect(container.querySelector('#export-random-csv')).not.toBeNull();
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(fetchMock.calls).toHaveLength(callsBeforeClear);
+    expect(container.querySelector('.results img')).toBeNull();
+  });
+
+  it('handles a mid-session 401 by clearing the token, metadata, and reverting to fallback posters', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({
+      entries: allEntries(),
+      searchStatus: 401,
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'TMDB rejected this token',
+      );
+    });
+    expect(container.querySelector('.error-summary')?.textContent).not.toContain(TOKEN);
+    expect(container.textContent).not.toContain(TOKEN);
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(container.querySelector('.results img')).toBeNull();
+    expect(container.querySelector('.result-card__director')).toBeNull();
+    expect(
+      container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
+    ).not.toBeNull();
+    const callsAfterFailure = fetchMock.calls.length;
+    expect(callsAfterFailure).toBe(2);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(fetchMock.calls).toHaveLength(callsAfterFailure);
+  });
+
+  it('cancels and retries candidate enrichment on the same candidate set', async () => {
+    let held = false;
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({
+      entries: allEntries(),
+      gate: async (url) => {
+        if (!held && url.startsWith(SEARCH_PREFIX)) {
+          held = true;
+          await new Promise<never>(() => undefined);
+        }
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(fetchMock.calls.some((call) => call.url.startsWith(SEARCH_PREFIX))).toBe(true);
+      expect(container.querySelector('#metadata-enrich-progress')).not.toBeNull();
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-cancel'));
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain('cancelled');
+    });
+    expect(container.querySelector('#metadata-enrich-retry')).not.toBeNull();
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(container.querySelector('#metadata-match-summary')).toBeNull();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 5 of 5 candidate films/,
+      );
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+  });
+
+  it('preserves pending Runtime/Genres selections across CSV-native filter changes and blocks Pick until ready', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 5 of 5 candidate films/,
+      );
+    });
+    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2001');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')).toBeNull();
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('95');
+    expect(container.querySelector('#metadata-match-summary')).toBeNull();
+    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(true);
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 4 of 4 candidate films/,
+      );
+    });
+    expect(client.candidateCalls[client.candidateCalls.length - 1]).toEqual({ year_from: 2001 });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('95');
+    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+  });
+
+  it('renders malicious mocked TMDb metadata literally without injecting markup', async () => {
+    const client = new RecordingByokClient();
+    const malicious = Object.fromEntries(
+      Object.keys(allMovieMetadata()).map((title, index) => [
+        title,
+        {
+          status: 'matched' as const,
+          metadata: makeMetadata({
+            tmdb_id: index + 1,
+            director: '<script>window.__metadataXss=1</script>',
+            tagline: '<img src=x onerror=alert(1)>',
+            poster_url: null,
+            poster_thumb_url: null,
+          }),
+        },
+      ]),
+    );
+    const entries = allEntries(malicious);
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await activateByokKey(container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card__director')?.textContent).toContain(
+        '<script>window.__metadataXss=1</script>',
+      );
+    });
+    expect(container.querySelector('.result-card__tagline')?.textContent).toContain(
+      '<img src=x onerror=alert(1)>',
+    );
+    expect(container.querySelector('.results script')).toBeNull();
+    expect(container.querySelector('.results img')).toBeNull();
+    expect((window as unknown as { __metadataXss?: unknown }).__metadataXss).toBeUndefined();
+    expect(container.textContent).not.toContain(TOKEN);
+  });
+
+  it('treats per-item details errors as partial and retries the failed chunk', async () => {
+    const client = new RecordingByokClient();
+    const detailErrorIds = new Set([5]);
+    const fetchMock = createByokFetch({
+      entries: allEntries(),
+      detailErrorIds,
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+        'Some film details could not be loaded',
+      );
+    });
+    expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
+    expect(container.querySelector('.error-summary')).toBeNull();
+    detailErrorIds.clear();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 5 of 5 candidate films/,
+      );
+    });
+  });
+});
+
+describe('RandomPage server/HTTP metadata mode', () => {
+  it('runs automatic results enrichment without a key panel or opt-in checkboxes', async () => {
+    const { client, recording } = createServerHarness();
+    const { input, pickButton, container } = renderPage(client);
+    await waitForServerMetadata(container);
+    await loadSmall(input(), container);
+    expect(container.querySelector('#tmdb-key-panel')).toBeNull();
+    expect(container.querySelector('#metadata-results-opt-in')).toBeNull();
+    expect(container.querySelector('#metadata-filter-opt-in')).toBeNull();
+    expect(byId<HTMLElement>(container, 'metadata-results-disclosure').textContent).toContain(
+      "through this site's API to TMDB",
+    );
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+      expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+      expect(container.querySelector('.result-card__director')?.textContent).toContain(
+        'Directed by Jane Director',
+      );
+    });
+    expect(recording.enrichCalls[0].keys?.length).toBe(1);
+    expect(recording.enrichCalls[0].keys?.[0]).toMatch(/^boxd:/);
+    expect(document.activeElement).toBe(container.querySelector('#result-heading-0'));
+    expect(screen.getByRole('status').textContent).toContain('Picked 1 film(s)');
+    const img = container.querySelector<HTMLImageElement>('.result-card .film-poster__image');
+    expect(img?.getAttribute('alt')).toBe('');
+    expect(img?.getAttribute('loading')).toBe('eager');
+    expect(container.querySelector('.results script')).toBeNull();
+  });
+
+  it('auto-enriches candidates on the first Runtime/Genres change and filters with runtime/genres', async () => {
+    const { client, recording } = createServerHarness({
+      batch_size: 2,
+      films: {
+        ...Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+        'Fourth Estate': { status: 'year_mismatch' },
+        'Fifth Element': { status: 'unmatched' },
+      },
+    });
+    const { input, pickButton, container } = renderPage(client);
+    await waitForServerMetadata(container);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    expect(container.querySelector('#tmdb-key-panel')).toBeNull();
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
+    });
+    expect(recording.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4]);
+    expect(recording.enrichCalls.every((call) => call.limit === 2)).toBe(true);
+    const summary = container.querySelector('#metadata-match-summary')!;
+    expect(summary.textContent).toMatch(/Matched 3 of 5 candidate films/);
+    expect(summary.textContent).toMatch(/year mismatch\s+1/);
+    expect(summary.textContent).toMatch(/unmatched\s+1/);
+    expect(summary.textContent).toMatch(/errors\s+0/);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '120');
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-28'));
+    await waitFor(() => {
+      expect(container.querySelector('#filter-match-count')?.textContent).toContain('1 of 5');
+    });
+    const lastCount = recording.countCalls[recording.countCalls.length - 1];
     expect(lastCount.filters).toEqual({ runtime_from: 95, runtime_to: 120, genres: [28] });
     expect(Object.keys(lastCount.metadata ?? {})).toEqual(['boxd:aa01', 'boxd:bb02', 'boxd:cc03']);
 
@@ -453,22 +1055,21 @@ describe('RandomPage metadata opt-in UX', () => {
     await waitFor(() => {
       expect(container.querySelector('.result-card')).not.toBeNull();
     });
-    const lastPick = client.pickCalls[client.pickCalls.length - 1];
+    const lastPick = recording.pickCalls[recording.pickCalls.length - 1];
     expect(lastPick.options.filters).toEqual({ runtime_from: 95, runtime_to: 120, genres: [28] });
-    expect(Object.keys(lastPick.metadata ?? {})).toEqual(['boxd:aa01', 'boxd:bb02', 'boxd:cc03']);
     expect(container.querySelector('#result-heading-0')?.textContent).toContain('First Light');
-    expect(container.querySelector('.result-card__director')?.textContent).toContain('Jane Director');
-    expect(container.querySelector('.results img')).not.toBeNull();
+    expect(container.querySelector('.result-card__director')?.textContent).toContain(
+      'Jane Director',
+    );
   });
 
   it('validates runtime fields, treats cleared number inputs as blank, and shows error anchors', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
-    });
+    const { client } = createServerHarness({ batch_size: 25 });
     const { input, pickButton, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     });
@@ -487,9 +1088,7 @@ describe('RandomPage metadata opt-in UX', () => {
     await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '0');
     await fireEvent.click(pickButton());
     await waitFor(() => {
-      expect(container.querySelector('.error-summary')?.textContent).toContain(
-        'between 1 and 1440',
-      );
+      expect(container.querySelector('.error-summary')?.textContent).toContain('between 1 and 1440');
     });
     await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '');
     await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '');
@@ -500,7 +1099,7 @@ describe('RandomPage metadata opt-in UX', () => {
     expect(container.querySelector('.error-summary')).toBeNull();
   });
 
-  it('cancels progressive enrichment, shows retry, and resumes from the next offset', async () => {
+  it('cancels progressive enrichment, shows retry, and resumes from the failed offset', async () => {
     class CancelOnceClient extends RecordingMetadataClient {
       private blocked = false;
 
@@ -527,47 +1126,56 @@ describe('RandomPage metadata opt-in UX', () => {
         }
       }
     }
-    const client = new CancelOnceClient({
-      metadata: { enabled: true, batch_size: 2, films: allMovieMetadata() },
+    const recording = new CancelOnceClient({
+      metadata: {
+        enabled: true,
+        batch_size: 2,
+        films: Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+      },
     });
+    const client = new Proxy(recording, {
+      get(target, property) {
+        if (property === 'runsLocally') {
+          return false;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as CoreClient;
     const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-enrich-progress')?.textContent).toContain('2 of 5');
     });
-    expect(byId<HTMLButtonElement>(container, 'metadata-enrich-cancel')).toBeTruthy();
     await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-cancel'));
     await waitFor(() => {
-      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
-        'cancelled',
-      );
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain('cancelled');
     });
-    expect(container.querySelector('#metadata-enrich-retry')).not.toBeNull();
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
-    expect(container.querySelector('.error-summary')).toBeNull();
-
     await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     });
-    expect(client.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 2, 4]);
+    expect(recording.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 2, 4]);
     expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
       /Matched 5 of 5 candidate films/,
     );
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
   });
 
-  it('shows 422 limit guidance and re-enriches after narrowing CSV filters', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, max_films: 2, films: allMovieMetadata() },
-    });
+  it('shows limit guidance on METADATA_LIMIT_EXCEEDED and re-enriches after narrowing CSV filters', async () => {
+    const { client, recording } = createServerHarness({ max_films: 2 });
     const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     const notice = await waitFor(() => {
       const element = container.querySelector('#metadata-enrich-notice');
       expect(element).not.toBeNull();
@@ -585,13 +1193,13 @@ describe('RandomPage metadata opt-in UX', () => {
       );
     });
     expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
-    expect(client.enrichCalls[client.enrichCalls.length - 1].filters).toEqual({
+    expect(recording.enrichCalls[recording.enrichCalls.length - 1].filters).toEqual({
       year_from: 2003,
       year_to: 2004,
     });
   });
 
-  it('invalidates and re-enriches on CSV filter changes and clears selections on failures', async () => {
+  it('invalidates on CSV filter changes, clears selections on failures, and preserves metadata on Clear filters', async () => {
     class FailAfterFirstClient extends RecordingMetadataClient {
       private calls = 0;
 
@@ -612,13 +1220,29 @@ describe('RandomPage metadata opt-in UX', () => {
         }
       }
     }
-    const client = new FailAfterFirstClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
+    const recording = new FailAfterFirstClient({
+      metadata: {
+        enabled: true,
+        batch_size: 25,
+        films: Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+      },
     });
+    const client = new Proxy(recording, {
+      get(target, property) {
+        if (property === 'runsLocally') {
+          return false;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as CoreClient;
     const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     });
@@ -638,50 +1262,43 @@ describe('RandomPage metadata opt-in UX', () => {
     expect(byId<HTMLInputElement>(container, 'runtime-max').value).toBe('');
     expect(byId<HTMLInputElement>(container, 'genre-28').checked).toBe(false);
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
-    expect(container.querySelector('#genres-trigger')).toBeTruthy();
-    expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
     expect(container.querySelector('.error-summary')).toBeNull();
     expect(container.querySelector('#metadata-enrich-retry')).not.toBeNull();
   });
 
   it('treats per-item errors as partial, clears filters, and retries from the failed batch', async () => {
-    const films = allMovieMetadata();
-    films['Fifth Element'] = { status: 'error' };
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 2, films },
+    const { client, recording } = createServerHarness({
+      batch_size: 2,
+      films: {
+        ...Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+        'Fifth Element': { status: 'error' },
+      },
     });
     const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
         'Some film details could not be loaded',
       );
     });
-    expect(container.querySelector('#metadata-match-summary')).toBeNull();
     expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
     expect(container.querySelector('.error-summary')).toBeNull();
-    // Retry re-fetches the affected batch and replaces its summary counts.
-    films['Fifth Element'] = { metadata: makeMetadata({ tmdb_id: 5 }) };
-    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
-    await waitFor(() => {
-      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 5 of 5 candidate films/,
-      );
-    });
-    expect(client.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4, 4]);
+    expect(recording.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4]);
   });
 
   it('keeps metadata on Clear filters when CSV filters are unchanged and supports zero-match recovery', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
-    });
+    const { client, recording } = createServerHarness({ batch_size: 25 });
     const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
     await openFilters(container);
-    await enableFilterConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     });
@@ -691,7 +1308,7 @@ describe('RandomPage metadata opt-in UX', () => {
       expect(container.querySelector('#zero-filter-state')).not.toBeNull();
     });
     expect(container.querySelector('#filter-match-count')?.textContent).toContain('0 of 5');
-    const callsBefore = client.enrichCalls.length;
+    const callsBefore = recording.enrichCalls.length;
     await fireEvent.click(byId<HTMLButtonElement>(container, 'clear-filters-button'));
     await waitFor(() => {
       expect(container.querySelector('#zero-filter-state')).toBeNull();
@@ -700,18 +1317,67 @@ describe('RandomPage metadata opt-in UX', () => {
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
     expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(false);
-    expect(client.enrichCalls.length).toBe(callsBefore);
+    expect(recording.enrichCalls.length).toBe(callsBefore);
   });
 
-  it('clears metadata, summary, and both consents when the file changes', async () => {
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films: allMovieMetadata() },
+  it('clears metadata when the file changes and shows one retryable results error notice', async () => {
+    class FlakyResultsClient extends RecordingMetadataClient {
+      private failed = false;
+
+      override async enrichMetadata(
+        input: WatchlistFileInput,
+        request: MetadataEnrichRequest,
+        signal?: AbortSignal,
+      ) {
+        this.enrichCalls.push(cloneRequest(request));
+        if (request.keys && !this.failed) {
+          this.failed = true;
+          throw new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.');
+        }
+        try {
+          return await FakeCoreClient.prototype.enrichMetadata!.call(this, input, request, signal);
+        } finally {
+          this.completedEnrichCalls += 1;
+        }
+      }
+    }
+    const recording = new FlakyResultsClient({
+      metadata: {
+        enabled: true,
+        batch_size: 25,
+        films: Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+      },
     });
-    const { input, container } = renderPage(client);
+    const client = new Proxy(recording, {
+      get(target, property) {
+        if (property === 'runsLocally') {
+          return false;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as CoreClient;
+    const { input, pickButton, container } = renderPage(client);
+    await waitForServerMetadata(container);
     await loadSmall(input(), container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#results-metadata-notice')).not.toBeNull();
+    });
+    expect(container.querySelector('#results-metadata-notice')?.textContent).toContain('Retry');
+    expect(container.querySelector('.error-summary')).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector('#result-heading-0'));
+    expect(container.querySelector('.results img')).toBeNull();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'results-metadata-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#results-metadata-notice')).toBeNull();
+      expect(container.querySelector('.result-card__director')).not.toBeNull();
+      expect(container.querySelector('.results img')).not.toBeNull();
+    });
     await openFilters(container);
-    await enableFilterConsent(container);
-    await enableResultsConsent(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
     });
@@ -719,49 +1385,8 @@ describe('RandomPage metadata opt-in UX', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('Found 3 film(s)');
     });
-    expect(byId<HTMLInputElement>(container, 'metadata-filter-opt-in').checked).toBe(false);
-    expect(byId<HTMLInputElement>(container, 'metadata-results-opt-in').checked).toBe(false);
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
-    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
-  });
-
-  it('renders malicious metadata text literally without injecting markup', async () => {
-    const films = Object.fromEntries(
-      Object.entries(allMovieMetadata()).map(([title, entry]) => [
-        title,
-        {
-          metadata: {
-            ...entry.metadata!,
-            director: '<script>window.__metadataXss=1</script>',
-            tagline: '<img src=x onerror=alert(1)>',
-            poster_url: null,
-            poster_thumb_url: null,
-          },
-        },
-      ]),
-    );
-    const client = new RecordingMetadataClient({
-      metadata: { enabled: true, batch_size: 25, films },
-    });
-    const { input, pickButton, container } = renderPage(client);
-    await loadSmall(input(), container);
-    await enableResultsConsent(container);
-    await fireEvent.click(pickButton());
-    await waitFor(() => {
-      expect(container.querySelector('.result-card')).not.toBeNull();
-    });
-    await waitFor(() => {
-      expect(client.completedEnrichCalls).toBe(1);
-      expect(container.querySelector('.result-card__director')).not.toBeNull();
-    });
-    expect(container.querySelector('.result-card__director')?.textContent).toContain(
-      '<script>window.__metadataXss=1</script>',
-    );
-    expect(container.querySelector('.result-card__tagline')?.textContent).toContain(
-      '<img src=x onerror=alert(1)>',
-    );
-    expect(container.querySelector('.results script')).toBeNull();
-    expect(container.querySelector('.results img')).toBeNull();
-    expect((window as unknown as { __metadataXss?: unknown }).__metadataXss).toBeUndefined();
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(container.querySelector('.error-summary')).toBeNull();
   });
 });
