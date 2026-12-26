@@ -25,20 +25,14 @@ export function createMetadataRuntime(
 }
 
 export function createCoreClient(): CoreClient {
-  let mode = (import.meta.env.VITE_CORE_MODE ?? 'wasm').toLowerCase();
-  if (mode === 'fake') {
-    // Test-only seam for E2E metadata flows: fake builds may opt into the
-    // same-origin HTTP client so Playwright route mocks cover the real client.
+  const configured = import.meta.env.VITE_CORE_MODE ?? 'wasm';
+  // This branch is compiled out of production WASM/HTTP builds.
+  if (configured === 'fake') {
     const override = (globalThis as { __SHOVEL_TEST_CORE_MODE__?: unknown })
       .__SHOVEL_TEST_CORE_MODE__;
-    if (override === 'http') {
-      mode = 'http';
-    }
+    return override === 'http' ? new HttpCoreClient() : new FakeCoreClient();
   }
-  if (mode === 'fake') {
-    return new FakeCoreClient();
-  }
-  if (mode === 'http') {
+  if (configured.toLowerCase() === 'http') {
     return new HttpCoreClient();
   }
   return new WasmCoreClient();
