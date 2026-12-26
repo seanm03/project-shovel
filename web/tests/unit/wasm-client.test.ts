@@ -351,6 +351,101 @@ describe('WasmCoreClient', () => {
     ).rejects.toMatchObject({ code: 'WASM_UNAVAILABLE' });
   });
 
+  it('keeps metadata-aware candidate, count, and pick calls on the direct path below threshold', async () => {
+    const calls: Array<{ name: string; args: unknown[] }> = [];
+    const mod = {
+      default: async () => undefined,
+      parse_watchlist: () => '{}',
+      count_eligible: () => '0',
+      pick_random: () => '{}',
+      compare_watchlists: () => '{}',
+      capabilities: () => '{}',
+      list_metadata_candidates: (_bytes: Uint8Array, filename: string, optionsJson: string) => {
+        calls.push({ name: 'candidates', args: [filename, optionsJson] });
+        return JSON.stringify({
+          total_candidates: 1,
+          max_candidates: 250,
+          films: [{ key: 'boxd:aa01', title: 'First Light', year: 2001 }],
+        });
+      },
+      count_eligible_with_metadata: (
+        _bytes: Uint8Array,
+        filename: string,
+        optionsJson: string,
+        metadataJson: string,
+      ) => {
+        calls.push({ name: 'count-metadata', args: [filename, optionsJson, metadataJson] });
+        return '1';
+      },
+      pick_random_with_metadata: (
+        _bytes: Uint8Array,
+        filename: string,
+        optionsJson: string,
+        metadataJson: string,
+      ) => {
+        calls.push({ name: 'pick-metadata', args: [filename, optionsJson, metadataJson] });
+        return JSON.stringify({
+          seed: 's',
+          sample_count: 1,
+          eligible_count: 1,
+          watchlist: summary,
+          results: [
+            {
+              title: 'First Light',
+              year: 2001,
+              letterboxd_uri: 'https://boxd.it/aa01',
+              key: 'boxd:aa01',
+            },
+          ],
+        });
+      },
+    } as unknown as WasmModule;
+    let factoryCalls = 0;
+    const client = new WasmCoreClient('/project-shovel/', {
+      moduleLoader: async () => mod,
+      workerFactory: () => {
+        factoryCalls += 1;
+        return new FakeWorker();
+      },
+    });
+    const metadata: Record<string, FilmMetadata> = {
+      'boxd:aa01': {
+        tmdb_id: 1,
+        runtime_minutes: 100,
+        genres: [{ id: 28, name: 'Action' }],
+        director: null,
+        tagline: null,
+        poster_url: null,
+        poster_thumb_url: null,
+      },
+    };
+    const input = { filename: 'watchlist.csv', bytes: new Uint8Array(40) };
+    await expect(client.listMetadataCandidates(input, { year_from: 2000 })).resolves.toMatchObject({
+      total_candidates: 1,
+    });
+    await expect(
+      client.countEligible(input, { runtime_from: 90 }, undefined, metadata),
+    ).resolves.toBe(1);
+    const picked = await client.pickRandom(
+      input,
+      { sample_count: 1, seed: 's' },
+      undefined,
+      metadata,
+    );
+    expect(picked.results[0].key).toBe('boxd:aa01');
+    expect(factoryCalls).toBe(0);
+    expect(calls.map((call) => call.name)).toEqual([
+      'candidates',
+      'count-metadata',
+      'pick-metadata',
+    ]);
+    expect(JSON.parse(String(calls[0].args[1]))).toEqual({ filters: { year_from: 2000 } });
+    expect(JSON.parse(String(calls[1].args[1]))).toEqual({ filters: { runtime_from: 90 } });
+    expect(String(calls[1].args[2])).toContain('"boxd:aa01"');
+    expect(JSON.parse(String(calls[2].args[1]))).toEqual({ sample_count: 1, seed: 's' });
+    expect(String(calls[2].args[2])).toContain('"boxd:aa01"');
+  });
+
   it('calls WASM TMDb helpers through the matcher with BigInt ids and decoded JSON', async () => {
     const calls: Array<{ name: string; args: unknown[] }> = [];
     const resolutionMetadata: FilmMetadata = {

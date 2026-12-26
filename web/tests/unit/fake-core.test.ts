@@ -260,6 +260,22 @@ describe('FakeCoreClient metadata support', () => {
     });
   });
 
+  it('dedupes duplicate candidate rows in first-seen order', async () => {
+    const client = new FakeCoreClient();
+    const csv =
+      header +
+      '2024-01-01,First Light,2001,https://boxd.it/aa01\n' +
+      '2024-01-02,First Light,2001,https://boxd.it/aa01\n' +
+      '2024-01-03,Second Wind,2002,https://boxd.it/bb02\n' +
+      '2024-01-04,Second Wind,2002,https://boxd.it/bb02\n';
+    const list = await client.listMetadataCandidates({
+      filename: 'watchlist.csv',
+      bytes: bytes(csv),
+    });
+    expect(list.total_candidates).toBe(2);
+    expect(list.films.map((film) => film.key)).toEqual(['boxd:aa01', 'boxd:bb02']);
+  });
+
   it('lists candidates with CSV-native filters, dedupe/order, cap, and filter validation', async () => {
     const client = new FakeCoreClient();
     expect(client.tmdbMatcher).toBeUndefined();

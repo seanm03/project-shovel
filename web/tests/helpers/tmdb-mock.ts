@@ -65,8 +65,41 @@ const POSTER_SVG =
 const SEARCH_PARAMS = new Set(['query', 'include_adult', 'language', 'page', 'year']);
 const DETAILS_PARAMS = new Set(['language', 'append_to_response']);
 
+// Mirrors Rust `char::is_whitespace` (includes U+0085, excludes U+FEFF).
+const CORE_WS_CLASS =
+  '\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
+const CORE_WS_RE = new RegExp(`[${CORE_WS_CLASS}]`, 'u');
+const CORE_TRIM_RE = new RegExp(`^[${CORE_WS_CLASS}]+|[${CORE_WS_CLASS}]+$`, 'gu');
+const TITLE_TRIM_RE = new RegExp(`^[\\uFEFF${CORE_WS_CLASS}]+|[\\uFEFF${CORE_WS_CLASS}]+$`, 'gu');
+
+function normalizeTitleOnce(raw: string): string {
+  const trimmed = raw.replace(TITLE_TRIM_RE, '').normalize('NFKC');
+  let out = '';
+  let pendingSpace = false;
+  for (const ch of trimmed) {
+    if (CORE_WS_RE.test(ch)) {
+      pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace && out !== '') {
+      out += ' ';
+    }
+    pendingSpace = false;
+    out += ch.toLowerCase();
+  }
+  return out;
+}
+
 function normalizeTitle(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  let current = normalizeTitleOnce(value);
+  for (let pass = 0; pass < 16; pass += 1) {
+    const next = normalizeTitleOnce(current);
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
 }
 
 function metadataFor(film: MockTmdbFilm): MockTmdbMetadata {
