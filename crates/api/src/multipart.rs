@@ -42,6 +42,18 @@ impl FieldPolicy {
             MAX_FILES_RANDOM
         }
     }
+
+    fn allow_missing_watchlist(self) -> bool {
+        matches!(self, Self::MetadataEnrich)
+    }
+
+    fn options_limit(self) -> usize {
+        if matches!(self, Self::MetadataEnrich) {
+            crate::metadata::MAX_ENRICH_OPTIONS_BYTES
+        } else {
+            MAX_OPTIONS_BYTES
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -210,15 +222,16 @@ pub async fn read_form(
                 if options.is_some() {
                     return Err(CoreError::UnexpectedField("options".to_owned()));
                 }
-                let bytes = match read_capped(&mut field, MAX_OPTIONS_BYTES, body_limit).await {
-                    Ok(bytes) => bytes,
-                    Err(FieldReadError::TooLarge) => {
-                        return Err(CoreError::InvalidOptions(
-                            "options payload is too large".to_owned(),
-                        ));
-                    }
-                    Err(FieldReadError::Multipart(err)) => return Err(err),
-                };
+                let bytes =
+                    match read_capped(&mut field, policy.options_limit(), body_limit).await {
+                        Ok(bytes) => bytes,
+                        Err(FieldReadError::TooLarge) => {
+                            return Err(CoreError::InvalidOptions(
+                                "options payload is too large".to_owned(),
+                            ));
+                        }
+                        Err(FieldReadError::Multipart(err)) => return Err(err),
+                    };
                 let text = String::from_utf8(bytes).map_err(|_| {
                     CoreError::InvalidOptions("options must be valid UTF-8 text".to_owned())
                 })?;
@@ -266,7 +279,7 @@ pub async fn read_form(
                 min: MIN_FILES_GROUP,
             });
         }
-    } else if watchlists.is_empty() {
+    } else if watchlists.is_empty() && !policy.allow_missing_watchlist() {
         return Err(CoreError::MissingRequiredField("watchlist".to_owned()));
     }
 

@@ -6,7 +6,7 @@
 //! upstream access goes through the mockable [`TmdbTransport`] trait so tests
 //! never touch the network.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -21,8 +21,8 @@ use toolboxd_core::limits::MAX_OPTIONS_BYTES;
 use toolboxd_core::metadata::{FilmMetadata, MetadataMatchStatus};
 use toolboxd_core::model::Filters;
 use toolboxd_core::tmdb::{
-    MAX_TMDB_RESPONSE_BYTES, TmdbItemResolution, TmdbLookupPrep, TmdbSearchDecision,
-    prepare_tmdb_lookup, resolve_tmdb_details, resolve_tmdb_search,
+    MAX_QUERY_TITLE_CHARS, MAX_TMDB_RESPONSE_BYTES, TmdbItemResolution, TmdbLookupPrep,
+    TmdbSearchDecision, prepare_tmdb_lookup, resolve_tmdb_details, resolve_tmdb_search,
 };
 use toolboxd_core::{CoreError, Film, MetadataCapabilities, ParsedWatchlist};
 use url::Url;
@@ -31,6 +31,10 @@ use crate::config::MetadataConfig;
 
 const MAX_KEYS: usize = 10;
 const MAX_KEY_CHARS: usize = 256;
+const MAX_ENRICH_ITEMS: usize = 1000;
+/// Items mode carries up to 1,000 compact search items; keys/filters keep the
+/// core 16 KiB options cap.
+pub const MAX_ENRICH_OPTIONS_BYTES: usize = 128 * 1024;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -560,9 +564,21 @@ struct EnrichOptionsWire {
     #[serde(default)]
     filters: Option<EnrichFiltersWire>,
     #[serde(default)]
+    items: Option<Vec<EnrichItemWire>>,
+    #[serde(default)]
     offset: Option<usize>,
     #[serde(default)]
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct EnrichItemWire {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    year: Option<u16>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -591,6 +607,11 @@ pub enum EnrichMode {
         offset: usize,
         limit: Option<usize>,
     },
+    Items {
+        items: Vec<FilmLookupInput>,
+        offset: usize,
+        limit: Option<usize>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -601,7 +622,7 @@ pub struct EnrichOptions {
 /// Parses the multipart `options` JSON for `POST /api/v1/metadata/enrich`.
 /// Errors never include key or title values.
 pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreError> {
-    if options_json.len() > MAX_OPTIONS_BYTES {
+    if options_json.len() > MAX_ENRICH_OPTIONS_BYTES {
         return Err(CoreError::InvalidOptions(
             "options payload is too large".to_owned(),
         ));
@@ -616,9 +637,34 @@ pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreErr
     let EnrichOptionsWire {
         keys,
         filters,
+        items,
         offset,
         limit,
     } = wire;
+    if let Some(items) = items {
+        if keys.is_some() || filters.is_some() {
+            return Err(CoreError::InvalidOptions(
+                "provide only one of keys, filters, or items".to_owned(),
+            ));
+        }
+        if limit == Some(0) {
+            return Err(CoreError::InvalidOptions(
+                "limit must be greater than zero".to_owned(),
+            ));
+        }
+        return Ok(EnrichOptions {
+            mode: EnrichMode::Items {
+                items: validate_items(items)?,
+                offset: offset.unwrap_or(0),
+                limit,
+            },
+        });
+    }
+    if options_json.len() > MAX_OPTIONS_BYTES {
+        return Err(CoreError::InvalidOptions(
+            "options payload is too large".to_owned(),
+        ));
+    }
     match (keys, filters) {
         (Some(keys), None) => Ok(EnrichOptions {
             mode: EnrichMode::Keys(validate_keys(keys)?),
@@ -659,9 +705,51 @@ pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreErr
             "provide either keys or filters, not both".to_owned(),
         )),
         (None, None) => Err(CoreError::InvalidOptions(
-            "provide either keys or filters".to_owned(),
+            "provide either keys, filters, or items".to_owned(),
         )),
     }
+}
+
+fn validate_items(items: Vec<EnrichItemWire>) -> Result<Vec<FilmLookupInput>, CoreError> {
+    if items.is_empty() || items.len() > MAX_ENRICH_ITEMS {
+        return Err(CoreError::InvalidOptions(format!(
+            "items must contain between 1 and {MAX_ENRICH_ITEMS} entries"
+        )));
+    }
+    let mut seen: HashSet<String> = HashSet::with_capacity(items.len());
+    let mut normalized = Vec::with_capacity(items.len());
+    for item in items {
+        if item.key.is_empty()
+            || item.key.len() > MAX_KEY_CHARS
+            || item.key.chars().any(char::is_control)
+        {
+            return Err(CoreError::InvalidOptions(
+                "items keys must be non-empty opaque identifiers".to_owned(),
+            ));
+        }
+        if !seen.insert(item.key.clone()) {
+            return Err(CoreError::InvalidOptions(
+                "items keys must be unique".to_owned(),
+            ));
+        }
+        let title = item.title.trim();
+        if title.is_empty() || title.chars().count() > MAX_QUERY_TITLE_CHARS {
+            return Err(CoreError::InvalidOptions(format!(
+                "items titles must be 1 to {MAX_QUERY_TITLE_CHARS} characters"
+            )));
+        }
+        if item.year.is_some_and(|year| year > 9999) {
+            return Err(CoreError::InvalidOptions(
+                "items years must be between 0 and 9999".to_owned(),
+            ));
+        }
+        normalized.push(FilmLookupInput {
+            key: item.key,
+            title: title.to_owned(),
+            year: item.year,
+        });
+    }
+    Ok(normalized)
 }
 
 fn validate_keys(keys: Vec<String>) -> Result<Vec<String>, CoreError> {
@@ -705,7 +793,7 @@ impl From<CoreError> for EnrichPlanError {
     }
 }
 
-/// Builds the bounded enrichment plan for either keys or filter candidates.
+/// Builds the bounded enrichment plan for keys, filter candidates, or items.
 ///
 /// Filter candidates keep parsed CSV order (deduplicated by dedupe key), are
 /// checked against `max_films` before any upstream call, and are paged by
@@ -785,7 +873,63 @@ pub fn plan_enrichment(
                 inputs,
             })
         }
+        EnrichMode::Items {
+            items,
+            offset,
+            limit,
+        } => plan_items_page(items, *offset, *limit, max_films, batch_size),
     }
+}
+
+/// Builds an items-mode plan without parsing or reading a watchlist upload.
+pub fn plan_items_enrichment(
+    options: &EnrichOptions,
+    max_films: usize,
+    batch_size: usize,
+) -> Result<EnrichPlan, EnrichPlanError> {
+    match &options.mode {
+        EnrichMode::Items {
+            items,
+            offset,
+            limit,
+        } => plan_items_page(items, *offset, *limit, max_films, batch_size),
+        _ => Err(EnrichPlanError::Options(CoreError::InvalidOptions(
+            "items options are required".to_owned(),
+        ))),
+    }
+}
+
+fn plan_items_page(
+    items: &[FilmLookupInput],
+    offset: usize,
+    limit: Option<usize>,
+    max_films: usize,
+    batch_size: usize,
+) -> Result<EnrichPlan, EnrichPlanError> {
+    let total = items.len();
+    if total > max_films {
+        return Err(EnrichPlanError::LimitExceeded {
+            limit: max_films,
+            candidates: total,
+        });
+    }
+    let cap = batch_size.max(1);
+    let effective_limit = limit.unwrap_or(cap).min(cap).max(1);
+    let start = offset;
+    let (page, next_offset) = if start >= total {
+        (Vec::new(), None)
+    } else {
+        let end = start.saturating_add(effective_limit).min(total);
+        let next = if end < total { Some(end) } else { None };
+        (items[start..end].to_vec(), next)
+    };
+    Ok(EnrichPlan {
+        total_candidates: total,
+        offset: start,
+        limit: effective_limit,
+        next_offset,
+        inputs: page,
+    })
 }
 
 #[cfg(test)]

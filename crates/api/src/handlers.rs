@@ -29,11 +29,13 @@ use toolboxd_core::pick_random_with_metadata;
 
 use crate::error::ApiError;
 use crate::error::not_found_response;
+use crate::metadata::EnrichMode;
 use crate::metadata::EnrichPlanError;
 use crate::metadata::EnrichResponse;
 use crate::metadata::EnrichSummary;
 use crate::metadata::parse_enrich_options;
 use crate::metadata::plan_enrichment;
+use crate::metadata::plan_items_enrichment;
 use crate::multipart::FieldPolicy;
 use crate::multipart::GroupUpload;
 use crate::multipart::SingleUpload;
@@ -146,23 +148,27 @@ pub async fn enrich_metadata(
     }
     let mut multipart = require_multipart(&headers, multipart)?;
     let form = read_form(&mut multipart, FieldPolicy::MetadataEnrich, body_limit).await?;
-    let SingleUpload {
-        upload, options, ..
-    } = form.into_single()?;
-    let options = parse_enrich_options(options.as_deref().unwrap_or(""))?;
-    let parsed =
-        run_blocking(move || core_parse_watchlist(&upload.bytes, &upload.filename)).await?;
+    let options = parse_enrich_options(form.options.as_deref().unwrap_or(""))?;
     let (max_films, batch_size) = {
         let config = service.config();
         (config.max_films, config.batch_size)
     };
-    let plan =
-        plan_enrichment(&parsed, &options, max_films, batch_size).map_err(|error| match error {
-            EnrichPlanError::Options(error) => ApiError::from(error),
-            EnrichPlanError::LimitExceeded { limit, candidates } => {
-                ApiError::metadata_limit_exceeded(limit, candidates)
-            }
-        })?;
+    let plan = if matches!(options.mode, EnrichMode::Items { .. }) {
+        if !form.watchlists.is_empty() {
+            return Err(CoreError::InvalidOptions(
+                "items mode does not accept a watchlist".to_owned(),
+            )
+            .into());
+        }
+        plan_items_enrichment(&options, max_films, batch_size).map_err(map_enrich_plan_error)?
+    } else {
+        let Some(upload) = form.watchlists.into_iter().next() else {
+            return Err(CoreError::MissingRequiredField("watchlist".to_owned()).into());
+        };
+        let parsed =
+            run_blocking(move || core_parse_watchlist(&upload.bytes, &upload.filename)).await?;
+        plan_enrichment(&parsed, &options, max_films, batch_size).map_err(map_enrich_plan_error)?
+    };
     let films = service.enrich(plan.inputs).await.map_err(ApiError::from)?;
     let summary = EnrichSummary::from_films(&films);
     Ok(Json(EnrichResponse {
@@ -174,6 +180,15 @@ pub async fn enrich_metadata(
         films,
         summary,
     }))
+}
+
+fn map_enrich_plan_error(error: EnrichPlanError) -> ApiError {
+    match error {
+        EnrichPlanError::Options(error) => ApiError::from(error),
+        EnrichPlanError::LimitExceeded { limit, candidates } => {
+            ApiError::metadata_limit_exceeded(limit, candidates)
+        }
+    }
 }
 
 /// Parses and validates the optional metadata map, then drops keys that do not

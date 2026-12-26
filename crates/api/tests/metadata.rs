@@ -997,6 +997,16 @@ async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
     let (status, _, _) = send_with(failure, config(), request).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 
+    let item_success = MockTransport::new(|_| MockOutcome::Json(search_json(vec![], 0)));
+    let request = multipart_request(
+        "/api/v1/metadata/enrich",
+        &[Part::options(
+            r#"{"items":[{"key":"boxd:groupsecret","title":"Group Secret Title"}]}"#,
+        )],
+    );
+    let (status, _, _) = send_with(item_success, config(), request).await;
+    assert_eq!(status, StatusCode::OK);
+
     let invalid_transport =
         MockTransport::new(|_| panic!("invalid options must not reach upstream"));
     let too_many_keys = json!({
@@ -1018,7 +1028,7 @@ async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
         String::from_utf8(captured.lock().expect("capture lock").clone()).expect("logs are utf8");
     assert!(rendered.contains("api.request"), "logs: {rendered}");
     assert!(
-        rendered.matches("metadata.enrich").count() >= 4,
+        rendered.matches("metadata.enrich").count() >= 5,
         "logs: {rendered}"
     );
     for forbidden in [
@@ -1028,6 +1038,8 @@ async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
         "test-token",
         "api.themoviedb.org",
         "secret-key-",
+        "Group Secret Title",
+        "boxd:groupsecret",
     ] {
         assert!(
             !rendered.contains(forbidden),
@@ -1155,6 +1167,159 @@ async fn enrich_filters_mode_enforces_max_films_before_upstream_calls() {
     assert!(!rendered.contains("First Light"));
     assert!(!rendered.contains("boxd:"));
     assert!(transport.calls().is_empty());
+}
+
+#[tokio::test]
+async fn enrich_items_mode_pages_without_a_watchlist() {
+    let transport = MockTransport::new(|_| MockOutcome::Json(search_json(vec![], 0)));
+    let config = config_with(5, 2, 2);
+    let first_request = multipart_request(
+        "/api/v1/metadata/enrich",
+        &[Part::options(
+            r#"{"items":[{"key":"boxd:aa01","title":"First Light"},{"key":"boxd:bb02","title":"Second Wind"},{"key":"boxd:cc03","title":"Third Coast"}],"offset":0,"limit":9}"#,
+        )],
+    );
+    let (status, headers, body) = send_with(transport.clone(), config.clone(), first_request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_json_content_type(&headers);
+    let first = json_body(&body);
+    assert_eq!(first["total_candidates"], 3);
+    assert_eq!(first["offset"], 0);
+    assert_eq!(first["limit"], 2);
+    assert_eq!(first["next_offset"], 2);
+    assert_eq!(first["max_films"], 5);
+    assert_eq!(first["films"][0]["key"], "boxd:aa01");
+    assert_eq!(first["films"][1]["key"], "boxd:bb02");
+    assert_eq!(first["films"][0]["status"], "unmatched");
+    assert_eq!(first["summary"]["unmatched"], 2);
+    assert_eq!(transport.calls().len(), 2);
+
+    let second_request = multipart_request(
+        "/api/v1/metadata/enrich",
+        &[Part::options(
+            r#"{"items":[{"key":"boxd:aa01","title":"First Light"},{"key":"boxd:bb02","title":"Second Wind"},{"key":"boxd:cc03","title":"Third Coast"}],"offset":2,"limit":2}"#,
+        )],
+    );
+    let (status, _, body) = send_with(transport.clone(), config, second_request).await;
+    assert_eq!(status, StatusCode::OK);
+    let second = json_body(&body);
+    assert_eq!(second["offset"], 2);
+    assert_eq!(second["next_offset"], Value::Null);
+    assert_eq!(second["films"][0]["key"], "boxd:cc03");
+    assert_eq!(second["summary"]["unmatched"], 1);
+    assert_eq!(transport.calls().len(), 3);
+}
+
+#[tokio::test]
+async fn enrich_items_mode_validates_modes_items_and_caps() {
+    let transport = MockTransport::new(|_| panic!("invalid options must not reach upstream"));
+    let cases = [
+        (
+            vec![
+                Part::file("watchlist.csv", &fixture("valid_small.csv")),
+                Part::options(r#"{"items":[{"key":"boxd:aa01","title":"First Light"}]}"#),
+            ],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(
+                r#"{"keys":["boxd:aa01"],"items":[{"key":"boxd:aa01","title":"First Light"}]}"#,
+            )],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(
+                r#"{"filters":{},"items":[{"key":"boxd:aa01","title":"First Light"}]}"#,
+            )],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(r#"{"items":[]}"#)],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(
+                r#"{"items":[{"key":"boxd:aa01","title":"First Light"},{"key":"boxd:aa01","title":"Second Wind"}]}"#,
+            )],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(r#"{"items":[{"key":"boxd:aa01","title":"   "}]}"#)],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(r#"{"items":[{"key":"boxd:aa01","title":"First Light","year":10000}]}"#)],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            vec![Part::options(&format!(
+                r#"{{"items":[{{"key":"boxd:aa01","title":"{}"}}]}}"#,
+                "x".repeat(201)
+            ))],
+            "INVALID_OPTIONS",
+            StatusCode::BAD_REQUEST,
+        ),
+    ];
+    for (parts, code, expected_status) in cases {
+        let request = multipart_request("/api/v1/metadata/enrich", &parts);
+        let (status, headers, body) =
+            send_with(transport.clone(), config_with(5, 2, 2), request).await;
+        assert_error(status, &headers, &body, expected_status, code);
+    }
+    assert!(transport.calls().is_empty());
+
+    let limit_request = multipart_request(
+        "/api/v1/metadata/enrich",
+        &[Part::options(
+            r#"{"items":[{"key":"k1","title":"A"},{"key":"k2","title":"B"},{"key":"k3","title":"C"}]}"#,
+        )],
+    );
+    let (status, headers, body) =
+        send_with(transport.clone(), config_with(2, 1, 1), limit_request).await;
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "METADATA_LIMIT_EXCEEDED",
+    );
+    assert_eq!(
+        json_body(&body)["error"]["details"],
+        json!(["limit=2", "candidates=3"])
+    );
+    assert!(transport.calls().is_empty());
+}
+
+#[tokio::test]
+async fn enrich_items_mode_allows_bounded_options_above_default_options_cap() {
+    let transport = MockTransport::new(|_| MockOutcome::Json(search_json(vec![], 0)));
+    let items: Vec<Value> = (0..400)
+        .map(|index| {
+            json!({
+                "key": format!("boxd:item{index:04}"),
+                "title": format!("Synthetic Film Title {index:04}")
+            })
+        })
+        .collect();
+    let options = json!({"items": items, "offset": 0, "limit": 1}).to_string();
+    assert!(options.len() > 16 * 1024);
+    let request = multipart_request("/api/v1/metadata/enrich", &[Part::options(&options)]);
+    let (status, _, body) =
+        send_with(transport.clone(), config_with(400, 25, 4), request).await;
+    assert_eq!(status, StatusCode::OK);
+    let response = json_body(&body);
+    assert_eq!(response["total_candidates"], 400);
+    assert_eq!(response["limit"], 1);
+    assert_eq!(response["next_offset"], 1);
+    assert_eq!(response["films"][0]["key"], "boxd:item0000");
+    assert_eq!(transport.calls().len(), 1);
 }
 
 #[tokio::test]
