@@ -17,6 +17,7 @@ import {
   type RandomRequestOptions,
   type WatchlistFileInput,
 } from './client';
+import { serializeMetadataMap } from './metadata-json';
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
 
@@ -42,23 +43,6 @@ function toFile(bytes: Uint8Array, filename: string): File {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return new File([copy.buffer], filename, { type: 'text/csv' });
-}
-
-function serializeMetadataMap(metadata: MetadataMap): string {
-  const ordered: Record<string, unknown> = {};
-  for (const key of Object.keys(metadata).sort()) {
-    const entry = metadata[key];
-    ordered[key] = {
-      tmdb_id: entry.tmdb_id,
-      runtime_minutes: entry.runtime_minutes ?? null,
-      genres: (entry.genres ?? []).map((genre) => ({ id: genre.id, name: genre.name })),
-      director: entry.director ?? null,
-      tagline: entry.tagline ?? null,
-      poster_url: entry.poster_url ?? null,
-      poster_thumb_url: entry.poster_thumb_url ?? null,
-    };
-  }
-  return JSON.stringify(ordered);
 }
 
 function serializeEnrichOptions(request: MetadataEnrichRequest): string {

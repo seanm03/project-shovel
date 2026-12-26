@@ -5,6 +5,19 @@ export interface WasmModule {
   parse_watchlist(bytes: Uint8Array, filename: string): string;
   count_eligible(bytes: Uint8Array, filename: string, optionsJson: string): string;
   pick_random(bytes: Uint8Array, filename: string, optionsJson: string): string;
+  list_metadata_candidates(bytes: Uint8Array, filename: string, optionsJson: string): string;
+  count_eligible_with_metadata(
+    bytes: Uint8Array,
+    filename: string,
+    optionsJson: string,
+    metadataJson: string,
+  ): string;
+  pick_random_with_metadata(
+    bytes: Uint8Array,
+    filename: string,
+    optionsJson: string,
+    metadataJson: string,
+  ): string;
   compare_watchlists(
     files: unknown,
     labels: unknown,
@@ -12,9 +25,25 @@ export interface WasmModule {
     optionsJson: string,
   ): string;
   capabilities(): string;
+  tmdb_prepare_lookup(title: string, year?: number | null): string;
+  tmdb_resolve_search(searchJson: string, title: string, year?: number | null): string;
+  tmdb_resolve_details(
+    detailsJson: string,
+    requestedId: bigint,
+    title: string,
+    expectedYear?: number | null,
+  ): string;
 }
 
-export type WorkerOperation = 'parse' | 'count' | 'pick' | 'compare' | 'capabilities';
+export type WorkerOperation =
+  | 'parse'
+  | 'count'
+  | 'pick'
+  | 'candidates'
+  | 'count-metadata'
+  | 'pick-metadata'
+  | 'compare'
+  | 'capabilities';
 
 export interface ParseWorkerPayload {
   filename: string;
@@ -33,6 +62,26 @@ export interface PickWorkerPayload {
   optionsJson: string;
 }
 
+export interface CandidateListWorkerPayload {
+  filename: string;
+  bytes: Uint8Array;
+  optionsJson: string;
+}
+
+export interface MetadataCountWorkerPayload {
+  filename: string;
+  bytes: Uint8Array;
+  optionsJson: string;
+  metadataJson: string;
+}
+
+export interface MetadataPickWorkerPayload {
+  filename: string;
+  bytes: Uint8Array;
+  optionsJson: string;
+  metadataJson: string;
+}
+
 export interface CompareWorkerPayload {
   files: Uint8Array[];
   labels: string[];
@@ -44,6 +93,9 @@ export type WorkerPayload =
   | ParseWorkerPayload
   | CountWorkerPayload
   | PickWorkerPayload
+  | CandidateListWorkerPayload
+  | MetadataCountWorkerPayload
+  | MetadataPickWorkerPayload
   | CompareWorkerPayload
   | Record<string, never>;
 

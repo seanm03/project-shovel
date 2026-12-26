@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CoreError, WasmCoreClient, WORKER_THRESHOLD_BYTES } from '../../src/lib/core';
 import type { WorkerLike } from '../../src/lib/core/worker-bridge';
-import type { WorkerRequest, WorkerResponse } from '../../src/lib/core/worker-protocol';
-import type { ParsedWatchlistSummary } from '../../src/lib/core/client';
+import type { WasmModule, WorkerRequest, WorkerResponse } from '../../src/lib/core/worker-protocol';
+import type { FilmMetadata, ParsedWatchlistSummary } from '../../src/lib/core/client';
 
 class FakeWorker implements WorkerLike {
   messages: WorkerRequest[] = [];
@@ -247,5 +247,213 @@ describe('WasmCoreClient', () => {
 
   it('uses a 512 KiB default worker threshold', () => {
     expect(WORKER_THRESHOLD_BYTES).toBe(512 * 1024);
+  });
+
+  it('routes candidate and metadata-aware count/pick operations with metadata bytes in the threshold', async () => {
+    const fake = new FakeWorker();
+    deferredResponder(fake, (request) => {
+      if (request.op === 'candidates') {
+        return {
+          id: request.id,
+          ok: true,
+          raw: JSON.stringify({
+            total_candidates: 1,
+            max_candidates: 250,
+            films: [{ key: 'boxd:aa01', title: 'First Light', year: 2001 }],
+          }),
+        };
+      }
+      if (request.op === 'count-metadata') {
+        return { id: request.id, ok: true, raw: '3' };
+      }
+      if (request.op === 'pick-metadata') {
+        return {
+          id: request.id,
+          ok: true,
+          raw: JSON.stringify({
+            seed: 's',
+            sample_count: 1,
+            eligible_count: 1,
+            watchlist: summary,
+            results: [],
+          }),
+        };
+      }
+      throw new Error(`unexpected op ${request.op}`);
+    });
+    let factoryCalls = 0;
+    const client = new WasmCoreClient('/project-shovel/', {
+      thresholdBytes: 100,
+      workerFactory: () => {
+        factoryCalls += 1;
+        return fake;
+      },
+    });
+    const metadata: Record<string, FilmMetadata> = {
+      'boxd:aa01': {
+        tmdb_id: 1,
+        runtime_minutes: 100,
+        genres: [{ id: 28, name: 'Action' }],
+        director: 'Jane Director',
+        tagline: 'A tagline.',
+        poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
+        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/a.jpg',
+      },
+    };
+
+    await expect(
+      client.listMetadataCandidates(
+        { filename: 'watchlist.csv', bytes: new Uint8Array(120) },
+        { year_from: 2000 },
+      ),
+    ).resolves.toMatchObject({ total_candidates: 1 });
+    await expect(
+      client.countEligible(
+        { filename: 'watchlist.csv', bytes: new Uint8Array(60) },
+        { runtime_from: 90 },
+        undefined,
+        metadata,
+      ),
+    ).resolves.toBe(3);
+    await expect(
+      client.pickRandom(
+        { filename: 'watchlist.csv', bytes: new Uint8Array(60) },
+        { sample_count: 1 },
+        undefined,
+        metadata,
+      ),
+    ).resolves.toMatchObject({ sample_count: 1 });
+
+    expect(fake.messages.map((message) => message.op)).toEqual([
+      'candidates',
+      'count-metadata',
+      'pick-metadata',
+    ]);
+    const candidatePayload = fake.messages[0].payload;
+    expect(
+      candidatePayload && 'optionsJson' in candidatePayload
+        ? JSON.parse(candidatePayload.optionsJson)
+        : {},
+    ).toEqual({ filters: { year_from: 2000 } });
+    for (const message of fake.messages.slice(1)) {
+      const payload = message.payload;
+      expect(payload && 'metadataJson' in payload).toBe(true);
+      const metadataJson =
+        payload && 'metadataJson' in payload ? payload.metadataJson : '';
+      expect(metadataJson).toContain('"boxd:aa01"');
+      expect(metadataJson).toContain('"runtime_minutes":100');
+    }
+    expect(factoryCalls).toBe(1);
+
+    const disabled = new WasmCoreClient('/missing-wasm-base/', { thresholdBytes: 100 });
+    await expect(
+      disabled.countEligible({ filename: 'watchlist.csv', bytes: new Uint8Array(40) }),
+    ).rejects.toMatchObject({ code: 'WASM_UNAVAILABLE' });
+  });
+
+  it('calls WASM TMDb helpers through the matcher with BigInt ids and decoded JSON', async () => {
+    const calls: Array<{ name: string; args: unknown[] }> = [];
+    const resolutionMetadata: FilmMetadata = {
+      tmdb_id: 42,
+      runtime_minutes: 100,
+      genres: [{ id: 28, name: 'Action' }],
+      director: 'Jane Director',
+      tagline: 'A tagline.',
+      poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
+      poster_thumb_url: 'https://image.tmdb.org/t/p/w342/a.jpg',
+    };
+    const mod = {
+      default: async () => undefined,
+      parse_watchlist: () => '{}',
+      count_eligible: () => '0',
+      pick_random: () => '{}',
+      list_metadata_candidates: () => '{}',
+      count_eligible_with_metadata: () => '0',
+      pick_random_with_metadata: () => '{}',
+      compare_watchlists: () => '{}',
+      capabilities: () => '{}',
+      tmdb_prepare_lookup: (title: string, year?: number | null) => {
+        calls.push({ name: 'prepare', args: [title, year] });
+        return JSON.stringify({
+          kind: 'search',
+          url: `https://api.themoviedb.org/3/search/movie?query=${title}`,
+        });
+      },
+      tmdb_resolve_search: (searchJson: string, title: string, year?: number | null) => {
+        calls.push({ name: 'search', args: [searchJson, title, year] });
+        return JSON.stringify({
+          kind: 'details',
+          tmdb_id: 42,
+          details_url: 'https://api.themoviedb.org/3/movie/42?language=en-US&append_to_response=credits',
+          expected_year: 2001,
+        });
+      },
+      tmdb_resolve_details: (
+        detailsJson: string,
+        requestedId: bigint,
+        title: string,
+        expectedYear?: number | null,
+      ) => {
+        calls.push({ name: 'details', args: [detailsJson, requestedId, title, expectedYear] });
+        return JSON.stringify({ status: 'matched', metadata: resolutionMetadata });
+      },
+    } as unknown as WasmModule;
+    let loaderUrl = '';
+    const client = new WasmCoreClient('/project-shovel/', {
+      moduleLoader: async (url) => {
+        loaderUrl = url;
+        return mod;
+      },
+    });
+    const matcher = client.tmdbMatcher;
+    expect(matcher).toBeDefined();
+    await expect(matcher.prepareLookup('First Light', null)).resolves.toMatchObject({
+      kind: 'search',
+    });
+    await expect(matcher.resolveSearch('{}', 'First Light', 2001)).resolves.toMatchObject({
+      kind: 'details',
+      tmdb_id: 42,
+    });
+    await expect(matcher.resolveDetails('{}', 42, 'First Light', 2001)).resolves.toEqual({
+      status: 'matched',
+      metadata: resolutionMetadata,
+    });
+    expect(loaderUrl).toBe('/project-shovel/wasm/toolboxd_wasm.js');
+    expect(calls).toEqual([
+      { name: 'prepare', args: ['First Light', undefined] },
+      { name: 'search', args: ['{}', 'First Light', 2001] },
+      { name: 'details', args: ['{}', 42n, 'First Light', 2001] },
+    ]);
+  });
+
+  it('maps matcher error envelopes to CoreError', async () => {
+    const mod = {
+      default: async () => undefined,
+      parse_watchlist: () => '{}',
+      count_eligible: () => '0',
+      pick_random: () => '{}',
+      list_metadata_candidates: () => '{}',
+      count_eligible_with_metadata: () => '0',
+      pick_random_with_metadata: () => '{}',
+      compare_watchlists: () => '{}',
+      capabilities: () => '{}',
+      tmdb_prepare_lookup: () =>
+        '{"error":{"code":"INVALID_OPTIONS","message":"bad input","details":[]}}',
+      tmdb_resolve_search: () => 'not json',
+      tmdb_resolve_details: () => 'not json',
+    } as unknown as WasmModule;
+    const client = new WasmCoreClient('/project-shovel/', {
+      moduleLoader: async () => mod,
+    });
+    await expect(client.tmdbMatcher.prepareLookup('First Light', 2001)).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+      message: 'bad input',
+    });
+    await expect(client.tmdbMatcher.resolveSearch('{}', 'First Light', 2001)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
+    await expect(client.tmdbMatcher.resolveDetails('{}', 1, 'First Light', 2001)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
   });
 });

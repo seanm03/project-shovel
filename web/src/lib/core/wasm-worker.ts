@@ -1,8 +1,11 @@
 /// <reference lib="webworker" />
 import {
   WASM_UNAVAILABLE_MESSAGE,
+  type CandidateListWorkerPayload,
   type CompareWorkerPayload,
   type CountWorkerPayload,
+  type MetadataCountWorkerPayload,
+  type MetadataPickWorkerPayload,
   type ParseWorkerPayload,
   type PickWorkerPayload,
   type WasmModule,
@@ -39,6 +42,28 @@ async function execute(request: WorkerRequest): Promise<string> {
     case 'pick': {
       const payload = request.payload as PickWorkerPayload;
       return mod.pick_random(payload.bytes, payload.filename, payload.optionsJson);
+    }
+    case 'candidates': {
+      const payload = request.payload as CandidateListWorkerPayload;
+      return mod.list_metadata_candidates(payload.bytes, payload.filename, payload.optionsJson);
+    }
+    case 'count-metadata': {
+      const payload = request.payload as MetadataCountWorkerPayload;
+      return mod.count_eligible_with_metadata(
+        payload.bytes,
+        payload.filename,
+        payload.optionsJson,
+        payload.metadataJson,
+      );
+    }
+    case 'pick-metadata': {
+      const payload = request.payload as MetadataPickWorkerPayload;
+      return mod.pick_random_with_metadata(
+        payload.bytes,
+        payload.filename,
+        payload.optionsJson,
+        payload.metadataJson,
+      );
     }
     case 'compare': {
       const payload = request.payload as CompareWorkerPayload;

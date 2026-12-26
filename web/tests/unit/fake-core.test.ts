@@ -260,6 +260,44 @@ describe('FakeCoreClient metadata support', () => {
     });
   });
 
+  it('lists candidates with CSV-native filters, dedupe/order, cap, and filter validation', async () => {
+    const client = new FakeCoreClient();
+    expect(client.tmdbMatcher).toBeUndefined();
+    const input = smallWatchlist();
+    const filtered = await client.listMetadataCandidates(input, { year_from: 2002, year_to: 2003 });
+    expect(filtered).toEqual({
+      total_candidates: 2,
+      max_candidates: 250,
+      films: [
+        { key: 'boxd:bb02', title: 'Second Wind', year: 2002 },
+        { key: 'boxd:cc03', title: 'Third Coast', year: 2003 },
+      ],
+    });
+    const title = await client.listMetadataCandidates(input, { title_contains: 'first' });
+    expect(title.films.map((film) => film.key)).toEqual(['boxd:aa01']);
+    await expect(
+      client.listMetadataCandidates(input, { runtime_from: 90 }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.listMetadataCandidates(input, { genres: [] }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+
+    const large = { filename: 'watchlist.csv', bytes: bytes(generateCsv(260)) };
+    const capped = await client.listMetadataCandidates(large);
+    expect(capped.total_candidates).toBe(260);
+    expect(capped.max_candidates).toBe(250);
+    expect(capped.films).toHaveLength(250);
+    expect(capped.films[0].key).toBe('boxd:Synthetic00000');
+
+    const matcher = {
+      prepareLookup: async () => ({ kind: 'search' as const, url: 'unused' }),
+      resolveSearch: async () => ({ kind: 'done' as const, status: 'unmatched' as const }),
+      resolveDetails: async () => ({ status: 'error' as const, metadata: null }),
+    };
+    const withMatcher = new FakeCoreClient({ tmdbMatcher: matcher });
+    expect(withMatcher.tmdbMatcher).toBe(matcher);
+  });
+
   it('applies runtime/genres filters against metadata with OR genres and missing exclusion', async () => {
     const metadata: MetadataMap = {
       'boxd:aa01': sampleMetadata({ runtime_minutes: 100, genres: [{ id: 28, name: 'Action' }] }),

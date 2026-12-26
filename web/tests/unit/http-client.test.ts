@@ -451,6 +451,37 @@ describe('HttpCoreClient', () => {
     expect(calls).toBe(1);
   });
 
+  it('never sends browser-entered TMDB credentials or touches browser storage in HTTP mode', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.cookie = '';
+    const { calls, fetchImpl } = createFetch({
+      total_candidates: 0,
+      offset: 0,
+      limit: 0,
+      next_offset: null,
+      max_films: 250,
+      films: [],
+      summary: { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 },
+    });
+    const client = new HttpCoreClient('', fetchImpl);
+    await client.enrichMetadata(
+      { filename: 'watchlist.csv', bytes: new Uint8Array([1]) },
+      { keys: ['boxd:aa01'] },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('/api/v1/metadata/enrich');
+    expect(calls[0].url).not.toContain('api_key');
+    expect(calls[0].url).not.toContain('themoviedb');
+    expect(new Headers(calls[0].init.headers).has('authorization')).toBe(false);
+    const form = calls[0].init.body as FormData;
+    expect([...form.keys()]).toEqual(['watchlist', 'options']);
+    expect(String(form.get('options'))).not.toContain('test-read-access-token');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.cookie).toBe('');
+  });
+
   it('honors the fake-build test seam for the HTTP metadata client', () => {
     vi.stubEnv('VITE_CORE_MODE', 'fake');
     (globalThis as { __SHOVEL_TEST_CORE_MODE__?: unknown }).__SHOVEL_TEST_CORE_MODE__ = 'http';

@@ -16,6 +16,7 @@ import {
   MAX_ROWS_PER_FILE,
   MAX_SAMPLE_COUNT,
   MAX_TOTAL_ROWS_GROUP,
+  METADATA_MAX_CANDIDATES,
   MIN_FILES_GROUP,
   asciiLower,
   throwIfAborted,
@@ -27,6 +28,7 @@ import {
   type GroupMatch,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataCandidateList,
   type MetadataCapabilities,
   type MetadataEnrichFilm,
   type MetadataEnrichRequest,
@@ -40,6 +42,7 @@ import {
   type RandomPickerOutput,
   type RandomRequestOptions,
   type ResultFilm,
+  type TmdbMatcher,
   type WatchlistFileInput,
 } from './client';
 import { isCanonicalGenreId } from '../metadata/genres';
@@ -532,6 +535,7 @@ export interface FakeMetadataConfig {
 
 export interface FakeCoreClientOptions {
   metadata?: FakeMetadataConfig;
+  tmdbMatcher?: TmdbMatcher;
 }
 
 function validateFilters(filters: Filters | undefined, hasMetadata: boolean): ValidatedFilters {
@@ -726,10 +730,14 @@ function summarize(films: MetadataEnrichFilm[]): MetadataEnrichSummary {
 
 export class FakeCoreClient implements CoreClient {
   readonly runsLocally = true;
+  readonly tmdbMatcher?: TmdbMatcher;
   private readonly metadata: FakeMetadataConfig | null;
 
   constructor(options: FakeCoreClientOptions = {}) {
     this.metadata = options.metadata?.enabled === true ? options.metadata : null;
+    if (options.tmdbMatcher) {
+      this.tmdbMatcher = options.tmdbMatcher;
+    }
   }
 
   async capabilities(): Promise<Capabilities> {
@@ -759,6 +767,44 @@ export class FakeCoreClient implements CoreClient {
       year: film.year,
       status,
       metadata,
+    };
+  }
+
+  async listMetadataCandidates(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<MetadataCandidateList> {
+    throwIfAborted(signal);
+    const rawFilters = (filters ?? {}) as Record<string, unknown>;
+    if (
+      rawFilters.runtime_from !== undefined ||
+      rawFilters.runtime_to !== undefined ||
+      rawFilters.genres !== undefined
+    ) {
+      throw new CoreError(
+        'INVALID_OPTIONS',
+        'Invalid options: runtime and genre filters are applied after metadata lookup.',
+      );
+    }
+    const validated = validateFilters(filters, true);
+    const parsed = parseWatchlistSync(input.filename, input.bytes);
+    const seen = new Set<string>();
+    const candidates = parsed.films.filter((film) => {
+      if (seen.has(film.key)) {
+        return false;
+      }
+      seen.add(film.key);
+      return matchesFilters(film, validated);
+    });
+    return {
+      total_candidates: candidates.length,
+      max_candidates: METADATA_MAX_CANDIDATES,
+      films: candidates.slice(0, METADATA_MAX_CANDIDATES).map((film) => ({
+        key: film.key,
+        title: film.title,
+        year: film.year,
+      })),
     };
   }
 

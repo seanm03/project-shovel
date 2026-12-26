@@ -80,6 +80,52 @@ export interface MetadataCapabilities {
   upstream_timeout_seconds?: number;
 }
 
+export interface MetadataCandidate {
+  key: string;
+  title: string;
+  year: number | null;
+}
+
+export interface MetadataCandidateList {
+  total_candidates: number;
+  max_candidates: number;
+  films: MetadataCandidate[];
+}
+
+export type TmdbLookupPrep =
+  | { kind: 'search'; url: string }
+  | { kind: 'done'; status: MetadataMatchStatus };
+
+export type TmdbSearchDecision =
+  | {
+      kind: 'details';
+      tmdb_id: number;
+      details_url: string;
+      expected_year: number | null;
+    }
+  | { kind: 'retry_without_year'; url: string }
+  | { kind: 'done'; status: MetadataMatchStatus };
+
+export interface TmdbItemResolution {
+  status: MetadataMatchStatus;
+  metadata: FilmMetadata | null;
+}
+
+export interface TmdbMatcher {
+  prepareLookup(title: string, year: number | null): Promise<TmdbLookupPrep>;
+  resolveSearch(
+    searchJson: string,
+    title: string,
+    year: number | null,
+  ): Promise<TmdbSearchDecision>;
+  resolveDetails(
+    detailsJson: string,
+    requestedId: number,
+    title: string,
+    expectedYear: number | null,
+  ): Promise<TmdbItemResolution>;
+}
+
 export interface RandomRequestOptions {
   sample_count?: number;
   seed?: string;
@@ -184,6 +230,7 @@ export class CoreError extends Error {
 
 export interface CoreClient {
   readonly runsLocally: boolean;
+  tmdbMatcher?: TmdbMatcher;
   capabilities(): Promise<Capabilities>;
   parseWatchlist(input: WatchlistFileInput, signal?: AbortSignal): Promise<ParsedWatchlistSummary>;
   countEligible(
@@ -208,6 +255,11 @@ export interface CoreClient {
     request: MetadataEnrichRequest,
     signal?: AbortSignal,
   ): Promise<MetadataEnrichResponse>;
+  listMetadataCandidates?(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<MetadataCandidateList>;
   dispose?(): void;
 }
 
@@ -254,6 +306,7 @@ export const MAX_COLUMNS = 64;
 export const MAX_FIELD_BYTES = 4_096;
 export const MAX_OPTIONS_BYTES = 16 * 1024;
 export const MAX_SAMPLE_COUNT = 10;
+export const METADATA_MAX_CANDIDATES = 250;
 export const MIN_FILES_GROUP = 2;
 export const MAX_FILES_GROUP = 10;
 export const MAX_LABEL_CHARS = 50;

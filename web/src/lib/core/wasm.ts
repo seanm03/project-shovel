@@ -7,12 +7,19 @@ import {
   type Filters,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataCandidateList,
+  type MetadataMap,
   type ParsedWatchlistSummary,
   type ParticipantFileInput,
   type RandomPickerOutput,
   type RandomRequestOptions,
+  type TmdbItemResolution,
+  type TmdbLookupPrep,
+  type TmdbMatcher,
+  type TmdbSearchDecision,
   type WatchlistFileInput,
 } from './client';
+import { serializeMetadataMap, utf8ByteLength } from './metadata-json';
 import { WorkerBridge, type WorkerFactory } from './worker-bridge';
 import { WASM_UNAVAILABLE_MESSAGE, type WasmModule } from './worker-protocol';
 
@@ -23,6 +30,7 @@ export interface WasmCoreClientOptions {
   thresholdBytes?: number;
   workerEnabled?: boolean;
   workerTimeoutMs?: number;
+  moduleLoader?: (url: string) => Promise<WasmModule>;
 }
 
 export function resolveWasmModuleUrl(baseUrl: string): string {
@@ -50,8 +58,13 @@ function envThreshold(): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : WORKER_THRESHOLD_BYTES;
 }
 
+function optionalYear(year: number | null): number | undefined {
+  return year === null ? undefined : year;
+}
+
 export class WasmCoreClient implements CoreClient {
   readonly runsLocally = true;
+  readonly tmdbMatcher: TmdbMatcher;
   private modulePromise: Promise<WasmModule> | null = null;
   private bridge: WorkerBridge | null = null;
   private disposed = false;
@@ -61,6 +74,7 @@ export class WasmCoreClient implements CoreClient {
   private readonly thresholdBytes: number;
   private readonly workerEnabled: boolean;
   private readonly workerTimeoutMs: number | undefined;
+  private readonly moduleLoader: ((url: string) => Promise<WasmModule>) | undefined;
 
   constructor(baseUrl: string = import.meta.env.BASE_URL, options: WasmCoreClientOptions = {}) {
     this.baseUrl = baseUrl;
@@ -69,6 +83,32 @@ export class WasmCoreClient implements CoreClient {
     this.workerEnabled =
       options.workerEnabled ?? (import.meta.env.VITE_CORE_WORKER ?? '').toLowerCase() !== 'off';
     this.workerTimeoutMs = options.workerTimeoutMs;
+    this.moduleLoader = options.moduleLoader;
+    this.tmdbMatcher = {
+      prepareLookup: async (title, year) => {
+        const mod = await this.load();
+        return decodeCoreResponse<TmdbLookupPrep>(
+          mod.tmdb_prepare_lookup(title, optionalYear(year)),
+        );
+      },
+      resolveSearch: async (searchJson, title, year) => {
+        const mod = await this.load();
+        return decodeCoreResponse<TmdbSearchDecision>(
+          mod.tmdb_resolve_search(searchJson, title, optionalYear(year)),
+        );
+      },
+      resolveDetails: async (detailsJson, requestedId, title, expectedYear) => {
+        const mod = await this.load();
+        return decodeCoreResponse<TmdbItemResolution>(
+          mod.tmdb_resolve_details(
+            detailsJson,
+            BigInt(requestedId),
+            title,
+            optionalYear(expectedYear),
+          ),
+        );
+      },
+    };
   }
 
   private async load(): Promise<WasmModule> {
@@ -76,7 +116,9 @@ export class WasmCoreClient implements CoreClient {
       this.modulePromise = (async () => {
         const url = resolveWasmModuleUrl(this.baseUrl);
         try {
-          const mod = (await import(/* @vite-ignore */ url)) as WasmModule;
+          const mod = this.moduleLoader
+            ? await this.moduleLoader(url)
+            : ((await import(/* @vite-ignore */ url)) as WasmModule);
           await mod.default();
           return mod;
         } catch {
@@ -157,13 +199,67 @@ export class WasmCoreClient implements CoreClient {
     );
   }
 
+  async listMetadataCandidates(
+    input: WatchlistFileInput,
+    filters?: Filters,
+    signal?: AbortSignal,
+  ): Promise<MetadataCandidateList> {
+    throwIfAborted(signal);
+    const optionsJson = JSON.stringify(filters ? { filters } : {});
+    const bridge = this.getBridge(input.bytes.byteLength);
+    if (bridge) {
+      try {
+        return await bridge.request<MetadataCandidateList>(
+          'candidates',
+          { filename: input.filename, bytes: input.bytes, optionsJson },
+          signal,
+        );
+      } catch (error) {
+        if (!this.shouldFallback(error)) {
+          throw error;
+        }
+      }
+    }
+    throwIfAborted(signal);
+    const mod = await this.load();
+    throwIfAborted(signal);
+    return decodeCoreResponse<MetadataCandidateList>(
+      mod.list_metadata_candidates(input.bytes, input.filename, optionsJson),
+    );
+  }
+
   async countEligible(
     input: WatchlistFileInput,
     filters?: Filters,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<number> {
     throwIfAborted(signal);
     const optionsJson = JSON.stringify(filters ? { filters } : {});
+    if (metadata !== undefined) {
+      const metadataJson = serializeMetadataMap(metadata);
+      const totalBytes = input.bytes.byteLength + utf8ByteLength(metadataJson);
+      const bridge = this.getBridge(totalBytes);
+      if (bridge) {
+        try {
+          return await bridge.request<number>(
+            'count-metadata',
+            { filename: input.filename, bytes: input.bytes, optionsJson, metadataJson },
+            signal,
+          );
+        } catch (error) {
+          if (!this.shouldFallback(error)) {
+            throw error;
+          }
+        }
+      }
+      throwIfAborted(signal);
+      const mod = await this.load();
+      throwIfAborted(signal);
+      return decodeCoreResponse<number>(
+        mod.count_eligible_with_metadata(input.bytes, input.filename, optionsJson, metadataJson),
+      );
+    }
     const bridge = this.getBridge(input.bytes.byteLength);
     if (bridge) {
       try {
@@ -190,9 +286,34 @@ export class WasmCoreClient implements CoreClient {
     input: WatchlistFileInput,
     options: RandomRequestOptions,
     signal?: AbortSignal,
+    metadata?: MetadataMap,
   ): Promise<RandomPickerOutput> {
     throwIfAborted(signal);
     const optionsJson = JSON.stringify(options);
+    if (metadata !== undefined) {
+      const metadataJson = serializeMetadataMap(metadata);
+      const totalBytes = input.bytes.byteLength + utf8ByteLength(metadataJson);
+      const bridge = this.getBridge(totalBytes);
+      if (bridge) {
+        try {
+          return await bridge.request<RandomPickerOutput>(
+            'pick-metadata',
+            { filename: input.filename, bytes: input.bytes, optionsJson, metadataJson },
+            signal,
+          );
+        } catch (error) {
+          if (!this.shouldFallback(error)) {
+            throw error;
+          }
+        }
+      }
+      throwIfAborted(signal);
+      const mod = await this.load();
+      throwIfAborted(signal);
+      return decodeCoreResponse<RandomPickerOutput>(
+        mod.pick_random_with_metadata(input.bytes, input.filename, optionsJson, metadataJson),
+      );
+    }
     const bridge = this.getBridge(input.bytes.byteLength);
     if (bridge) {
       try {
