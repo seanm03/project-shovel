@@ -57,16 +57,13 @@
       or sponsored by Toolboxd or Letterboxd Limited. Letterboxd is a trademark of Letterboxd
       Limited.
     </p>
-    <p>
-      {#if client.runsLocally}
-        Files are processed in your browser and never uploaded. Nothing is stored or sent to any
-        third party.
-      {:else}
+    {#if !client.runsLocally}
+      <p>
         Files are processed by the application. If metadata enrichment is enabled on this server and
         you opt in, selected film titles and years are sent to TMDB through this API and poster
         images load from the TMDB CDN.
-      {/if}
-    </p>
+      </p>
+    {/if}
     <p class="ps-attribution">
       <img class="ps-attribution__logo" src={`${base}assets/tmdb-logo.svg`} alt="TMDB" />
       <span>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span>
