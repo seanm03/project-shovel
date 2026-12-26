@@ -95,7 +95,7 @@ test.describe('Group Watchlist Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#group-metadata-summary')).toContainText(
       'Matched 3 of 3 matched films',
     );
-    await expect(page.locator('.ps-film-cell__director')).toHaveCount(3);
+    await expect(page.locator('.ps-film-cell .result-card__director')).toHaveCount(3);
     await expect(page.locator('.results img.film-poster__image')).toHaveCount(3);
     await expect(page.locator('tbody tr').first()).toContainText('Directed by');
     await expect(page.locator('tbody tr').first()).toContainText('Tagline:');
@@ -113,7 +113,7 @@ test.describe('Group Watchlist Picker TMDB BYOK metadata (mocked TMDb)', () => {
     const callsBeforeClear = mock.requests.length;
     await page.locator('#tmdb-key-clear').click();
     await expect(page.locator('#tmdb-key-status')).toHaveCount(0);
-    await expect(page.locator('.ps-film-cell__director')).toHaveCount(0);
+    await expect(page.locator('.ps-film-cell .result-card__director')).toHaveCount(0);
     await expect(page.locator('.results img.film-poster__image')).toHaveCount(0);
     await expect(
       page.locator('.results .film-poster[data-poster-placeholder="true"]'),
