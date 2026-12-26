@@ -492,6 +492,86 @@
     candidateController = null;
   }
 
+  function candidateRequestStopped(
+    token: number,
+    controller: AbortController,
+    offset: number,
+    summary: MetadataEnrichSummary,
+    processed: number,
+    total: number,
+  ): boolean {
+    if (token !== candidateToken) {
+      return true;
+    }
+    if (controller.signal.aborted) {
+      failCandidateEnrichment(
+        new CoreError('CANCELLED', 'Cancelled.'),
+        offset,
+        summary,
+        processed,
+        total,
+      );
+      return true;
+    }
+    return false;
+  }
+
+  function handleCandidateRequestError(
+    token: number,
+    error: unknown,
+    offset: number,
+    summary: MetadataEnrichSummary,
+    processed: number,
+    total: number,
+  ): void {
+    if (token !== candidateToken) {
+      return;
+    }
+    if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+      handleMetadataAuthFailure();
+      return;
+    }
+    failCandidateEnrichment(error, offset, summary, processed, total);
+  }
+
+  function failCandidateBatch(
+    offset: number,
+    summaryBefore: MetadataEnrichSummary,
+    processedBefore: number,
+    total: number,
+  ): void {
+    candidateStatus = 'partial';
+    candidateNotice =
+      'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
+    candidateResume = {
+      offset,
+      summary: { ...summaryBefore },
+      processed: processedBefore,
+      total,
+    };
+    candidateSummary = summaryBefore;
+    candidateProcessed = processedBefore;
+    candidateTotal = total;
+    candidateController = null;
+  }
+
+  function completeCandidateEnrichment(summary: MetadataEnrichSummary, total: number): void {
+    candidateProcessed = total;
+    candidateStatus = 'complete';
+    candidateNotice = null;
+    candidateController = null;
+    if (summary.matched === 0) {
+      clearRuntimeSelection();
+    }
+  }
+
+  function candidateBatchFailed(response: {
+    summary: MetadataEnrichSummary;
+    films: MetadataEnrichFilm[];
+  }): boolean {
+    return response.summary.error > 0 || response.films.some((film) => film.status === 'error');
+  }
+
   async function runByokCandidateEnrichment(
     token: number,
     controller: AbortController,
@@ -521,17 +601,7 @@
           Object.keys(csvFilters).length > 0 ? csvFilters : undefined,
           controller.signal,
         );
-        if (token !== candidateToken) {
-          return;
-        }
-        if (controller.signal.aborted) {
-          failCandidateEnrichment(
-            new CoreError('CANCELLED', 'The operation was cancelled.'),
-            currentIndex,
-            summary,
-            processed,
-            total,
-          );
+        if (candidateRequestStopped(token, controller, currentIndex, summary, processed, total)) {
           return;
         }
         total = list.total_candidates;
@@ -559,17 +629,7 @@
         currentIndex = keepProgress ? currentIndex : 0;
       }
       while (currentIndex < candidateFilms.length) {
-        if (token !== candidateToken) {
-          return;
-        }
-        if (controller.signal.aborted) {
-          failCandidateEnrichment(
-            new CoreError('CANCELLED', 'The operation was cancelled.'),
-            currentIndex,
-            summary,
-            processed,
-            total,
-          );
+        if (candidateRequestStopped(token, controller, currentIndex, summary, processed, total)) {
           return;
         }
         const chunk = candidateFilms.slice(currentIndex, currentIndex + metadataBatchSize);
@@ -579,22 +639,9 @@
         try {
           response = await transport.enrichItems({ items: chunk }, { signal: controller.signal });
         } catch (error) {
-          if (token !== candidateToken) {
-            return;
-          }
-          if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-            handleMetadataAuthFailure();
-            return;
-          }
-          failCandidateEnrichment(error, currentIndex, summaryBefore, processedBefore, total);
-          return;
-        }
-        if (token !== candidateToken) {
-          return;
-        }
-        if (controller.signal.aborted) {
-          failCandidateEnrichment(
-            new CoreError('CANCELLED', 'The operation was cancelled.'),
+          handleCandidateRequestError(
+            token,
+            error,
             currentIndex,
             summaryBefore,
             processedBefore,
@@ -602,22 +649,20 @@
           );
           return;
         }
-        const batchHasError =
-          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
-        if (batchHasError) {
-          candidateStatus = 'partial';
-          candidateNotice =
-            'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
-          candidateResume = {
-            offset: currentIndex,
-            summary: { ...summaryBefore },
-            processed: processedBefore,
+        if (
+          candidateRequestStopped(
+            token,
+            controller,
+            currentIndex,
+            summaryBefore,
+            processedBefore,
             total,
-          };
-          candidateSummary = summaryBefore;
-          candidateProcessed = processedBefore;
-          candidateTotal = total;
-          candidateController = null;
+          )
+        ) {
+          return;
+        }
+        if (candidateBatchFailed(response)) {
+          failCandidateBatch(currentIndex, summaryBefore, processedBefore, total);
           return;
         }
         mergeEnrichedFilms(response.films, 'candidate');
@@ -628,22 +673,9 @@
         candidateProcessed = processed;
         candidateTotal = total;
       }
-      candidateProcessed = total;
-      candidateStatus = 'complete';
-      candidateNotice = null;
-      candidateController = null;
-      if (summary.matched === 0) {
-        clearRuntimeSelection();
-      }
+      completeCandidateEnrichment(summary, total);
     } catch (error) {
-      if (token !== candidateToken) {
-        return;
-      }
-      if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-        handleMetadataAuthFailure();
-        return;
-      }
-      failCandidateEnrichment(error, currentIndex, summary, processed, total);
+      handleCandidateRequestError(token, error, currentIndex, summary, processed, total);
     }
   }
 
@@ -669,16 +701,7 @@
     let total = candidateTotal;
     try {
       for (;;) {
-        if (token !== candidateToken || controller.signal.aborted) {
-          if (token === candidateToken && controller.signal.aborted) {
-            failCandidateEnrichment(
-              new CoreError('CANCELLED', 'Cancelled.'),
-              offset,
-              summary,
-              processed,
-              total,
-            );
-          }
+        if (candidateRequestStopped(token, controller, offset, summary, processed, total)) {
           return;
         }
         const summaryBefore = { ...summary };
@@ -691,27 +714,19 @@
             controller.signal,
           );
         } catch (error) {
-          if (token !== candidateToken) {
-            return;
-          }
-          if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-            handleMetadataAuthFailure();
-            return;
-          }
-          failCandidateEnrichment(error, offset, summaryBefore, processedBefore, total);
-          return;
-        }
-        if (token !== candidateToken) {
-          return;
-        }
-        if (controller.signal.aborted) {
-          failCandidateEnrichment(
-            new CoreError('CANCELLED', 'Cancelled.'),
+          handleCandidateRequestError(
+            token,
+            error,
             offset,
             summaryBefore,
             processedBefore,
             total,
           );
+          return;
+        }
+        if (
+          candidateRequestStopped(token, controller, offset, summaryBefore, processedBefore, total)
+        ) {
           return;
         }
         total = response.total_candidates;
@@ -720,21 +735,8 @@
         summary = addMetadataSummaries(summary, response.summary);
         candidateSummary = summary;
         candidateProcessed = processed;
-        const batchHasError =
-          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
-        if (batchHasError) {
-          candidateStatus = 'partial';
-          candidateNotice =
-            'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
-          candidateResume = {
-            offset: response.offset,
-            summary: summaryBefore,
-            processed: processedBefore,
-            total,
-          };
-          candidateSummary = summaryBefore;
-          candidateProcessed = processedBefore;
-          candidateController = null;
+        if (candidateBatchFailed(response)) {
+          failCandidateBatch(response.offset, summaryBefore, processedBefore, total);
           return;
         }
         mergeEnrichedFilms(response.films, 'candidate');
@@ -743,18 +745,9 @@
         }
         offset = response.next_offset;
       }
-      candidateProcessed = total;
-      candidateStatus = 'complete';
-      candidateNotice = null;
-      candidateController = null;
-      if (summary.matched === 0) {
-        clearRuntimeSelection();
-      }
+      completeCandidateEnrichment(summary, total);
     } catch (error) {
-      if (token !== candidateToken) {
-        return;
-      }
-      failCandidateEnrichment(error, offset, summary, processed, total);
+      handleCandidateRequestError(token, error, offset, summary, processed, total);
     }
   }
 
