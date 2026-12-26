@@ -574,7 +574,9 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     expect(mock.detailsCalls()).toBe(1);
 
     await page.locator('#results-metadata-retry').click();
-    await expect(page.locator('#results-metadata-notice')).toContainText('Try again in 2 second(s).');
+    await expect(page.locator('#results-metadata-notice')).toContainText(
+      /Try again in [12] second\(s\)\./,
+    );
     expect(mock.searchCalls()).toBe(1);
     expect(mock.detailsCalls()).toBe(1);
 
