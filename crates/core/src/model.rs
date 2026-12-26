@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::metadata::FilmMetadata;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct Filters {
     #[serde(default)]
@@ -12,6 +14,12 @@ pub struct Filters {
     pub decades: Option<Vec<u16>>,
     #[serde(default)]
     pub title_contains: Option<String>,
+    #[serde(default)]
+    pub runtime_from: Option<u16>,
+    #[serde(default)]
+    pub runtime_to: Option<u16>,
+    #[serde(default)]
+    pub genres: Option<Vec<u16>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -50,6 +58,8 @@ pub struct ResultFilm {
     pub title: String,
     pub year: Option<u16>,
     pub letterboxd_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<FilmMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -88,6 +98,22 @@ pub struct GroupWatchlistOutput {
     pub matches: Vec<GroupMatch>,
 }
 
+/// Optional metadata-service capability reported by the API adapter. Core and
+/// metadata-disabled deployments omit this object entirely.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct MetadataCapabilities {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_films: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_size: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_timeout_seconds: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct Capabilities {
     pub max_file_bytes: usize,
@@ -104,4 +130,48 @@ pub struct Capabilities {
     pub default_sample_count: usize,
     pub default_threshold: usize,
     pub max_display_filename_chars: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<MetadataCapabilities>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capabilities_without_metadata_keep_legacy_json_shape() {
+        let capabilities = crate::limits::capabilities();
+        let value = serde_json::to_value(&capabilities).unwrap();
+        assert!(value.get("metadata").is_none());
+        let legacy: Capabilities = serde_json::from_value(value).unwrap();
+        assert_eq!(legacy, capabilities);
+        assert_eq!(legacy.metadata, None);
+    }
+
+    #[test]
+    fn metadata_capability_serde_defaults_and_omits_absent_fields() {
+        let disabled: MetadataCapabilities = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+        assert_eq!(disabled, MetadataCapabilities::default());
+        assert_eq!(
+            serde_json::to_string(&disabled).unwrap(),
+            r#"{"enabled":false}"#
+        );
+        let enabled = MetadataCapabilities {
+            enabled: true,
+            max_films: Some(250),
+            batch_size: Some(25),
+            concurrency: Some(4),
+            upstream_timeout_seconds: Some(4),
+        };
+        let value = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["max_films"], 250);
+        assert_eq!(value["batch_size"], 25);
+        assert_eq!(value["concurrency"], 4);
+        assert_eq!(value["upstream_timeout_seconds"], 4);
+        assert_eq!(
+            serde_json::from_value::<MetadataCapabilities>(value).unwrap(),
+            enabled
+        );
+    }
 }

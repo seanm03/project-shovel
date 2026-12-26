@@ -13,6 +13,13 @@ pub const MAX_TOTAL_ROWS_GROUP: usize = 50_000;
 pub const MAX_COLUMNS: usize = 64;
 pub const MAX_FIELD_BYTES: usize = 4_096;
 pub const MAX_OPTIONS_BYTES: usize = 16 * 1024;
+/// Maximum UTF-8 byte size of the optional metadata map accepted by the API
+/// and core metadata-aware count/pick paths.
+pub const MAX_METADATA_BYTES: usize = 512 * 1024;
+/// Display cap for free-text metadata fields such as director and tagline.
+pub const MAX_METADATA_TEXT_CHARS: usize = 300;
+pub const MIN_RUNTIME_MINUTES: u16 = 1;
+pub const MAX_RUNTIME_MINUTES: u16 = 1440;
 pub const MAX_LABEL_CHARS: usize = 50;
 pub const MAX_SAMPLE_COUNT: usize = 10;
 pub const DEFAULT_SAMPLE_COUNT: usize = 1;
@@ -35,5 +42,6 @@ pub fn capabilities() -> Capabilities {
         default_sample_count: DEFAULT_SAMPLE_COUNT,
         default_threshold: DEFAULT_THRESHOLD,
         max_display_filename_chars: MAX_DISPLAY_FILENAME_CHARS,
+        metadata: None,
     }
 }
