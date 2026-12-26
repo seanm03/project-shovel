@@ -30,6 +30,11 @@
     onSubmit(value);
   }
 
+  function clear() {
+    draft = '';
+    onClear();
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -52,6 +57,7 @@
       autocapitalize="off"
       autocorrect="off"
       spellcheck="false"
+      aria-invalid={error ? 'true' : undefined}
       aria-describedby="tmdb-key-hint tmdb-key-disclosure tmdb-key-error"
       bind:value={draft}
       onkeydown={handleKeydown}
@@ -77,7 +83,7 @@
       </button>
     {/if}
     {#if showClear}
-      <button type="button" class="secondary" id="tmdb-key-clear" onclick={onClear}>Clear key</button>
+      <button type="button" class="secondary" id="tmdb-key-clear" onclick={clear}>Clear key</button>
     {/if}
   </div>
   {#if keyState === 'validating'}

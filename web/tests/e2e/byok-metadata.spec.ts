@@ -654,6 +654,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     expect(mock.searchCalls()).toBe(2);
     expect(mock.detailsCalls()).toBe(2);
     expect(thirdPartyRequests(monitor, new URL(page.url()).origin, [TMDB_API_ORIGIN, TMDB_IMAGE_ORIGIN])).toEqual([]);
+    expect(monitor.failed.length).toBeGreaterThan(0);
     expect(
       monitor.failed.every((entry) => {
         const url = entry.split(' (')[0] ?? '';

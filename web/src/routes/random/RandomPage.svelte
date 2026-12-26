@@ -351,6 +351,7 @@
     }
     if (clearSelections) {
       clearRuntimeSelection();
+      candidateWanted = false;
     }
   }
 
@@ -841,6 +842,7 @@
     const hasSelection =
       typeof from === 'number' || typeof to === 'number' || selectedGenres.length > 0;
     if (!hasSelection) {
+      candidateWanted = false;
       return;
     }
     if (!candidateWanted) {
@@ -1291,7 +1293,10 @@
     void tick().then(() => focusElement('random-watchlist-file'));
   }
 
-  function parseYearField(raw: string | number | null): number | null | 'invalid' {
+  function parseYearField(raw: string | number | null | undefined): number | null | 'invalid' {
+    if (raw === null || raw === undefined) {
+      return null;
+    }
     const trimmed = String(raw).trim();
     if (trimmed === '') {
       return null;
@@ -1416,6 +1421,7 @@
       return;
     }
     selectedGenres = [];
+    handleRuntimeGenreChange();
   }
 
   function handleGenresEscape(event: KeyboardEvent) {
@@ -1456,6 +1462,7 @@
     errors = errors.filter(
       (error) => !['year-from', 'year-to', 'runtime-min', 'runtime-max'].includes(error.id),
     );
+    handleRuntimeGenreChange();
     statusMessage = 'Filters cleared.';
   }
 

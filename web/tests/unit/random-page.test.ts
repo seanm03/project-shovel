@@ -360,6 +360,24 @@ describe('RandomPage', () => {
     });
   });
 
+  it('treats cleared numeric year inputs as blank rather than invalid', async () => {
+    const { input, pickButton, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '');
+    await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '1');
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(container.querySelector('.error-summary')).toBeNull();
+  });
+
   it('applies valid filters and reports matching count', async () => {
     const { input, pickButton, container } = renderPage();
     await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);

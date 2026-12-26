@@ -714,6 +714,57 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(container.querySelector('.results img')).not.toBeNull();
   });
 
+  it('stops candidate sends after clearing Runtime/Genres and ignores later year-filter edits', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 5 of 5 candidate films/,
+      );
+    });
+    expect(client.candidateCalls).toHaveLength(1);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '');
+    const fetchCallsAfterClear = fetchMock.calls.length;
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
+    await delay(350);
+    expect(client.candidateCalls).toHaveLength(1);
+    expect(fetchMock.calls).toHaveLength(fetchCallsAfterClear);
+  });
+
+  it('does not auto-search candidates after re-entering a token until Runtime/Genres change again', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 5 of 5 candidate films/,
+      );
+    });
+    expect(client.candidateCalls).toHaveLength(1);
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token cleared');
+    });
+    await activateByokKey(container);
+    const fetchCallsAfterKey = fetchMock.calls.length;
+    await delay(350);
+    expect(client.candidateCalls).toHaveLength(1);
+    expect(fetchMock.calls).toHaveLength(fetchCallsAfterKey);
+  });
+
   it('enforces the 250-candidate cap with zero candidate requests and recovers after narrowing filters', async () => {
     const client = new RecordingByokClient();
     const entries: Record<string, ByokEntry> = {};

@@ -88,6 +88,49 @@ describe('TmdbKeyPanel', () => {
     expect(submit.disabled).toBe(true);
   });
 
+  it('clears a typed replacement draft when Clear key is clicked', async () => {
+    const onClear = vi.fn();
+    const { container } = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'active',
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear,
+        onRetry: vi.fn(),
+      },
+    });
+    const input = byId<HTMLInputElement>(container, 'tmdb-key-input');
+    await fireEvent.input(input, { target: { value: TOKEN } });
+    expect(input.value).toBe(TOKEN);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('');
+    expect(container.textContent).not.toContain(TOKEN);
+  });
+
+  it('marks the key input invalid only when an error is present', () => {
+    const baseProps = {
+      keyState: 'idle' as const,
+      notice: null,
+      onSubmit: vi.fn(),
+      onClear: vi.fn(),
+      onRetry: vi.fn(),
+    };
+    const valid = render(TmdbKeyPanel, { props: { ...baseProps, error: null } });
+    expect(
+      byId<HTMLInputElement>(valid.container, 'tmdb-key-input').getAttribute('aria-invalid'),
+    ).toBeNull();
+    valid.unmount();
+
+    const invalid = render(TmdbKeyPanel, {
+      props: { ...baseProps, error: 'TMDB rejected this token.' },
+    });
+    expect(
+      byId<HTMLInputElement>(invalid.container, 'tmdb-key-input').getAttribute('aria-invalid'),
+    ).toBe('true');
+  });
+
   it('shows clear/retry controls and error/notice states by key state', async () => {
     const onClear = vi.fn();
     const onRetry = vi.fn();
