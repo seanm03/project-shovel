@@ -50,14 +50,14 @@ const TEXT_BASENAMES = new Set(['cargo.lock', '.gitignore', '.gitattributes', 'l
 const PRIVACY_APIS =
   /\b(?:fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|console\.(?:log|debug|info)\s*\(|analytics\b|gtag\b)/;
 const REMOTE_URL = /https?:\/\/[^\s"'`<>)]+/g;
-// ADR 0007 / PD-03 approved CSP image host: allowed only as the exact literal inside
-// the uniform CSP meta img-src directive. Any other origin, wildcard, or asset URL
-// reference still reports `remote-url`.
+// Approved CSP image host: allowed only as the exact literal inside the uniform
+// CSP meta img-src directive. Any other origin, wildcard, or asset URL reference
+// still reports `remote-url`.
 const APPROVED_CSP_IMAGE_SOURCE = 'https://image.tmdb.org';
 const APPROVED_CSP_IMAGE_DIRECTIVE = "img-src 'self' data: https://image.tmdb.org";
-// ADR 0009 BYOK allowlist: the API origin is permitted only as the exact literal
-// in the uniform CSP connect-src directive, in the BYOK transport module with
-// the exact /3/ API prefix, and for the one key-panel settings link.
+// BYOK allowlist: the API origin is permitted only as the exact literal in the
+// uniform CSP connect-src directive, in the BYOK transport module with the exact
+// /3/ API prefix, and for the one key-panel settings link.
 const APPROVED_CSP_CONNECT_SOURCE = 'https://api.themoviedb.org';
 const APPROVED_CSP_CONNECT_DIRECTIVE = "connect-src 'self' https://api.themoviedb.org";
 const APPROVED_TMDB_API_PREFIX = 'https://api.themoviedb.org/3/';

@@ -98,8 +98,8 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
   timeout. The 250-candidate cap is enforced by `crates/core/src/candidates.rs`
   and `limits.rs` plus `RandomPage.svelte` (the transport's
   `TMDB_MAX_CANDIDATES` mirrors it). Never move matching or URL construction into
-  TypeScript or add another network-calling module without updating ADR 0009,
-  the CSP, and the guards.
+  TypeScript or add another network-calling module without updating
+  `docs/provenance.md`, the CSP, and the guards.
 * **Same-origin local setup (HTTP mode).** For HTTP-mode metadata UI work, copy
   `web/.env.http.example` to `web/.env.http.local` (ignored) and run
   `npm --prefix web run dev:http` against an API started on `127.0.0.1:3000`.

@@ -53,8 +53,8 @@ genre, rating, or metadata.
 
 In the default static/WASM/GitHub Pages build, the Random Movie Picker and
 Group Watchlist Picker offer optional bring-your-own-key (BYOK) TMDB metadata
-(local ADR 0009, 2026-12-26, superseding ADR 0007's HTTP-mode-only
-restriction). Without a visitor token, no film metadata or poster images are
+(decision updated 2026-12-26 to supersede the earlier HTTP-mode-only restriction).
+Without a visitor token, no film metadata or poster images are
 fetched and no external requests are made.
 The visitor supplies their own TMDB API Read Access Token, which lives only in
 page memory (never stored, logged, rendered, or placed in URLs) and is sent
@@ -62,7 +62,7 @@ only as `Authorization: Bearer` directly from the browser to the exact
 allowlisted `https://api.themoviedb.org/3/configuration`,
 `/3/search/movie`, and `/3/movie/{id}` GET endpoints. A Cloudflare Worker proxy,
 project-held TMDB credential, `VITE_METADATA_PROXY_URL`, and bundled corpus were
-rejected. Opt-in HTTP mode (ADR 0007) keeps its same-origin operator-run API and
+rejected. Opt-in HTTP mode keeps its same-origin operator-run API and
 server-side credential and is unchanged in transport; the UI uses the same
 automatic behavior without a key panel.
 
@@ -184,8 +184,7 @@ MIT/Apache-2.0 Rust crates (axum, tokio, tower, tower-http, tower_governor,
 tracing, tracing-subscriber, and test-only http-body-util); the static WASM
 site remains the default build and deployment. The optional adapter's design
 rationale is summarized in tracked form in `docs/http-mode.md` (same-origin
-only, opt-in, un-deployed) and in the local-only ADR 0002 under
-`docs/decisions/`.
+only, opt-in, un-deployed).
 
 The opt-in TMDB metadata client adds an async HTTP/TLS dependency tree,
 resolved in `Cargo.lock` on 2026-12-25: `reqwest` 0.12.28 (rustls-tls + json
@@ -214,9 +213,7 @@ runtime third-party data, analytics, remote assets, or user-data transmission
 to the shipped static site. The BYOK metadata transport adds no browser runtime
 dependency (native `fetch` plus shared Rust/WASM logic) and makes no request
 without a visitor-supplied token; HTTP mode metadata remains opt-in and
-operator-configured. No Cloudflare Worker or other project proxy is used. The
-full fuzz decision record is kept locally (gitignored) as ADR 0004 under
-`docs/decisions/`.
+operator-configured. No Cloudflare Worker or other project proxy is used.
 
 The product codename is Project Shovel. The UI carries an explicit unofficial
 and unaffiliated notice, and no Letterboxd or Toolboxd branding is used.

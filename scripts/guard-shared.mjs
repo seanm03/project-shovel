@@ -2,12 +2,10 @@ import { execFileSync } from 'node:child_process';
 
 export const CSS_BUDGET = { raw: 45_000, gzip: 9_500 };
 export const HTML_BUDGET = 8_192;
-// JS budgets raised for the shipped opt-in TMDB metadata UX (owner approvals ID-01
-// and ID-02, 2026-12-25; ID-02 covers the larger real WASM-mode build measured in CI).
-// Local ADR 0008 records the JS deviations; local ADR 0005 records the CSS budget.
-// BYOK metadata (2026-12-26) raised the Random route, shared JS, and total JS budgets
-// (local ADR 0010; amended after CI measured the WASM-mode build including wasm glue)
-// and the WASM raw/gzip budgets (local ADR 0011). CSS, HTML, and font budgets are unchanged.
+// JS budgets include approved increases for the opt-in TMDB metadata UX and the
+// GitHub Pages BYOK metadata flow; real WASM-mode builds measured in CI set the
+// authoritative totals. WASM raw/gzip budgets were raised for BYOK shared logic.
+// CSS, HTML, and font budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 46_000,
   routeGzip: 14_500,

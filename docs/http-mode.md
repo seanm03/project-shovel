@@ -159,8 +159,7 @@ reserved for the single default-build BYOK transport module, so HTTP mode still 
 direct browser TMDb API calls and all other cross-origin API targets remain rejected.
 Body/field/row caps, concurrency, rate limiting, timeout envelopes, `credentials: 'omit'`,
 `cache: 'no-store'`, and static-allowlist logging bound resource use and avoid logging user
-data. The full decision record is kept locally (gitignored) as ADR 0002 (amended by ADR
-0007 and ADR 0009) under `docs/decisions/`; this summary is the tracked reference.
+data. This summary is the tracked reference for that decision.
 
 ## Opt-in TMDB metadata
 
@@ -314,7 +313,7 @@ titles, keys, or tokens.
   `overflow-wrap: anywhere`), never HTML.
 * HTTP mode makes no direct browser TMDb API calls and holds no browser token. The
   default GitHub Pages BYOK path and its visitor-supplied memory-only Bearer token are
-  documented in the README/SECURITY threat model and local ADR 0009; its exact
+  documented in the README/SECURITY threat model; its exact
   `connect-src 'self' https://api.themoviedb.org` allowance is not used by HTTP mode.
 
 ### Operator guidance (abuse, rate limits, terms)
@@ -364,7 +363,11 @@ $env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
    cancel/retry from the next offset, the 250-candidate limit guidance, runtime/genres
    filters, match summary, and the same-origin `/api/v1/metadata/enrich` multipart
    requests (no direct browser TMDb calls).
-5. Confirm the default static GitHub Pages/WASM build shows the BYOK key panel, makes no
+5. Open Group Watchlist Picker, compare 2-10 CSVs, and verify automatic matched-film
+   enrichment through the options-only `items` mode of `/api/v1/metadata/enrich` (no
+   watchlist re-upload), poster thumbnails/director/tagline in the table, partial/cancel/
+   retry behavior, and 250-match limit guidance with no upstream requests above the cap.
+6. Confirm the default static GitHub Pages/WASM build shows the BYOK key panel, makes no
    external requests without a key, and renders no result images; with a visitor key it
    uses only the allowlisted direct TMDb endpoints. Complete the manual BYOK smoke in
    `docs/launch-checklist.md` separately.
