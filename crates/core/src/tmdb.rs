@@ -187,6 +187,10 @@ pub fn prepare_tmdb_lookup(raw_title: &str, year: Option<u16>) -> TmdbLookupPrep
 /// Callers issue at most one retry: a `RetryWithoutYear` decision returned for
 /// an already-retried response is equivalent to `Done` with `Unmatched`.
 ///
+/// A title that normalizes to empty or exceeds [`MAX_QUERY_TITLE_CHARS`]
+/// yields `Done` with `MetadataMatchStatus::Unmatched` and never requests a
+/// retry URL, matching the baseline API guard.
+///
 /// # Errors
 ///
 /// Returns `CoreError::InvalidOptions` when `search_json` exceeds
@@ -204,6 +208,11 @@ pub fn resolve_tmdb_search(
     let response: TmdbSearchResponse = serde_json::from_str(search_json)
         .map_err(|_| CoreError::InvalidOptions("search response could not be parsed".to_owned()))?;
     let normalized = normalize_title(raw_title);
+    if normalized.is_empty() || normalized.chars().count() > MAX_QUERY_TITLE_CHARS {
+        return Ok(TmdbSearchDecision::Done {
+            status: MetadataMatchStatus::Unmatched,
+        });
+    }
 
     if let Some(year_value) = year {
         if response.results.is_empty() {
@@ -560,6 +569,25 @@ mod tests {
                 expected_year: Some(2021),
             }
         );
+    }
+
+    #[test]
+    fn search_decision_rejects_blank_and_overlong_titles_without_requests() {
+        let search = serde_json::json!({
+            "results": [{"id": 1, "title": "Dune", "release_date": "2021-09-15"}],
+            "total_results": 1
+        })
+        .to_string();
+        let too_long = "a".repeat(MAX_QUERY_TITLE_CHARS + 1);
+        for title in ["   ", too_long.as_str()] {
+            let decision = resolve_tmdb_search(&search, title, Some(2021)).expect("decision");
+            assert_eq!(
+                decision,
+                TmdbSearchDecision::Done {
+                    status: MetadataMatchStatus::Unmatched,
+                }
+            );
+        }
     }
 
     #[test]
