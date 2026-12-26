@@ -607,7 +607,7 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
   },
 });
 
-test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
+test.describe('Random picker default metadata-free mode', () => {
   test('default metadata-free flow has no metadata controls, network, or result images', async ({
     page,
   }) => {
@@ -629,6 +629,15 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     expectNetworkClean(monitor, { origin, basePath });
     await expectNoCspViolations(page);
   });
+});
+
+const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
+
+test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
+  test.skip(
+    !fakeCoreMode,
+    'Mocked metadata flows use the fake-build test seam; CI runs them in the fake-mode e2e step.',
+  );
 
   test('results opt-in enriches picked keys and loads the mocked TMDB poster without CSP violations', async ({
     page,

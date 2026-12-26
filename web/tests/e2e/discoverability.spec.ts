@@ -42,6 +42,8 @@ test.describe('Discoverability readiness', () => {
     const monitor = monitorNetwork(page);
     for (const path of ['./', 'random/', 'group/', '404.html']) {
       await page.goto(path);
+      // Let lazy WASM/app requests settle so navigating to the next page cannot abort them mid-flight.
+      await page.waitForLoadState('networkidle');
       await page.evaluate(() => document.fonts.ready);
       await expectCspMeta(page);
       const order = await page.evaluate(() => {
