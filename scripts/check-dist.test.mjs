@@ -223,7 +223,7 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
   );
   files['web/dist/assets/global-abc.css'] = `${'a'.repeat(45_000)}\n`;
   files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(33_000)}\n`;
-  files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(130_000)}\n`;
+  files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(150_000)}\n`;
   files['web/dist/assets/latin-wght-normal-abc.woff2'] = Buffer.alloc(205_000, 1);
   files['web/public/wasm/toolboxd_wasm_bg.wasm'] = Buffer.alloc(566_000, 1);
   withFixture(files, (root) => {

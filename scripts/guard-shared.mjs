@@ -2,15 +2,15 @@ import { execFileSync } from 'node:child_process';
 
 export const CSS_BUDGET = { raw: 44_000, gzip: 9_000 };
 export const HTML_BUDGET = 8_192;
-// JS budgets raised for the shipped opt-in TMDB metadata UX (owner approval ID-01,
-// 2026-12-25). Local ADR 0008 records the measured deviation; HTML/CSS/font/WASM
-// budgets are unchanged.
+// JS budgets raised for the shipped opt-in TMDB metadata UX (owner approvals ID-01
+// and ID-02, 2026-12-25; ID-02 covers the larger real WASM-mode build measured in CI).
+// Local ADR 0008 records the measured deviations; HTML/CSS/font/WASM budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 32_000,
   routeGzip: 11_000,
-  sharedRaw: 100_000,
-  sharedGzip: 37_000,
-  totalRaw: 160_000,
+  sharedRaw: 115_000,
+  sharedGzip: 40_000,
+  totalRaw: 170_000,
   totalGzip: 58_000,
 };
 export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
