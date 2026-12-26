@@ -2,7 +2,7 @@
 
 Project Shovel ships as a static, browser-only site: the default `wasm` core mode runs
 the Rust core in the browser and requires no server. In the default GitHub Pages build,
-the Random Movie Picker also offers optional bring-your-own-key (BYOK) TMDB metadata:
+the Random Movie Picker and Group Watchlist Picker also offer optional bring-your-own-key (BYOK) TMDB metadata:
 without a visitor-supplied token it makes no external requests, and with a visitor's own
 memory-only token it calls only the exact allowlisted `https://api.themoviedb.org`
 endpoints directly. The optional Axum adapter in `crates/api` is an **opt-in,
@@ -188,22 +188,39 @@ mode. When metadata is active:
   invalidates the candidate metadata. Above 250 candidates the API returns 422
   `METADATA_LIMIT_EXCEEDED` and the UI clears selections and asks the user to narrow
   filters.
+* **Automatic Group match enrichment** (Group Watchlist Picker results): after a
+  successful comparison with at least one match, matched shared film titles and years
+  (using stable core dedupe keys) are sent through the same-origin items mode of
+  `POST /api/v1/metadata/enrich` without re-uploading any watchlist CSV. Matches are
+  paged in batches of `API_METADATA_BATCH_SIZE` (25 by default); above 250 matches no
+  request is sent and the UI asks the user to raise the threshold or use fewer
+  watchlists. Posters (thumbnail size), director, and tagline render on shared rows
+  while thresholds, sorting, pagination, monograms, and the five-column export stay
+  unchanged. The UI supports cancel, retry, partial/error notices, and 429 Retry-After
+  throttling with no automatic request storms.
 
 ### Endpoint contract
 
 `POST /api/v1/metadata/enrich` is multipart with:
 
-* `watchlist` - the uploaded CSV file (existing file caps apply).
+* `watchlist` - the uploaded CSV file for `keys`/`filters` modes (existing file caps
+  apply). Items mode does not accept a `watchlist` field.
 * `options` - JSON object with exactly one of:
   * `keys`: 1-10 opaque dedupe keys (`MetadataMap` keys) for picked films; or
   * `filters`: `year_from`, `year_to`, and `decades` (runtime and genre
     filters are rejected here because metadata is not yet available; the removed
     `title_contains` field is also rejected), plus optional
-    `offset` (default `0`) and `limit` (default and cap: `API_METADATA_BATCH_SIZE`).
+    `offset` (default `0`) and `limit` (default and cap: `API_METADATA_BATCH_SIZE`); or
+  * `items`: bounded 1-1,000 `{key, title, year?}` entries for Group matches (or
+    other no-CSV clients) with optional `offset` and `limit`; items options allow up to
+    128 KiB JSON while `keys`/`filters` keep the 16 KiB cap. Keys must be unique,
+    control-free, non-empty and at most 256 bytes; titles must be 1-200 characters; years
+    must be 0-9999. The item count is checked against `API_METADATA_MAX_FILMS` before any
+    upstream call (422 `METADATA_LIMIT_EXCEEDED` above the cap).
 
-Supplying both `keys` and `filters`, neither, an empty/invalid key list, a non-positive
-`limit`, `title_contains`, or `runtime_from`/`runtime_to`/`genres` inside `filters` returns 400
-`INVALID_OPTIONS`.
+Supplying more than one mode, neither mode, a `watchlist` with items, an empty/invalid
+key list or item list, a non-positive `limit`, `title_contains`, or
+`runtime_from`/`runtime_to`/`genres` inside `filters` returns 400 `INVALID_OPTIONS`.
 
 The response is:
 
@@ -312,10 +329,15 @@ titles, keys, or tokens.
   any time. The API honors upstream 429 with `Retry-After`; keep metadata concurrency low
   and expect the UI to require explicit retry after 429/503/504.
 * The TMDB API is free for non-commercial use only; any commercial use requires a separate
-  written agreement with TMDB before enabling `API_METADATA_ENABLED`. Attribution must keep
-  the TMDB logo and the exact notice (see `web/public/licenses/TMDB.txt`), and caching TMDB
-  content for longer than six months is prohibited (this project keeps none). Re-check the
-  live terms and logo at ship date (see `docs/launch-checklist.md`).
+  written agreement with TMDB before enabling `API_METADATA_ENABLED`. BYOK does not move
+  the developer/operator commercial-use obligation to visitors: if the deployment becomes
+  monetized (ads, sponsorships, donations, paid features, or app sales), obtain a written
+  TMDB agreement first or disable TMDB metadata (keep `API_METADATA_ENABLED` off and do not
+  ship the BYOK metadata path). Attribution must keep the TMDB logo and the exact notice
+  (see `web/public/licenses/TMDB.txt`); TMDB terms prohibit caching content for longer
+  than six months (this project keeps none), derivatives, ML/AI use, and sublicensing, and
+  require respecting HTTP 429. Re-check the live terms and logo at ship date (see
+  `docs/launch-checklist.md`).
 
 ### Manual smoke (no committed tokens)
 

@@ -16,9 +16,9 @@ no persistent storage.
 * In the default `wasm` core mode, uploaded CSV files are read and processed in
   the browser and are never sent over the network. Without a visitor-supplied
   TMDB token the default build makes no external requests. In the default
-  `wasm` build the Random Movie Picker offers optional bring-your-own-key
-  (BYOK) TMDB metadata only after the visitor enters their own TMDB API Read
-  Access Token; see the BYOK threat model below. The local `fake` adapter used
+  `wasm` build the Random Movie Picker and Group Watchlist Picker offer optional
+  bring-your-own-key (BYOK) TMDB metadata only after the visitor enters their
+  own TMDB API Read Access Token; see the BYOK threat model below. The local `fake` adapter used
   by unit/e2e tests makes no metadata network calls and exposes no key panel.
 * An optional, un-deployed Axum API adapter (`crates/api`) and opt-in
   `VITE_CORE_MODE=http` client exist for operators who choose to run them. They
@@ -41,8 +41,8 @@ no persistent storage.
 ### Default GitHub Pages BYOK TMDB metadata threat model
 
 The default static/WASM build can call TMDb directly only when a visitor
-supplies their own TMDB API Read Access Token in the Random Movie Picker key
-panel.
+supplies their own TMDB API Read Access Token in the Random Movie Picker or
+Group Watchlist Picker key panel.
 
 * **Visitor-supplied token only.** Project Shovel has no project TMDB
   credential, Worker, proxy, `VITE_METADATA_PROXY_URL`, or `VITE_TMDB_*`
@@ -91,12 +91,17 @@ panel.
   `loading="lazy"` except the first card, and fall back to the deterministic
   `FilmPoster` on missing or failed images. CSP `img-src` and `connect-src`
   allowances are exact origin literals enforced by source/dist guards and tests.
-* **Ship-date review.** Attribution uses the unmodified local TMDB logo and the
-  exact required notice. The live terms, attribution guidance, rate limits,
-  image basics, and privacy policy were re-checked on 2026-12-26; non-commercial
-  use and ship-date re-confirmation remain owner obligations (WI-05/WI-06).
-  Any material terms change or commercial deployment requires re-evaluation
-  and, for commercial use, a separate written TMDB agreement.
+* **Ship-date review.** Attribution uses the unmodified official TMDB "Alt
+  short (blue)" logo (exact bytes, SHA-256 `8e7b30f7...f6c`, replaced
+  2026-12-26 after a prior modified copy was found) and the exact required
+  notice. The live terms, attribution guidance, rate limits, image basics, and
+  privacy policy were re-checked on 2026-12-26; non-commercial use and ship-date
+  re-confirmation remain owner obligations (WI-05/WI-06). BYOK does not move
+  TMDB's commercial-use obligation to visitors; monetization (ads, sponsorships,
+  donations, paid features, or app sales) requires a prior written TMDB
+  agreement or disabling TMDB metadata (both BYOK key panels and HTTP
+  metadata). TMDB terms prohibit derivatives, ML/AI use, sublicensing, and
+  caching longer than six months (this project keeps no cache).
 
 ### Opt-in HTTP TMDB metadata threat model (operator-run API)
 
@@ -138,7 +143,10 @@ browser holds no TMDB token in this mode.
   body caps, and `API_METADATA_*` limits conservative, enable
   `API_TRUST_PROXY=true` only behind a trusted reverse proxy, and monitor for
   429/503/504 abuse. TMDB API usage is non-commercial unless a separate written
-  commercial agreement is in place.
+  commercial agreement is in place; if the deployment becomes monetized, obtain
+  that agreement first or disable TMDB metadata (leave `API_METADATA_ENABLED`
+  off and do not ship the BYOK metadata path). BYOK does not shift this
+  obligation to visitors.
 
 Out of scope: issues that require a modified browser, extensions, or a
 compromised device; vulnerabilities in GitHub Pages itself; operator

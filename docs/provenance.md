@@ -43,18 +43,19 @@ limited to visual conventions and does not copy any protected expression.
 
 ## TMDB metadata (default GitHub Pages BYOK + opt-in HTTP mode)
 
-The local fake adapter and the Group Watchlist Picker remain CSV-only: no film
-metadata or poster images are bundled or fetched. Displayed data stays limited
-to the CSV title and year, a validated Letterboxd link, CSV-derived counts, the
-uploaded filename, and user-entered participant labels. The typographic poster
-placeholders and monograms remain original, generated locally from a finite
-decorative palette whose hash uses only the visible title and year; palettes
-never represent genre, rating, or metadata.
+The local fake adapter remains CSV-only: no film metadata or poster images are
+bundled or fetched. Displayed data stays limited to the CSV title and year, a
+validated Letterboxd link, CSV-derived counts, the uploaded filename, and
+user-entered participant labels. The typographic poster placeholders and
+monograms remain original, generated locally from a finite decorative palette
+whose hash uses only the visible title and year; palettes never represent
+genre, rating, or metadata.
 
-In the default static/WASM/GitHub Pages build, the Random Movie Picker offers
-optional bring-your-own-key (BYOK) TMDB metadata (local ADR 0009, 2026-12-26,
-superseding ADR 0007's HTTP-mode-only restriction). Without a visitor token, no
-film metadata or poster images are fetched and no external requests are made.
+In the default static/WASM/GitHub Pages build, the Random Movie Picker and
+Group Watchlist Picker offer optional bring-your-own-key (BYOK) TMDB metadata
+(local ADR 0009, 2026-12-26, superseding ADR 0007's HTTP-mode-only
+restriction). Without a visitor token, no film metadata or poster images are
+fetched and no external requests are made.
 The visitor supplies their own TMDB API Read Access Token, which lives only in
 page memory (never stored, logged, rendered, or placed in URLs) and is sent
 only as `Authorization: Bearer` directly from the browser to the exact
@@ -75,20 +76,27 @@ Both metadata paths share strict matching and bounded fields:
   HTTP mode calls only the same-origin `POST /api/v1/metadata/enrich` and the
   operator-run API process calls TMDb. In BYOK, picks automatically send only
   the 1-10 picked titles/years; Runtime/Genres lazily send up to 250 candidate
-  titles/years after CSV-native filters (above 250, no request is sent). Matching
+  titles/years after CSV-native filters (above 250, no request is sent); and
+  Group comparisons automatically send up to 250 matched shared titles/years
+  (above 250, no request is sent). Matching
   is shared in `crates/core` (strict exact normalized title plus exact release
   year; no fuzzy or ±1-year match) and returns only `tmdb_id`, runtime, genres
   (19 official TMDB movie genre IDs), first credited director, optional tagline,
   and poster URLs. No synopsis, ratings, IMDb/TMDB detail links, or metadata CSV
-  export columns are added; Group results keep placeholder posters.
+  export columns are added; Group thresholds, sorting, pagination, monogram
+  thresholds, and the five-column export remain unchanged, with placeholder
+  posters when metadata is absent or disabled. In HTTP mode Group matches use
+  the same-origin `POST /api/v1/metadata/enrich` items mode without re-uploading
+  the CSVs.
 * **Memory-only.** Metadata is kept only in memory for the current request and
   the current browser watchlist (cleared on file change/remove/unmount/Clear
   key). There is no server shared cache, database, service-worker cache, or
   browser storage, and titles/keys/tokens are never logged. TMDb API requests
   and poster loads go from the visitor's browser to TMDb/its CDN, exposing the
   visitor's IP address, the Bearer token (in the header), and the queried
-  titles/years or poster request to TMDb under its privacy policy. TMDB terms
-  allow caching for at most six months; this project keeps none.
+  titles/years or poster request to TMDb under its privacy policy. TMDB API
+  Terms prohibit caching TMDB content for longer than six months; this project
+  keeps none.
 * **Poster URLs and CSP.** Poster URLs are constructed by shared core logic
   under `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`) and
   validated again in the browser; poster bytes are never proxied or rehosted.
@@ -107,8 +115,10 @@ Both metadata paths share strict matching and bounded fields:
 * **Attribution and terms.** The UI shows the exact notice with the "TMDB"
   spelling: "This website uses TMDB and the TMDB APIs but is not endorsed,
   certified, or otherwise approved by TMDB." The local logo
-  `web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Primary
-  short (blue)" SVG downloaded from the official Logos & Attribution page
+  `web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Alt short
+  (blue)" SVG (2,065 bytes, SHA-256
+  `8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c`)
+  downloaded from the official Logos & Attribution page
   (`https://www.themoviedb.org/about/logos-attribution`), and
   `web/public/licenses/TMDB.txt` records the notice, source, terms, and the
   retrieval/re-check dates. No remote logo is used. TMDB and the TMDB logo are
@@ -116,23 +126,26 @@ Both metadata paths share strict matching and bounded fields:
   Platform Technologies LLC; the logo is not covered by this project's MIT
   license. TMDB API terms (`https://www.themoviedb.org/api-terms-of-use`) permit
   free non-commercial use only: any commercial use of a deployment with metadata
-  enabled requires a separate written agreement with TMDB, and the live terms
-  and logo are re-checked at ship date.
+  enabled requires a separate written agreement with TMDB, BYOK does not move
+  that obligation to visitors, and monetization (ads, sponsorships, donations,
+  paid features, or app sales) requires a prior written agreement or disabling
+  TMDB metadata. No derivatives, ML/AI use, or sublicensing is permitted; the
+  live terms and logo are re-checked at ship date.
 * **Terms re-check (2026-12-26).** Re-fetched the public API Terms of Use,
   Logos & Attribution, developer FAQ, Rate Limiting, Image Basics, and Privacy
   Policy (URLs in `NOTICE`). Confirmed the required notice and unmodified
-  approved logo, non-commercial restriction with a separate written agreement
-  for commercial use, no derivatives or ML/AI use, maximum six-month caching
-  (this project keeps no cache), respect for HTTP 429 (upper range roughly 40
+  approved logo (replaced with exact official Alt short (blue) bytes after a
+  prior modified copy was found), non-commercial restriction with a separate
+  written agreement for commercial use, no derivatives or ML/AI use, no
+  sublicensing, prohibition on caching longer than six months (this project
+  keeps no cache), respect for HTTP 429 (upper range roughly 40
   requests/second), `https://image.tmdb.org/t/p/` image URL construction, and
-  TMDb's collection of API usage/IP data under its privacy policy. Explicit
-  confirmations: no sublicensing of TMDB content, no separate revenue
-  (non-commercial use only), visitor-supplied BYOK token sent directly from the
-  browser to `https://api.themoviedb.org` is acceptable under personal-use
-  terms, rate limits apply per API key/IP (respect HTTP 429), and TMDB image
-  CDN terms cover `https://image.tmdb.org/t/p/` poster loads. No material
-  conflict with the memory-only BYOK or opt-in HTTP architecture was found;
-  owner ship-date re-confirmation remains WI-05.
+  TMDb's collection of API usage/IP data under its privacy policy. Public TMDB
+  staff guidance (2026-07-21) confirms that monetizing an app requires a
+  commercial agreement even when visitors supply their own BYOK keys; this
+  remains subject to owner/legal confirmation. No material conflict with the
+  memory-only BYOK or opt-in HTTP architecture was found; owner ship-date
+  re-confirmation remains WI-05.
 
 ## Bundled fonts
 

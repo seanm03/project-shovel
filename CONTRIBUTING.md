@@ -27,7 +27,7 @@
   art, screenshots, stills, posters, fonts, or trade dress from Letterboxd,
   Toolboxd, or any third-party site. Original art and posters are authored here.
   The only third-party logo is the unmodified official TMDB attribution logo
-  required by TMDB's terms (`web/public/assets/tmdb-logo.svg`); never substitute
+  ("Alt short (blue)", exact bytes; `web/public/assets/tmdb-logo.svg`); never substitute
   a remote logo or an unofficial copy.
 * Never add remote assets, remote fonts, or CDNs. Fonts and visual assets stay
   self-hosted. The only approved external runtime origins are exact literals:

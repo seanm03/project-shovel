@@ -9,7 +9,8 @@ own film list. It contains two static pages:
   your own TMDB API Read Access Token (memory-only), or in opt-in HTTP mode when
   an operator enables the server-side metadata service.
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
-  which films appear in at least a chosen number of them.
+  which films appear in at least a chosen number of them, with the same
+  optional TMDB posters, director, and tagline for matched shared films.
 
 Project Shovel is an independent, unofficial project inspired by Toolboxd. It
 is not affiliated with, endorsed by, or sponsored by Toolboxd, its author, or
@@ -35,8 +36,12 @@ remain fully usable.
 
 TMDB posters, director, optional tagline, and Runtime/Genres filters are
 optional. In the default GitHub Pages/WASM build they work only after you paste
-your own TMDB **API Read Access Token** into the Random Movie Picker's password
-field:
+your own TMDB **API Read Access Token** into the Random Movie Picker or Group
+Watchlist Picker password field. To get one, sign in at themoviedb.org, open
+Account settings → API, agree to the TMDB terms, apply for a developer key
+(choose personal/non-commercial use), and copy the API Read Access Token (the
+v3 API Key is rejected); see
+[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api).
 
 * **Your token stays in page memory only.** It is never stored
   (`localStorage`, `sessionStorage`, IndexedDB, cookies), logged, rendered,
@@ -61,6 +66,13 @@ field:
   If more than 250 candidates match, no TMDb request is sent and the UI asks you
   to narrow filters. Cancellation, retry, and CSV-filter changes clear or resume
   candidate metadata safely; picks and export still work without metadata.
+* **Group shared-film enrichment.** On the Group Watchlist Picker, a comparison
+  with an active token - or an active token entered after comparing -
+  automatically sends only the titles and years of matched shared films (up to
+  250; above 250, no request is sent and the UI asks you to raise the threshold
+  or use fewer watchlists) directly to TMDb. Posters, director, and non-empty
+  taglines render on shared rows while thresholds, sorting, pagination,
+  monograms, and the five-column CSV export stay unchanged.
 * **Memory-only and no logging.** Metadata lives only in memory for the current
   page/watchlist and is cleared on file change, Clear key, or unmount. There is
   no shared cache, database, or persistent storage, and Project Shovel does not
@@ -71,7 +83,13 @@ field:
   permitted and this project keeps none. See
   [docs/provenance.md](docs/provenance.md) and
   [web/public/licenses/TMDB.txt](web/public/licenses/TMDB.txt) for TMDB
-  attribution and terms.
+  attribution and terms. BYOK does not move TMDB's commercial-use obligation to
+  visitors: it remains with the deployment operator/developer, and any
+  monetization (ads, sponsorships, donations, paid features, or app sales)
+  requires a separate written TMDB agreement in advance or disabling TMDB
+  metadata (including the BYOK key panels and HTTP `API_METADATA_ENABLED`). TMDB
+  terms also prohibit derivatives, ML/AI use, sublicensing, and caching content
+  beyond six months; this project keeps no cache.
 * **Exact CSP.** All four pages allow connections only to the same origin and
   `https://api.themoviedb.org` (`connect-src 'self' https://api.themoviedb.org`)
   and images only from the same origin, `data:`, and
@@ -88,8 +106,8 @@ field:
   `API_METADATA_ENABLED` and configures a server-side TMDB credential): the
   UI uses the same automatic behavior, without a key panel. Picked films'
   titles/years are sent through the same-origin `POST /api/v1/metadata/enrich`
-  to TMDb; Runtime/Genres lazily enrich up to 250 candidates through the same
-  endpoint. The browser holds no TMDB token in HTTP mode, and calls remain
+  to TMDb; Runtime/Genres lazily enrich up to 250 candidates, and Group matches
+  use the endpoint's bounded items mode. The browser holds no TMDB token in HTTP mode, and calls remain
   same-origin (the shipped CSP permits the extra TMDb API origin only for the
   default BYOK transport). Nothing is stored or logged and no shared cache is
   kept. See [docs/http-mode.md](docs/http-mode.md) for the endpoint contract,
@@ -155,9 +173,9 @@ Attribution ships at `web/public/licenses/FONTS.txt` and the full license text
 at `web/public/licenses/OFL-1.1.txt` (served under `<base>/licenses/`).
 
 TMDB attribution assets are also separate from the MIT license:
-`web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Primary
-short (blue)" SVG, and `web/public/licenses/TMDB.txt` records the required
-notice, source, and terms. No TMDB data, metadata corpus, or poster images are
+`web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Alt short
+(blue)" SVG (SHA-256 `8e7b30f7...f6c`), and `web/public/licenses/TMDB.txt`
+records the required notice, source, and terms. No TMDB data, metadata corpus, or poster images are
 bundled; live TMDB lookups and poster loads happen only in the default BYOK
 flow after a visitor supplies their own memory-only token, or in opt-in HTTP
 metadata mode when an operator enables the server-side service. No project

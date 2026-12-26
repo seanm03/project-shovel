@@ -25,20 +25,23 @@ makes no third-party requests.
 Optional runtime TMDB lookups:
 
 * **Default GitHub Pages BYOK (visitor-supplied token):** a visitor may enter
-  their own TMDB API Read Access Token into the Random Movie Picker key panel.
+  their own TMDB API Read Access Token into the Random Movie Picker or Group
+  Watchlist Picker key panel.
   The token is held only in page memory, never stored, logged, rendered, or put
   in a URL, and is sent only as an `Authorization: Bearer` header directly from
   the browser to the allowlisted TMDB v3 API endpoints
   (https://api.themoviedb.org). With an active key, picked film titles/years
-  (1-10) are sent automatically and Runtime/Genres lazily enrich up to 250
-  candidate titles/years; poster images load from the TMDB CDN
+  (1-10) are sent automatically, Runtime/Genres lazily enrich up to 250
+  candidate titles/years, and Group matches send up to 250 matched shared film
+  titles/years after a comparison; poster images load from the TMDB CDN
   (https://image.tmdb.org). Project Shovel provides no TMDB credential, proxy,
   Worker, or shared cache; no TMDB data or posters are stored or rehosted.
 * **Opt-in HTTP mode (operator-run API):** when an operator enables the
-  server-side HTTP metadata service, selected film titles and years are sent
-  through the same-origin `POST /api/v1/metadata/enrich` endpoint to TMDB, and
-  poster images load from the TMDB CDN. Metadata is memory-only and no token
-  is held by the browser in this mode.
+  server-side HTTP metadata service, selected film titles and years (including
+  Group matched shared film items) are sent through the same-origin
+  `POST /api/v1/metadata/enrich` endpoint to TMDB, and poster images load from
+  the TMDB CDN. Metadata is memory-only and no token is held by the browser in
+  this mode.
 
 The default no-key GitHub Pages deployment and automated CI/tests make no live
 TMDB requests and need no TMDB credential; tests use mocked transports and a
@@ -53,13 +56,20 @@ attribution required by the TMDB API Terms of Use
 (https://www.themoviedb.org/api-terms-of-use). Project Shovel is independent
 and unofficial and is not affiliated with, endorsed, certified, or otherwise
 approved by TMDB. TMDB APIs are free for non-commercial use only; any
-commercial use requires a separate written agreement with TMDB.
+commercial use requires a separate written agreement with TMDB. BYOK does not
+move this commercial-use obligation to visitors: it remains with the
+deployment operator/developer, and any monetization (ads, sponsorships,
+donations, paid features, or app sales) requires a separate written TMDB
+agreement in advance or disabling TMDB metadata (both the BYOK key panels and
+HTTP `API_METADATA_ENABLED`).
 
 - TMDB attribution logo: web/public/assets/tmdb-logo.svg is the unmodified
-  official TMDB "Primary short (blue)" SVG from
+  official TMDB "Alt short (blue)" SVG (blue_short, 2,065 bytes, SHA-256
+  8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c) from
   https://www.themoviedb.org/about/logos-attribution (retrieved 2026-12-25;
-  re-checked 2026-12-26). It is self-hosted, not covered by this project's MIT
-  license, and no remote logo is loaded.
+  re-checked and replaced with exact official bytes 2026-12-26). It is
+  self-hosted, not covered by this project's MIT license, and no remote logo is
+  loaded.
 - Attribution and terms record: web/public/licenses/TMDB.txt (served at
   /licenses/TMDB.txt under the deployed base path).
 - Terms re-check (2026-12-26): re-fetched the public API Terms of Use
@@ -70,18 +80,24 @@ commercial use requires a separate written agreement with TMDB.
   (https://developer.themoviedb.org/docs/image-basics), and Privacy Policy
   (https://www.themoviedb.org/privacy-policy). Confirmed: the required notice
   wording above, unmodified approved TMDB logo placed less prominently than
-  the Project Shovel mark, non-commercial use with a separate written agreement
+  the Project Shovel mark (the prior logo was a modified blue_short copy
+  mislabeled as Primary short; replaced with exact official Alt short (blue)
+  bytes on 2026-12-26), non-commercial use with a separate written agreement
   required for commercial use, no derivatives or ML/AI use, no caching beyond
-  six months (this project keeps no cache/storage), respect for HTTP 429 with
+  six months (TMDB prohibits caching longer than six months; this project keeps
+  no cache/storage), respect for HTTP 429 with
   roughly 40 requests/second upper range, image URLs under
   https://image.tmdb.org/t/p/, and TMDb API usage/IP data collection under its
   privacy policy. Explicit confirmations: no sublicensing of TMDB content, no
   separate revenue (non-commercial use only), visitor-supplied BYOK token sent
   directly from the browser to https://api.themoviedb.org is acceptable under
   personal-use terms, rate limits apply per API key/IP (respect HTTP 429), and
-  TMDB image CDN terms cover https://image.tmdb.org/t/p/ poster loads. No
-  material conflict with the memory-only BYOK or opt-in HTTP architecture was
-  found; ship-date owner re-confirmation remains WI-05.
+  TMDB image CDN terms cover https://image.tmdb.org/t/p/ poster loads. Public
+  TMDB staff guidance (2026-07-21) confirms that a monetized app needs a
+  commercial agreement regardless of visitor-supplied BYOK keys; this remains
+  subject to owner/legal confirmation. No material conflict with the
+  memory-only BYOK or opt-in HTTP architecture was found; ship-date owner
+  re-confirmation remains WI-05.
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not
