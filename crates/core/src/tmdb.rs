@@ -325,7 +325,7 @@ fn exact_matches<'a>(
 ) -> Vec<&'a TmdbSearchResult> {
     results
         .iter()
-        .filter(|result| exact_title(result, normalized))
+        .filter(|result| result.id > 0 && exact_title(result, normalized))
         .collect()
 }
 
@@ -561,6 +561,43 @@ mod tests {
         })
         .to_string();
         let decision = resolve_tmdb_search(&search, "Dune", Some(2021)).expect("decision");
+        assert_eq!(
+            decision,
+            TmdbSearchDecision::Details {
+                tmdb_id: 438631,
+                details_url: DETAILS_DUNE_URL.to_owned(),
+                expected_year: Some(2021),
+            }
+        );
+    }
+
+    #[test]
+    fn search_decision_ignores_results_with_missing_or_zero_id() {
+        let search = serde_json::json!({
+            "results": [
+                {"title": "Dune", "release_date": "2021-09-15"},
+                {"id": 0, "title": "Dune", "release_date": "2021-09-15"}
+            ],
+            "total_results": 2
+        })
+        .to_string();
+        let decision = resolve_tmdb_search(&search, "Dune", Some(2021)).expect("decision");
+        assert_eq!(
+            decision,
+            TmdbSearchDecision::Done {
+                status: MetadataMatchStatus::Unmatched,
+            }
+        );
+
+        let one_valid = serde_json::json!({
+            "results": [
+                {"id": 0, "title": "Dune", "release_date": "2021-09-15"},
+                {"id": 438631, "title": "Dune", "release_date": "2021-09-15"}
+            ],
+            "total_results": 2
+        })
+        .to_string();
+        let decision = resolve_tmdb_search(&one_valid, "Dune", Some(2021)).expect("decision");
         assert_eq!(
             decision,
             TmdbSearchDecision::Details {
