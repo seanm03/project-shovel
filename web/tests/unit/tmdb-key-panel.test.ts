@@ -131,6 +131,32 @@ describe('TmdbKeyPanel', () => {
     ).toBe('true');
   });
 
+  it('renders the group variant disclosure without Random Picker filter wording', () => {
+    const { container } = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'idle',
+        variant: 'group',
+        maxFilms: 100,
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+    const hint = byId<HTMLElement>(container, 'tmdb-key-hint').textContent ?? '';
+    expect(hint).toContain('shared films');
+    expect(hint).not.toContain('Runtime/Genres');
+    const disclosure = byId<HTMLElement>(container, 'tmdb-key-disclosure').textContent ?? '';
+    const normalized = disclosure.replace(/\s+/g, ' ');
+    expect(normalized).toContain('up to 100 matched shared films');
+    expect(normalized).toContain('memory only');
+    expect(normalized).toContain('Authorization header');
+    expect(normalized).toContain('XSS');
+    expect(normalized).toContain('watchlist CSV files stay in your browser');
+    expect(normalized).not.toContain('1–10 picks');
+  });
+
   it('shows clear/retry controls and error/notice states by key state', async () => {
     const onClear = vi.fn();
     const onRetry = vi.fn();

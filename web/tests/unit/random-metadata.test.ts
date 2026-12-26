@@ -570,14 +570,14 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
   });
 
   it('ignores stale results metadata after roll again changes the pick', async () => {
-    let releaseDetails: (() => void) | null = null;
+    const gateControl: { release?: () => void } = {};
     const detailsUrl = `${TMDB_API_BASE}movie/1?language=en-US&append_to_response=credits`;
     const fetchMock = createByokFetch({
       detailErrorIds: new Set([1]),
       gate: (url) => {
         if (url === detailsUrl) {
           return new Promise<void>((resolve) => {
-            releaseDetails = resolve;
+            gateControl.release = resolve;
           });
         }
         return undefined;
@@ -640,7 +640,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('Second Wind (2002)');
     });
-    releaseDetails?.();
+    gateControl.release?.();
     await delay(20);
     expect(container.querySelector('#results-metadata-notice')).toBeNull();
     expect(container.querySelector('.result-card__director')?.textContent).toContain(

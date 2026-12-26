@@ -8,6 +8,8 @@ import {
   type Filters,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataCandidate,
+  type MetadataEnrichItemsRequest,
   type MetadataEnrichRequest,
   type MetadataEnrichResponse,
   type MetadataMap,
@@ -216,6 +218,26 @@ export class HttpCoreClient implements CoreClient {
     const form = new FormData();
     form.append('watchlist', toFile(input.bytes, input.filename));
     form.append('options', serializeEnrichOptions(request));
+    return this.postForm<MetadataEnrichResponse>('/api/v1/metadata/enrich', form, signal);
+  }
+
+  async enrichMetadataItems(
+    items: MetadataCandidate[],
+    request: MetadataEnrichItemsRequest = {},
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse> {
+    throwIfAborted(signal);
+    const options: Record<string, unknown> = {
+      items: items.map((item) => ({ key: item.key, title: item.title, year: item.year })),
+    };
+    if (request.offset !== undefined) {
+      options.offset = request.offset;
+    }
+    if (request.limit !== undefined) {
+      options.limit = request.limit;
+    }
+    const form = new FormData();
+    form.append('options', JSON.stringify(options));
     return this.postForm<MetadataEnrichResponse>('/api/v1/metadata/enrich', form, signal);
   }
 

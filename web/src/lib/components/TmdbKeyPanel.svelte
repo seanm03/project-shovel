@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { METADATA_MAX_CANDIDATES } from '../core/client';
+
   type KeyState = 'idle' | 'validating' | 'active' | 'invalid' | 'transient';
 
   let {
     keyState = 'idle',
     error = null,
     notice = null,
+    variant = 'random',
+    maxFilms = METADATA_MAX_CANDIDATES,
     onSubmit,
     onClear,
     onRetry,
@@ -12,6 +16,8 @@
     keyState?: KeyState;
     error?: string | null;
     notice?: string | null;
+    variant?: 'random' | 'group';
+    maxFilms?: number;
     onSubmit: (token: string) => void;
     onClear: () => void;
     onRetry: () => void;
@@ -64,9 +70,16 @@
     />
   </div>
   <p class="hint" id="tmdb-key-hint">
-    To use TMDB posters, director/tagline, and Runtime/Genres filters, enter your own TMDB API Read
-    Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
-    (choose personal use for your own non-commercial watchlist), and copy the API Read Access Token.
+    {#if variant === 'group'}
+      To use TMDB posters, director, and tagline for shared films, enter your own TMDB API Read
+      Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
+      (choose personal use for your own non-commercial watchlists), and copy the API Read Access
+      Token.
+    {:else}
+      To use TMDB posters, director/tagline, and Runtime/Genres filters, enter your own TMDB API Read
+      Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
+      (choose personal use for your own non-commercial watchlist), and copy the API Read Access Token.
+    {/if}
     It is tied to your TMDB account and rate limit and is not shared with Project Shovel.
     <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer"
       >Open TMDB API settings <span class="visually-hidden">(opens in a new tab)</span></a
@@ -99,11 +112,18 @@
     api.themoviedb.org in an Authorization header — never saved, logged, or added to the URL. Any
     script running on this page (for example through an XSS flaw) could read a token held in memory,
     so use your own token and clear it when finished. Once a token is accepted, TMDB metadata loads
-    automatically: the titles and years of your 1–10 picks are sent to TMDB, and when you use Runtime
-    or Genres, up to 250 matching candidate film titles and years are sent. If more than 250
-    candidates match, no request is sent until you narrow your filters. Poster images load from the
-    TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not
-    store or log these requests.
+    automatically: {#if variant === 'group'}
+      the titles and years of up to {maxFilms} matched shared films are sent to TMDB after a
+      comparison; if more than {maxFilms} films match your threshold, no request is sent. Poster
+      images load from the TMDB CDN (image.tmdb.org). Your watchlist CSV files stay in your browser;
+      Project Shovel does not store or log these requests.
+    {:else}
+      the titles and years of your 1–10 picks are sent to TMDB, and when you use Runtime or Genres, up
+      to {maxFilms} matching candidate film titles and years are sent. If more than {maxFilms}
+      candidates match, no request is sent until you narrow your filters. Poster images load from the
+      TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not
+      store or log these requests.
+    {/if}
   </p>
 </section>
 

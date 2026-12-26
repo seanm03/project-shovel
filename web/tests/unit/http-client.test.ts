@@ -326,6 +326,39 @@ describe('HttpCoreClient', () => {
     );
   });
 
+  it('enrichMetadataItems posts options-only multipart items mode without a watchlist', async () => {
+    const { calls, fetchImpl } = createFetch({
+      total_candidates: 2,
+      offset: 2,
+      limit: 25,
+      next_offset: null,
+      max_films: 250,
+      films: [],
+      summary: { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 },
+    });
+    const client = new HttpCoreClient('', fetchImpl);
+    await expect(
+      client.enrichMetadataItems(
+        [
+          { key: 'boxd:aa01', title: 'First Light', year: 2001 },
+          { key: 'boxd:bb02', title: 'Second Wind', year: null },
+        ],
+        { offset: 2, limit: 25 },
+      ),
+    ).resolves.toMatchObject({ total_candidates: 2 });
+    expect(calls[0].url).toBe('/api/v1/metadata/enrich');
+    const form = calls[0].init.body as FormData;
+    expect([...form.keys()]).toEqual(['options']);
+    expect(JSON.parse(String(form.get('options')))).toEqual({
+      items: [
+        { key: 'boxd:aa01', title: 'First Light', year: 2001 },
+        { key: 'boxd:bb02', title: 'Second Wind', year: null },
+      ],
+      offset: 2,
+      limit: 25,
+    });
+  });
+
   it('appends metadata multipart JSON with sorted keys to count and pick', async () => {
     const { calls, fetchImpl } = createFetch(2);
     const client = new HttpCoreClient('', fetchImpl);

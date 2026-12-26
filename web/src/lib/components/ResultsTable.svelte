@@ -1,7 +1,7 @@
 <script lang="ts">
   import FilmMonogram from './FilmMonogram.svelte';
   import FilmPoster from './FilmPoster.svelte';
-  import { isSafeLetterboxdUri, type GroupMatch } from '../core';
+  import { isSafeLetterboxdUri, type GroupMatch, type MetadataMap } from '../core';
   import { clampGroupPage, groupPageRange } from '../pagination';
   import { shouldUseMonogram } from '../poster';
 
@@ -15,6 +15,7 @@
     participantCount,
     sortKey,
     sortDir,
+    metadata = {},
     ontoggle,
     onpagechange,
   }: {
@@ -23,6 +24,7 @@
     participantCount: number;
     sortKey: SortKey;
     sortDir: SortDirection;
+    metadata?: MetadataMap;
     ontoggle: (key: SortKey) => void;
     onpagechange?: (message: string) => void;
   } = $props();
@@ -68,6 +70,10 @@
     );
   }
 
+  function metadataForMatch(match: IndexedMatch) {
+    return match.key ? (metadata[match.key] ?? null) : null;
+  }
+
   function ariaSort(key: SortKey): SortDirection | 'none' {
     return sortKey === key ? sortDir : 'none';
   }
@@ -105,25 +111,44 @@
       </tr>
     </thead>
     <tbody>
-      {#each visibleMatches as match (`${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
+      {#each visibleMatches as match (`${match.key ?? ''}|${match.title}|${match.year ?? 'unknown'}|${match.originalIndex}`)}
         <tr>
           <td>
             <div class="ps-film-cell">
               {#if useMonogram}
                 <FilmMonogram title={match.title} year={match.year} />
               {:else}
-                <FilmPoster title={match.title} year={match.year} variant="thumb" />
+                <FilmPoster
+                  title={match.title}
+                  year={match.year}
+                  variant="thumb"
+                  posterUrl={metadataForMatch(match)?.poster_thumb_url ??
+                    metadataForMatch(match)?.poster_url ??
+                    null}
+                />
               {/if}
-              <span class="ps-film-cell__title">
-                {#if isSafeLetterboxdUri(match.letterboxd_uri)}
-                  <a href={match.letterboxd_uri} target="_blank" rel="noopener noreferrer">
-                    <span dir="auto">{match.title}</span>
-                    <span class="visually-hidden">(opens in a new tab)</span>
-                  </a>
-                {:else}
-                  <strong dir="auto">{match.title}</strong>
+              <div class="ps-film-cell__info">
+                <span class="ps-film-cell__title">
+                  {#if isSafeLetterboxdUri(match.letterboxd_uri)}
+                    <a href={match.letterboxd_uri} target="_blank" rel="noopener noreferrer">
+                      <span dir="auto">{match.title}</span>
+                      <span class="visually-hidden">(opens in a new tab)</span>
+                    </a>
+                  {:else}
+                    <strong dir="auto">{match.title}</strong>
+                  {/if}
+                </span>
+                {#if metadataForMatch(match)?.director?.trim()}
+                  <span class="ps-film-cell__director" dir="auto"
+                    >Directed by {metadataForMatch(match)?.director?.trim()}</span
+                  >
                 {/if}
-              </span>
+                {#if metadataForMatch(match)?.tagline?.trim()}
+                  <span class="ps-film-cell__tagline" dir="auto">
+                    <span class="visually-hidden">Tagline: </span>{metadataForMatch(match)?.tagline?.trim()}
+                  </span>
+                {/if}
+              </div>
             </div>
           </td>
           <td class="ps-year">{match.year !== null ? match.year : 'Year unknown'}</td>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { focusElement } from '../../lib/a11y/live';
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
@@ -8,23 +8,47 @@
   import ParticipantCard from '../../lib/components/ParticipantCard.svelte';
   import ResultsTable from '../../lib/components/ResultsTable.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
+  import TmdbKeyPanel from '../../lib/components/TmdbKeyPanel.svelte';
   import {
+    ByokMetadataTransport,
     CoreError,
     DEFAULT_THRESHOLD,
     MAX_FILES_GROUP,
     MAX_FILE_BYTES,
     MAX_LABEL_CHARS,
+    METADATA_BATCH_SIZE,
+    METADATA_MAX_CANDIDATES,
     MIN_FILES_GROUP,
+    TMDB_AUTH_FAILED_MESSAGE,
+    TMDB_RATE_LIMITED_LEAD,
+    addMetadataSummaries,
+    byokMetadataCapabilities,
     createCoreClient,
+    createMetadataRuntime,
+    emptyMetadataSummary,
     fileToBytes,
+    normalizeTokenInput,
     unicodeLower,
+    type Capabilities,
     type CoreClient,
+    type FilmMetadata,
     type GroupMatch,
     type GroupWatchlistOutput,
+    type MetadataCandidate,
+    type MetadataCapabilities,
+    type MetadataEnrichFilm,
+    type MetadataEnrichSummary,
+    type MetadataMap,
     type SummaryError,
     type WatchlistStats,
   } from '../../lib/core';
   import { buildGroupCsv, downloadCsv, GROUP_EXPORT_FILENAME } from '../../lib/export/csv';
+  import {
+    retryAfterSeconds,
+    retryDeadline,
+    retryRemaining,
+    retryWaitText,
+  } from '../../lib/metadata/retry';
 
   type RowStatus = 'empty' | 'reading' | 'ready' | 'error';
   type SortKey = 'overlap' | 'title' | 'year';
@@ -54,7 +78,36 @@
     }
     parseControllers.clear();
     compareController?.abort();
+    keyToken += 1;
+    keyController?.abort();
+    keyController = null;
+    abortGroupMetadata();
+    metadataTransport?.clearToken();
+    metadataTransport = null;
     client.dispose?.();
+  });
+
+  onMount(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const capabilities = await client.capabilities();
+        if (!cancelled) {
+          serverCapabilities = capabilities;
+        }
+      } catch {
+        if (!cancelled) {
+          serverCapabilities = undefined;
+        }
+      } finally {
+        if (!cancelled) {
+          metadataCapabilityLoaded = true;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   });
 
   function makeRow(): ParticipantRow {
@@ -80,6 +133,46 @@
   let statusMessage = $state('');
   let sortKey = $state<SortKey>('overlap');
   let sortDir = $state<SortDirection>('descending');
+
+  let serverCapabilities = $state<Capabilities | undefined>(undefined);
+  let metadataCapabilityLoaded = $state(false);
+  let keyState = $state<'idle' | 'validating' | 'active' | 'invalid' | 'transient'>('idle');
+  let keyError = $state<string | null>(null);
+  let keyNotice = $state<string | null>(null);
+  let keyToken = 0;
+  let keyController: AbortController | null = null;
+  let metadataTransport: ByokMetadataTransport | null = null;
+  let groupMetadata = $state<MetadataMap>({});
+  let groupMetadataStatus = $state<
+    'idle' | 'loading' | 'complete' | 'partial' | 'error' | 'cancelled' | 'limit'
+  >('idle');
+  let groupMetadataSummary = $state<MetadataEnrichSummary>(emptyMetadataSummary());
+  let groupMetadataNotice = $state<string | null>(null);
+  let groupMetadataProcessed = $state(0);
+  let groupMetadataTotal = $state(0);
+  let groupMetadataController: AbortController | null = null;
+  let groupMetadataToken = 0;
+  let groupMetadataItems: MetadataCandidate[] = [];
+  let groupMetadataResumeOffset = 0;
+  let groupMetadataRetryNotBefore = 0;
+
+  const metadataRuntime = $derived(createMetadataRuntime(client, serverCapabilities));
+  const metadataMode = $derived(metadataRuntime.mode);
+  const isByokMetadata = $derived(metadataMode === 'byok');
+  const isServerMetadata = $derived(metadataMode === 'server');
+  const metadataCapability = $derived<MetadataCapabilities | undefined>(
+    metadataMode === 'byok'
+      ? byokMetadataCapabilities(keyState === 'active')
+      : metadataRuntime.capabilities,
+  );
+  const metadataEnabled = $derived(metadataCapability?.enabled === true);
+  const metadataMaxFilms = $derived(metadataCapability?.max_films ?? METADATA_MAX_CANDIDATES);
+  const metadataBatchSize = $derived(
+    Math.max(1, metadataCapability?.batch_size ?? METADATA_BATCH_SIZE),
+  );
+  const metadataUnavailableNotice = $derived(
+    metadataCapabilityLoaded && metadataMode === 'none' && !client.runsLocally,
+  );
 
   const heroSubtitle = $derived(
     client.runsLocally
@@ -165,6 +258,464 @@
     return errors.find((error) => error.id === id)?.text;
   }
 
+  function ensureByokTransport(): ByokMetadataTransport | null {
+    if (metadataMode !== 'byok' || !client.tmdbMatcher) {
+      return null;
+    }
+    if (!metadataTransport) {
+      metadataTransport = new ByokMetadataTransport({ matcher: client.tmdbMatcher });
+    }
+    return metadataTransport;
+  }
+
+  function metadataActiveNow(): boolean {
+    return metadataMode === 'server' || (metadataMode === 'byok' && keyState === 'active');
+  }
+
+  function abortGroupMetadata() {
+    groupMetadataToken += 1;
+    groupMetadataController?.abort();
+    groupMetadataController = null;
+  }
+
+  function clearGroupMetadata() {
+    abortGroupMetadata();
+    groupMetadata = {};
+    groupMetadataStatus = 'idle';
+    groupMetadataSummary = emptyMetadataSummary();
+    groupMetadataNotice = null;
+    groupMetadataProcessed = 0;
+    groupMetadataTotal = 0;
+    groupMetadataItems = [];
+    groupMetadataResumeOffset = 0;
+    groupMetadataRetryNotBefore = 0;
+  }
+
+  function mergeGroupMetadata(films: MetadataEnrichFilm[]) {
+    const next: MetadataMap = { ...groupMetadata };
+    for (const film of films) {
+      if (film.status === 'matched' && film.metadata) {
+        next[film.key] = film.metadata;
+      }
+    }
+    groupMetadata = next;
+  }
+
+  function groupItemsFor(result: GroupWatchlistOutput): MetadataCandidate[] {
+    const seen = new Set<string>();
+    const items: MetadataCandidate[] = [];
+    for (const match of result.matches) {
+      const key = match.key ?? '';
+      if (!key || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      items.push({ key, title: match.title, year: match.year });
+    }
+    return items;
+  }
+
+  function groupMetadataErrorNotice(error: unknown): string {
+    const code = error instanceof CoreError ? error.code : '';
+    if (code === 'RATE_LIMITED') {
+      return `${TMDB_RATE_LIMITED_LEAD}${retryWaitText(retryAfterSeconds(error))} Retry to load the remaining film details.`;
+    }
+    if (code === 'API_UNAVAILABLE' || code === 'METADATA_UNAVAILABLE' || code === 'UPSTREAM_TIMEOUT') {
+      return 'The metadata service could not be reached. Retry to load the remaining film details.';
+    }
+    const message =
+      error instanceof CoreError && error.message
+        ? error.message
+        : 'Film details could not be loaded.';
+    return `${message} Retry to load the remaining film details.`;
+  }
+
+  function failGroupMetadata(error: unknown, offset: number) {
+    if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+      handleMetadataAuthFailure();
+      return;
+    }
+    groupMetadataProcessed = offset;
+    groupMetadataResumeOffset = offset;
+    if (error instanceof CoreError && error.code === 'CANCELLED') {
+      groupMetadataStatus = 'cancelled';
+      groupMetadataNotice = 'Metadata loading was cancelled. Retry to load the remaining film details.';
+      groupMetadataController = null;
+      statusMessage = 'TMDB metadata loading cancelled.';
+      return;
+    }
+    groupMetadataStatus = 'error';
+    groupMetadataNotice = groupMetadataErrorNotice(error);
+    groupMetadataRetryNotBefore = retryDeadline(error);
+    groupMetadataController = null;
+  }
+
+  async function runByokGroupMetadata(
+    token: number,
+    controller: AbortController,
+    startOffset: number,
+  ) {
+    const transport = ensureByokTransport();
+    if (!transport) {
+      failGroupMetadata(
+        new CoreError('METADATA_UNAVAILABLE', 'TMDB metadata is unavailable.'),
+        startOffset,
+      );
+      return;
+    }
+    let index = Math.max(0, startOffset);
+    try {
+      while (index < groupMetadataItems.length) {
+        if (token !== groupMetadataToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failGroupMetadata(new CoreError('CANCELLED', 'The operation was cancelled.'), index);
+          return;
+        }
+        const chunk = groupMetadataItems.slice(index, index + metadataBatchSize);
+        let response;
+        try {
+          response = await transport.enrichItems({ items: chunk }, { signal: controller.signal });
+        } catch (error) {
+          if (token !== groupMetadataToken) {
+            return;
+          }
+          if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+            handleMetadataAuthFailure();
+            return;
+          }
+          failGroupMetadata(error, index);
+          return;
+        }
+        if (token !== groupMetadataToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failGroupMetadata(new CoreError('CANCELLED', 'The operation was cancelled.'), index);
+          return;
+        }
+        const batchHasError =
+          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
+        if (batchHasError) {
+          groupMetadataStatus = 'partial';
+          groupMetadataNotice =
+            'Some film details could not be loaded. Retry to load the remaining film details.';
+          groupMetadataProcessed = index;
+          groupMetadataResumeOffset = index;
+          groupMetadataController = null;
+          return;
+        }
+        mergeGroupMetadata(response.films);
+        groupMetadataSummary = addMetadataSummaries(groupMetadataSummary, response.summary);
+        index += chunk.length;
+        groupMetadataProcessed = index;
+      }
+      groupMetadataProcessed = groupMetadataItems.length;
+      groupMetadataStatus = 'complete';
+      groupMetadataNotice = null;
+      groupMetadataController = null;
+    } catch (error) {
+      if (token !== groupMetadataToken) {
+        return;
+      }
+      if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
+        handleMetadataAuthFailure();
+        return;
+      }
+      failGroupMetadata(error, index);
+    }
+  }
+
+  async function runServerGroupMetadata(
+    token: number,
+    controller: AbortController,
+    startOffset: number,
+  ) {
+    if (!client.enrichMetadataItems) {
+      failGroupMetadata(
+        new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.'),
+        startOffset,
+      );
+      return;
+    }
+    let offset = Math.max(0, startOffset);
+    try {
+      for (;;) {
+        if (token !== groupMetadataToken || controller.signal.aborted) {
+          if (token === groupMetadataToken && controller.signal.aborted) {
+            failGroupMetadata(new CoreError('CANCELLED', 'The operation was cancelled.'), offset);
+          }
+          return;
+        }
+        let response;
+        try {
+          response = await client.enrichMetadataItems(
+            groupMetadataItems,
+            { offset, limit: metadataBatchSize },
+            controller.signal,
+          );
+        } catch (error) {
+          if (token !== groupMetadataToken) {
+            return;
+          }
+          failGroupMetadata(error, offset);
+          return;
+        }
+        if (token !== groupMetadataToken) {
+          return;
+        }
+        if (controller.signal.aborted) {
+          failGroupMetadata(new CoreError('CANCELLED', 'The operation was cancelled.'), offset);
+          return;
+        }
+        groupMetadataTotal = response.total_candidates;
+        const batchHasError =
+          response.summary.error > 0 || response.films.some((film) => film.status === 'error');
+        if (batchHasError) {
+          groupMetadataStatus = 'partial';
+          groupMetadataNotice =
+            'Some film details could not be loaded. Retry to load the remaining film details.';
+          groupMetadataProcessed = response.offset;
+          groupMetadataResumeOffset = response.offset;
+          groupMetadataController = null;
+          return;
+        }
+        mergeGroupMetadata(response.films);
+        groupMetadataSummary = addMetadataSummaries(groupMetadataSummary, response.summary);
+        groupMetadataProcessed = response.offset + response.films.length;
+        if (
+          response.next_offset === null ||
+          response.offset + response.films.length >= response.total_candidates
+        ) {
+          break;
+        }
+        offset = response.next_offset;
+      }
+      groupMetadataProcessed = groupMetadataItems.length;
+      groupMetadataStatus = 'complete';
+      groupMetadataNotice = null;
+      groupMetadataController = null;
+    } catch (error) {
+      if (token !== groupMetadataToken) {
+        return;
+      }
+      failGroupMetadata(error, offset);
+    }
+  }
+
+  async function runGroupMetadataEnrichment(startOffset: number) {
+    if (!metadataActiveNow() || !output || groupMetadataItems.length === 0) {
+      return;
+    }
+    const token = ++groupMetadataToken;
+    groupMetadataController?.abort();
+    const controller = new AbortController();
+    groupMetadataController = controller;
+    groupMetadataNotice = null;
+    groupMetadataRetryNotBefore = 0;
+    groupMetadataProcessed = startOffset > 0 ? startOffset : 0;
+    groupMetadataStatus = 'loading';
+    if (metadataMode === 'byok') {
+      await runByokGroupMetadata(token, controller, startOffset);
+    } else if (metadataMode === 'server') {
+      await runServerGroupMetadata(token, controller, startOffset);
+    } else {
+      groupMetadataStatus = 'idle';
+      groupMetadataController = null;
+    }
+  }
+
+  function startGroupEnrichment(result: GroupWatchlistOutput) {
+    clearGroupMetadata();
+    if (!metadataActiveNow() || result.match_count === 0) {
+      return;
+    }
+    const items = groupItemsFor(result);
+    if (items.length === 0) {
+      return;
+    }
+    groupMetadataItems = items;
+    groupMetadataTotal = items.length;
+    if (items.length > metadataMaxFilms) {
+      groupMetadataStatus = 'limit';
+      groupMetadataNotice = `Metadata enrichment is limited to ${metadataMaxFilms} matched films (${items.length} match your threshold). Raise the overlap threshold or use fewer watchlists, then compare again.`;
+      return;
+    }
+    void runGroupMetadataEnrichment(0);
+  }
+
+  function cancelGroupMetadata() {
+    if (groupMetadataStatus === 'loading') {
+      groupMetadataController?.abort();
+    }
+  }
+
+  function retryGroupMetadata() {
+    if (!metadataActiveNow() || groupMetadataItems.length === 0) {
+      return;
+    }
+    const remaining = retryRemaining(groupMetadataRetryNotBefore);
+    if (remaining > 0) {
+      groupMetadataNotice = `${TMDB_RATE_LIMITED_LEAD} Try again in ${remaining} second(s). Retry to load the remaining film details.`;
+      return;
+    }
+    void runGroupMetadataEnrichment(groupMetadataResumeOffset);
+  }
+
+  function handleMetadataAuthFailure() {
+    keyToken += 1;
+    keyController?.abort();
+    keyController = null;
+    metadataTransport?.clearToken();
+    clearGroupMetadata();
+    keyState = 'invalid';
+    keyError = TMDB_AUTH_FAILED_MESSAGE;
+    keyNotice = null;
+    errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
+    statusMessage = 'TMDB metadata is now off because the token was rejected.';
+  }
+
+  function tokenInputError(code: 'EMPTY' | 'INVALID' | 'TOO_LONG'): string {
+    if (code === 'EMPTY') {
+      return 'Enter your TMDB API Read Access Token.';
+    }
+    if (code === 'TOO_LONG') {
+      return 'That value is too long to be a TMDB API Read Access Token. Paste only the token.';
+    }
+    return 'That value contains characters that cannot be part of a TMDB API Read Access Token.';
+  }
+
+  async function validateKey(tokenValue: number, controller: AbortController) {
+    const transport = ensureByokTransport();
+    if (!transport) {
+      return;
+    }
+    try {
+      const result = await transport.validateToken(controller.signal);
+      if (tokenValue !== keyToken || controller.signal.aborted) {
+        return;
+      }
+      keyController = null;
+      if (result.state === 'active') {
+        keyState = 'active';
+        keyError = null;
+        keyNotice = null;
+        errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+        statusMessage =
+          'TMDB token accepted. TMDB posters, director, and tagline are now available for shared films on this page.';
+        if (output && output.match_count > 0) {
+          startGroupEnrichment(output);
+        }
+        return;
+      }
+      if (result.state === 'invalid') {
+        transport.clearToken();
+        keyState = 'invalid';
+        keyError = TMDB_AUTH_FAILED_MESSAGE;
+        keyNotice = null;
+        errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
+        statusMessage = 'TMDB token was not accepted.';
+        return;
+      }
+      keyState = 'transient';
+      keyError = null;
+      const retryAfter =
+        result.retryAfterSeconds !== undefined
+          ? ` Try again in ${result.retryAfterSeconds} second(s).`
+          : ' Wait a moment, then retry token validation.';
+      keyNotice =
+        result.code === 'RATE_LIMITED'
+          ? `${TMDB_RATE_LIMITED_LEAD}${retryAfter}`
+          : result.code === 'UPSTREAM_TIMEOUT'
+            ? 'TMDB did not respond in time to verify the token. Retry validation or clear the key.'
+            : 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
+      statusMessage = keyNotice;
+      errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    } catch (error) {
+      if (tokenValue !== keyToken) {
+        return;
+      }
+      if (error instanceof CoreError && error.code === 'CANCELLED') {
+        return;
+      }
+      keyController = null;
+      keyState = 'transient';
+      keyError = null;
+      keyNotice = 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
+      statusMessage = keyNotice;
+    }
+  }
+
+  function prepareForKeyValidation(): { controller: AbortController; token: number } {
+    keyToken += 1;
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
+    clearGroupMetadata();
+    keyError = null;
+    keyNotice = null;
+    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    return { controller, token: keyToken };
+  }
+
+  function handleKeySubmit(raw: string) {
+    if (!isByokMetadata) {
+      return;
+    }
+    const normalized = normalizeTokenInput(raw);
+    if (!normalized.ok) {
+      const message = tokenInputError(normalized.code);
+      keyError = message;
+      errors = [{ id: 'tmdb-key-input', text: message }];
+      return;
+    }
+    const transport = ensureByokTransport();
+    if (!transport) {
+      return;
+    }
+    const { controller, token } = prepareForKeyValidation();
+    transport.setToken(normalized.token);
+    keyState = 'validating';
+    statusMessage = 'Validating TMDB token…';
+    void validateKey(token, controller);
+  }
+
+  function handleKeyRetry() {
+    if (!isByokMetadata || keyState !== 'transient') {
+      return;
+    }
+    const transport = ensureByokTransport();
+    if (!transport || !transport.hasToken) {
+      return;
+    }
+    keyToken += 1;
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
+    keyNotice = null;
+    keyError = null;
+    keyState = 'validating';
+    statusMessage = 'Validating TMDB token…';
+    void validateKey(keyToken, controller);
+  }
+
+  function handleKeyClear() {
+    if (!isByokMetadata) {
+      return;
+    }
+    keyToken += 1;
+    keyController?.abort();
+    keyController = null;
+    metadataTransport?.clearToken();
+    clearGroupMetadata();
+    keyState = 'idle';
+    keyError = null;
+    keyNotice = null;
+    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    statusMessage = 'TMDB token cleared from this page.';
+  }
+
   const CLEARED_NOTICE = 'Results cleared. Compare again to refresh.';
 
   let resultsInvalidated = $state(false);
@@ -176,6 +727,7 @@
   function invalidateResults(): boolean {
     const hadOutput = output !== null;
     const wasComparing = comparing || compareController !== null;
+    clearGroupMetadata();
     if (compareController) {
       compareController.abort();
       compareController = null;
@@ -555,6 +1107,7 @@
       return;
     }
     errors = [];
+    clearGroupMetadata();
     compareController?.abort();
     const controller = new AbortController();
     compareController = controller;
@@ -581,6 +1134,7 @@
         sortDir = 'descending';
       }
       statusMessage = `${result.match_count} film(s) appear in at least ${result.threshold} of ${result.participant_count} watchlists.`;
+      startGroupEnrichment(result);
       if (moveFocus) {
         await tick();
         focusElement('overlap-results-heading');
@@ -638,6 +1192,7 @@
     parseTokens.clear();
     compareController?.abort();
     compareController = null;
+    clearGroupMetadata();
     rows = [makeRow(), makeRow()];
     threshold = DEFAULT_THRESHOLD;
     output = null;
@@ -720,6 +1275,19 @@
       <p class="hint">At least {MIN_FILES_GROUP} participants are required.</p>
     {/if}
 
+    {#if isByokMetadata}
+      <TmdbKeyPanel
+        keyState={keyState}
+        error={keyError}
+        notice={keyNotice}
+        variant="group"
+        maxFilms={metadataMaxFilms}
+        onSubmit={handleKeySubmit}
+        onClear={handleKeyClear}
+        onRetry={handleKeyRetry}
+      />
+    {/if}
+
     <div class="ps-threshold">
       <div class="ps-threshold__row">
         <div class="field-group">
@@ -785,6 +1353,70 @@
       </p>
 
       {#if output.match_count > 0}
+        {#if isByokMetadata && !metadataEnabled}
+          <p class="hint" id="group-metadata-results-prompt">
+            Add your TMDB token above to load posters, director, and tagline for shared films.
+          </p>
+        {/if}
+        {#if metadataEnabled}
+          <div class="field-group" id="group-metadata-status">
+            <p class="hint" id="group-metadata-disclosure">
+              {#if isByokMetadata}
+                TMDB posters, director, and tagline load automatically for up to {metadataMaxFilms} matched
+                shared films using your token. Only those shared film titles and years are sent directly
+                from your browser to TMDB; poster images load from the TMDB CDN. Your watchlist files stay
+                in your browser, and Project Shovel does not store or log these requests.
+              {:else}
+                Sends the titles and years of up to {metadataMaxFilms} matched shared films through this
+                site's API to TMDB. Nothing is stored or logged. Poster images load from the TMDB CDN.
+              {/if}
+            </p>
+            {#if groupMetadataStatus === 'loading'}
+              <p class="hint" id="group-metadata-progress">
+                Loading film details… {groupMetadataProcessed} of {groupMetadataTotal} matched films.
+              </p>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="secondary"
+                  id="group-metadata-cancel"
+                  onclick={cancelGroupMetadata}>Cancel</button
+                >
+              </div>
+            {/if}
+            {#if groupMetadataStatus === 'limit'}
+              <div class="empty-state" id="group-metadata-limit">
+                <p>{groupMetadataNotice}</p>
+              </div>
+            {:else if groupMetadataNotice}
+              <div class="empty-state" id="group-metadata-notice">
+                <p>{groupMetadataNotice}</p>
+                {#if groupMetadataStatus === 'partial' || groupMetadataStatus === 'error' || groupMetadataStatus === 'cancelled'}
+                  <button
+                    type="button"
+                    class="secondary"
+                    id="group-metadata-retry"
+                    onclick={retryGroupMetadata}>Retry</button
+                  >
+                {/if}
+              </div>
+            {/if}
+            {#if groupMetadataStatus === 'complete'}
+              <p class="hint" id="group-metadata-summary">
+                Matched {groupMetadataSummary.matched} of {groupMetadataTotal} matched films; ambiguous
+                {groupMetadataSummary.ambiguous}, year mismatch {groupMetadataSummary.year_mismatch},
+                unmatched {groupMetadataSummary.unmatched}, errors {groupMetadataSummary.error}.
+              </p>
+            {/if}
+          </div>
+        {:else if metadataUnavailableNotice}
+          <p class="hint" id="group-metadata-unavailable">
+            TMDB metadata is not enabled on this server; shared films keep placeholder posters.
+          </p>
+        {/if}
+      {/if}
+
+      {#if output.match_count > 0}
         <div class="actions">
           <button
             type="button"
@@ -816,6 +1448,7 @@
           participantCount={output.participant_count}
           {sortKey}
           {sortDir}
+          metadata={groupMetadata}
           ontoggle={toggleSort}
           onpagechange={(message) => {
             statusMessage = message;

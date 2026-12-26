@@ -32,9 +32,11 @@ import {
   type GroupMatch,
   type GroupRequestOptions,
   type GroupWatchlistOutput,
+  type MetadataCandidate,
   type MetadataCandidateList,
   type MetadataCapabilities,
   type MetadataEnrichFilm,
+  type MetadataEnrichItemsRequest,
   type MetadataEnrichRequest,
   type MetadataEnrichResponse,
   type MetadataEnrichSummary,
@@ -905,6 +907,105 @@ export class FakeCoreClient implements CoreClient {
     };
   }
 
+  async enrichMetadataItems(
+    items: MetadataCandidate[],
+    request: MetadataEnrichItemsRequest = {},
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse> {
+    throwIfAborted(signal);
+    const config = this.metadata;
+    if (!config) {
+      throw new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.');
+    }
+    if (!Array.isArray(items) || items.length < 1 || items.length > 1000) {
+      throw new CoreError(
+        'INVALID_OPTIONS',
+        'Invalid options: items must contain between 1 and 1000 entries.',
+      );
+    }
+    const seen = new Set<string>();
+    const normalized: FakeFilm[] = [];
+    for (const item of items) {
+      if (
+        !item ||
+        typeof item.key !== 'string' ||
+        item.key.length < 1 ||
+        item.key.length > 256 ||
+        /[\u0000-\u001F\u007F]/.test(item.key)
+      ) {
+        throw new CoreError(
+          'INVALID_OPTIONS',
+          'Invalid options: items keys must be non-empty opaque identifiers.',
+        );
+      }
+      if (seen.has(item.key)) {
+        throw new CoreError('INVALID_OPTIONS', 'Invalid options: items keys must be unique.');
+      }
+      seen.add(item.key);
+      const title = typeof item.title === 'string' ? item.title.trim() : '';
+      if (!title || Array.from(title).length > 200) {
+        throw new CoreError(
+          'INVALID_OPTIONS',
+          'Invalid options: items titles must be 1 to 200 characters.',
+        );
+      }
+      if (
+        item.year !== null &&
+        item.year !== undefined &&
+        (!Number.isInteger(item.year) || item.year < 0 || item.year > 9999)
+      ) {
+        throw new CoreError(
+          'INVALID_OPTIONS',
+          'Invalid options: items years must be between 0 and 9999.',
+        );
+      }
+      normalized.push({
+        title,
+        year: item.year ?? null,
+        letterboxd_uri: null,
+        key: item.key,
+        fallback: null,
+        namespace: null,
+        normalizedTitle: normalizeTitle(title),
+      });
+    }
+    const maxFilms = config.max_films ?? METADATA_MAX_CANDIDATES;
+    if (normalized.length > maxFilms) {
+      throw new CoreError(
+        'METADATA_LIMIT_EXCEEDED',
+        `Metadata enrichment is limited to ${maxFilms} candidate films; narrow the watchlist with CSV-native filters first.`,
+        [`limit=${maxFilms}`, `candidates=${normalized.length}`],
+      );
+    }
+    if (
+      request.limit !== undefined &&
+      (!Number.isInteger(request.limit) || request.limit <= 0)
+    ) {
+      throw new CoreError('INVALID_OPTIONS', 'Invalid options: limit must be greater than zero.');
+    }
+    if (
+      request.offset !== undefined &&
+      (!Number.isInteger(request.offset) || request.offset < 0)
+    ) {
+      throw new CoreError('INVALID_OPTIONS', 'Invalid options: offset must be a non-negative integer.');
+    }
+    const batchSize = Math.max(1, config.batch_size ?? METADATA_BATCH_SIZE);
+    const limit = Math.min(request.limit ?? batchSize, batchSize);
+    const offset = request.offset ?? 0;
+    const end = Math.min(offset + limit, normalized.length);
+    const page = offset >= normalized.length ? [] : normalized.slice(offset, end);
+    const films = page.map((film) => this.enrichFilm(film));
+    return {
+      total_candidates: normalized.length,
+      offset,
+      limit,
+      next_offset: end < normalized.length ? end : null,
+      max_films: maxFilms,
+      films,
+      summary: summarize(films),
+    };
+  }
+
   dispose(): void {
     // The fake core has no worker or other resources to release.
   }
@@ -1240,6 +1341,7 @@ export class FakeCoreClient implements CoreClient {
       title: entry.title,
       year: entry.year,
       letterboxd_uri: entry.letterboxd_uri,
+      key: entry.key,
       overlap_count: entry.participants.length,
       participants: entry.participants.map((participantIndex) => labels[participantIndex]),
     }));

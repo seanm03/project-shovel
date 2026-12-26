@@ -44,6 +44,11 @@ export interface MetadataEnrichRequest {
   limit?: number;
 }
 
+export interface MetadataEnrichItemsRequest {
+  offset?: number;
+  limit?: number;
+}
+
 export interface MetadataEnrichFilm {
   key: string;
   title: string;
@@ -192,6 +197,7 @@ export interface GroupMatch {
   title: string;
   year: number | null;
   letterboxd_uri: string | null;
+  key?: string;
   overlap_count: number;
   participants: string[];
 }
@@ -269,6 +275,11 @@ export interface CoreClient {
   enrichMetadata?(
     input: WatchlistFileInput,
     request: MetadataEnrichRequest,
+    signal?: AbortSignal,
+  ): Promise<MetadataEnrichResponse>;
+  enrichMetadataItems?(
+    items: MetadataCandidate[],
+    request?: MetadataEnrichItemsRequest,
     signal?: AbortSignal,
   ): Promise<MetadataEnrichResponse>;
   listMetadataCandidates?(

@@ -276,6 +276,57 @@ describe('FakeCoreClient metadata support', () => {
     expect(list.films.map((film) => film.key)).toEqual(['boxd:aa01', 'boxd:bb02']);
   });
 
+  it('enriches items mode with validation, paging, and configured caps', async () => {
+    const metadata = sampleMetadata({ tmdb_id: 101 });
+    const client = new FakeCoreClient({
+      metadata: { enabled: true, max_films: 2, batch_size: 1, films: { 'boxd:aa01': { metadata } } },
+    });
+    const first = await client.enrichMetadataItems(
+      [
+        { key: 'boxd:aa01', title: 'First Light', year: 2001 },
+        { key: 'boxd:bb02', title: 'Second Wind', year: 2002 },
+      ],
+      { offset: 0, limit: 9 },
+    );
+    expect(first.total_candidates).toBe(2);
+    expect(first.offset).toBe(0);
+    expect(first.limit).toBe(1);
+    expect(first.next_offset).toBe(1);
+    expect(first.films[0]).toMatchObject({ key: 'boxd:aa01', status: 'matched', metadata });
+    const second = await client.enrichMetadataItems(
+      [
+        { key: 'boxd:aa01', title: 'First Light', year: 2001 },
+        { key: 'boxd:bb02', title: 'Second Wind', year: 2002 },
+      ],
+      { offset: 1, limit: 1 },
+    );
+    expect(second.offset).toBe(1);
+    expect(second.next_offset).toBeNull();
+    expect(second.films[0]).toMatchObject({ key: 'boxd:bb02', status: 'unmatched', metadata: null });
+    await expect(
+      client.enrichMetadataItems([
+        { key: 'a', title: 'A', year: null },
+        { key: 'b', title: 'B', year: null },
+        { key: 'c', title: 'C', year: null },
+      ]),
+    ).rejects.toMatchObject({
+      code: 'METADATA_LIMIT_EXCEEDED',
+      details: ['limit=2', 'candidates=3'],
+    });
+    await expect(
+      client.enrichMetadataItems([
+        { key: 'a', title: 'A', year: null },
+        { key: 'a', title: 'B', year: null },
+      ]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.enrichMetadataItems([{ key: 'a', title: '   ', year: null }]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(client.enrichMetadataItems([])).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+    });
+  });
+
   it('lists candidates with CSV-native filters, dedupe/order, cap, and filter validation', async () => {
     const client = new FakeCoreClient();
     expect(client.tmdbMatcher).toBeUndefined();
