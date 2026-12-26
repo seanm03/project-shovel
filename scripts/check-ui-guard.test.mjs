@@ -105,6 +105,20 @@ test('allows SVG namespaces and the URI allow-list while flagging remote assets'
   );
 });
 
+test('allows only the approved TMDB image origin inside the uniform CSP meta directive', () => {
+  const approved =
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\'" />';
+  assert.deepEqual(rules(scanSourceFile('web/index.html', approved)), []);
+  const otherOrigin = approved.replace('https://image.tmdb.org', 'https://cdn.example.test');
+  assert.ok(rules(scanSourceFile('web/index.html', otherOrigin)).includes('remote-url'));
+  const wildcard = approved.replace('https://image.tmdb.org', 'https://*.tmdb.org');
+  assert.ok(rules(scanSourceFile('web/index.html', wildcard)).includes('remote-url'));
+  const directiveOnly = '<img src="https://image.tmdb.org/t/p/w500/x.jpg" alt="" />';
+  assert.ok(rules(scanSourceFile('web/index.html', directiveOnly)).includes('remote-url'));
+  const missingDirective = approved.replace("img-src 'self' data: https://image.tmdb.org", "img-src 'self' https://image.tmdb.org");
+  assert.ok(rules(scanSourceFile('web/index.html', missingDirective)).includes('remote-url'));
+});
+
 test('flags privacy, network, logging, and obsolete display names but allows valid labels', () => {
   const ts = "fetch('/api');\nlocalStorage.setItem('a', 'b');\nconsole.log('x');";
   assert.deepEqual(rules(scanSourceFile('web/src/lib/core/http.ts', ts)), [

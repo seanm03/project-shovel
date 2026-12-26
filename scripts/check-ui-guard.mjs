@@ -50,6 +50,21 @@ const TEXT_BASENAMES = new Set(['cargo.lock', '.gitignore', '.gitattributes', 'l
 const PRIVACY_APIS =
   /\b(?:fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|console\.(?:log|debug|info)\s*\(|analytics\b|gtag\b)/;
 const REMOTE_URL = /https?:\/\/[^\s"'`<>)]+/g;
+// ADR 0007 / PD-03 approved CSP image host: allowed only as the exact literal inside
+// the uniform CSP meta img-src directive. Any other origin, wildcard, or asset URL
+// reference still reports `remote-url`.
+const APPROVED_CSP_IMAGE_SOURCE = 'https://image.tmdb.org';
+const APPROVED_CSP_IMAGE_DIRECTIVE = "img-src 'self' data: https://image.tmdb.org";
+const CSP_META_TAG = /http-equiv\s*=\s*["']Content-Security-Policy["']/i;
+
+function isApprovedCspImageSource(line, url, markup) {
+  return (
+    markup &&
+    (url === APPROVED_CSP_IMAGE_SOURCE || url === `${APPROVED_CSP_IMAGE_SOURCE};`) &&
+    line.includes(APPROVED_CSP_IMAGE_DIRECTIVE) &&
+    CSP_META_TAG.test(line)
+  );
+}
 const OBSOLETE_NAMES = [
   'Pick a film for me',
   'Pick for me - Project Shovel',
@@ -337,6 +352,9 @@ function scanCommonText(file, lines, findings, rawLines, { markup = false, offse
     if (!allowUriRegex && !allows('remote-url')) {
       for (const match of line.matchAll(REMOTE_URL)) {
         if (match[0].startsWith('http://www.w3.org/')) {
+          continue;
+        }
+        if (isApprovedCspImageSource(line, match[0], markup)) {
           continue;
         }
         findings.push(makeFinding(file, globalIndex + 1, 'remote-url', { detail: match[0] }));
