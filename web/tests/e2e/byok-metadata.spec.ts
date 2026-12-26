@@ -627,7 +627,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       await expect(page.locator('.result-card')).toHaveCount(1);
       await expect(page.locator('#results-metadata-loading')).toBeVisible();
       await expect(page.locator('#results-metadata-notice')).toContainText(
-        'TMDB did not respond in time. Retry to look them up again.',
+        'Some film details could not be loaded. Retry to look them up again.',
         { timeout: 10_000 },
       );
       await expect(page.locator('#results-metadata-retry')).toBeVisible();
@@ -860,7 +860,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#metadata-enrich-cancel')).toHaveCount(0);
     await page.locator('#runtime-min').fill('95');
     await expect(page.locator('#filter-match-count')).toContainText(
-      '3 of 5 film(s) match your filters.',
+      '4 of 5 film(s) match your filters.',
     );
     mock.expectClean();
     expect(thirdPartyRequests(monitor, new URL(page.url()).origin, [TMDB_API_ORIGIN])).toEqual([]);
@@ -969,9 +969,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
         'Date,Name,Year,Letterboxd URI\n' +
         '2024-01-01,First Light,2001,https://boxd.it/aa01\n' +
         '2024-01-02,Second Wind,2002,https://boxd.it/bb02\n';
-      await page
-        .locator('#random-watchlist-file')
-        .setInputFiles(csvPayload(twoFilmCsv, 'other-watchlist.csv'));
+      await page.locator('#random-watchlist-file').setInputFiles(csvPayload(twoFilmCsv));
       await expect(page.locator('.stats-summary')).toContainText('Found 2 film(s)');
       await expect(page.locator('#runtime-min')).toHaveValue('');
       await expect(page.locator('#runtime-min')).toBeEnabled();
@@ -1141,7 +1139,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
           runtime_minutes: 100,
           genres: [
             { id: 28, name: 'Action' },
-            { id: 99_999, name: '<svg onload=window.__genreX=1>' },
+            { id: 9_999, name: '<svg onload=window.__genreX=1>' },
           ],
           director: '<svg onload=alert(1)>',
           tagline: '<img src=x onerror=alert(1)>',

@@ -1737,7 +1737,6 @@
                     placeholder="Any"
                     value={runtimeMin ?? ''}
                     oninput={updateRuntimeMin}
-                    onchange={updateRuntimeMin}
                     disabled={!runtimeControlsEnabled}
                     aria-invalid={fieldError('runtime-min') ? 'true' : undefined}
                     aria-describedby={fieldError('runtime-min') ? 'runtime-hint runtime-min-error' : 'runtime-hint'}
@@ -1757,7 +1756,6 @@
                     placeholder="Any"
                     value={runtimeMax ?? ''}
                     oninput={updateRuntimeMax}
-                    onchange={updateRuntimeMax}
                     disabled={!runtimeControlsEnabled}
                     aria-invalid={fieldError('runtime-max') ? 'true' : undefined}
                     aria-describedby={fieldError('runtime-max') ? 'runtime-hint runtime-max-error' : 'runtime-hint'}
