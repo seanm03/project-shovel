@@ -4,9 +4,10 @@ A small, unofficial, browser-only toolkit for working with a CSV export of your
 own film list. It contains two static pages:
 
 * **Random Movie Picker** - choose one to ten films at random from a single CSV
-  file, with optional year filters and, only when opt-in HTTP metadata is
-  enabled, runtime and genre filters plus optional TMDB posters, director, and
-  tagline for the picked films.
+  file, with optional year filters. TMDB posters, director, optional tagline,
+  and runtime/genre filters are available in the default build when you enter
+  your own TMDB API Read Access Token (memory-only), or in opt-in HTTP mode when
+  an operator enables the server-side metadata service.
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
   which films appear in at least a chosen number of them.
 
@@ -23,43 +24,92 @@ mark, hero art, and deterministic typographic poster placeholders are original.
 ## Privacy
 
 The default static build runs entirely in your browser: files are read and
-processed in memory by a Rust core compiled to WebAssembly. Nothing is
-uploaded, stored, or sent to any third party. There are no accounts, no
-database, no analytics, and no third-party scripts. Fonts and visual assets are
-self-hosted from the same origin, so the default site makes no third-party
-font, CDN, or image requests.
+processed in memory by a Rust core compiled to WebAssembly. Uploaded CSV files
+are never sent to Project Shovel or any server. There are no accounts, no
+database, no analytics, no third-party scripts, and no storage APIs. Fonts and
+visual assets are self-hosted from the same origin. Without a TMDB token the
+default site makes no external requests at all, and CSV-only picking and export
+remain fully usable.
 
-Two capabilities are explicit opt-ins and are inactive by default:
+### Optional TMDB metadata (BYOK on default GitHub Pages)
+
+TMDB posters, director, optional tagline, and Runtime/Genres filters are
+optional. In the default GitHub Pages/WASM build they work only after you paste
+your own TMDB **API Read Access Token** into the Random Movie Picker's password
+field:
+
+* **Your token stays in page memory only.** It is never stored
+  (`localStorage`, `sessionStorage`, IndexedDB, cookies), logged, rendered,
+  exported, or placed in a URL. It is sent only to `https://api.themoviedb.org`
+  as an `Authorization: Bearer` header (never an `api_key` query parameter).
+  The input clears on submit, and **Clear key** wipes the token and metadata
+  state. Project Shovel provides no TMDB credential; the token is tied to your
+  own TMDB account and rate limit. Any script running on the page (for example
+  through an XSS flaw) could read a token held in memory while it is active, so
+  use your own token and clear it when finished.
+* **Automatic picked-film enrichment.** Once a token is accepted, picking 1-10
+  films automatically sends only those picked titles and years directly from
+  your browser to TMDb, then loads posters from the TMDB CDN
+  (`https://image.tmdb.org`). Posters, director, and non-empty taglines render
+  on matches; unmatched films, invalid posters, and failed image loads keep the
+  deterministic typographic `FilmPoster`.
+* **Lazy Runtime/Genres enrichment.** Runtime and genre controls stay disabled
+  until a token is active. The first valid Runtime or Genres change lists CSV
+  candidates locally after your CSV-native filters (such as year), then sends
+  up to 250 candidate titles and years from your browser directly to TMDb in
+  batches of up to 25 (at most 4 concurrent requests, 4-second timeout each).
+  If more than 250 candidates match, no TMDb request is sent and the UI asks you
+  to narrow filters. Cancellation, retry, and CSV-filter changes clear or resume
+  candidate metadata safely; picks and export still work without metadata.
+* **Memory-only and no logging.** Metadata lives only in memory for the current
+  page/watchlist and is cleared on file change, Clear key, or unmount. There is
+  no shared cache, database, or persistent storage, and Project Shovel does not
+  log your token, titles, years, or requests. Direct requests and poster loads
+  expose your IP address, token (in the header), and the queried titles/years
+  or chosen poster to TMDb and its CDN. TMDb's privacy policy and API terms
+  apply to that processing; caching TMDb content beyond six months is not
+  permitted and this project keeps none. See
+  [docs/provenance.md](docs/provenance.md) and
+  [web/public/licenses/TMDB.txt](web/public/licenses/TMDB.txt) for TMDB
+  attribution and terms.
+* **Exact CSP.** All four pages allow connections only to the same origin and
+  `https://api.themoviedb.org` (`connect-src 'self' https://api.themoviedb.org`)
+  and images only from the same origin, `data:`, and
+  `https://image.tmdb.org` (`img-src 'self' data: https://image.tmdb.org`). No
+  wildcards, remote fonts, remote scripts, or other external origins are
+  allowed.
+
+A Cloudflare Worker or other credential-holding proxy was considered and
+rejected: Project Shovel has no proxy, no Worker, no `VITE_METADATA_PROXY_URL`,
+and no project TMDB API credential. No TMDB data, metadata corpus, or poster
+images are bundled.
+
+### Opt-in HTTP modes (operator-run API)
 
 * **HTTP core mode** (`VITE_CORE_MODE=http`, operator-run same-origin API):
   uploading sends the CSV file to the configured API for in-memory processing.
   See [docs/http-mode.md](docs/http-mode.md).
-* **TMDB metadata** (HTTP mode only, when the operator enables
-  `API_METADATA_ENABLED` and configures a server-side TMDB credential): two
-  separate per-session opt-ins.
-  * The *results opt-in* sends only the titles and years of the 1-10 picked
-    films through the same-origin API to TMDB and loads poster images from the
-    TMDB CDN (`https://image.tmdb.org`) after you opt in.
-  * The *filter opt-in* applies CSV-native filters (such as year) first, then
-    sends those candidate titles and years (up to the configured cap, default
-    250) through the same-origin API to TMDB so runtime and genre filters can
-    be applied.
-  * Metadata calls stay same-origin (`connect-src 'self'` is unchanged); the
-    browser never holds a TMDB token. Nothing is stored or logged and no
-    shared cache is kept: the browser metadata map lives only in memory and is
-    cleared when the file changes or is removed. Poster image loads expose your
-    IP address and the selected poster to TMDB's CDN. See
-    [docs/provenance.md](docs/provenance.md) and
-    [web/public/licenses/TMDB.txt](web/public/licenses/TMDB.txt) for TMDB
-    attribution and terms.
+* **HTTP TMDB metadata** (same HTTP mode, only when the operator enables
+  `API_METADATA_ENABLED` and configures a server-side TMDB credential): the
+  UI uses the same automatic behavior, without a key panel. Picked films'
+  titles/years are sent through the same-origin `POST /api/v1/metadata/enrich`
+  to TMDb; Runtime/Genres lazily enrich up to 250 candidates through the same
+  endpoint. The browser holds no TMDB token in HTTP mode, and calls remain
+  same-origin (the shipped CSP permits the extra TMDb API origin only for the
+  default BYOK transport). Nothing is stored or logged and no shared cache is
+  kept. See [docs/http-mode.md](docs/http-mode.md) for the endpoint contract,
+  limits, configuration, and operator hardening.
 
 ## Repository layout
 
 * `crates/core` - Rust core: CSV parsing, validation, canonical matching,
-  filtering, sampling, and overlap. No `unsafe` code.
-* `crates/wasm` - `wasm-bindgen` boundary that exposes the core as JSON.
+  filtering, sampling, overlap, and shared strict TMDb matching/metadata
+  candidate selection. No `unsafe` code.
+* `crates/wasm` - `wasm-bindgen` boundary that exposes the core as JSON,
+  including additive metadata-aware count/pick, candidate listing, and TMDb
+  matcher helpers used by the default BYOK transport.
 * `crates/api` - optional, un-deployed Axum HTTP adapter for same-origin HTTP
-  mode and the opt-in TMDB metadata endpoint.
+  mode and the opt-in server-side TMDB metadata endpoint.
 * `web/` - Svelte 5 + Vite static site (`/random/`, `/group/`, landing page).
 * `fixtures/csv/` - synthetic CSV fixtures shared by Rust, Vitest, and
   Playwright tests.
@@ -79,19 +129,24 @@ Rust and WebAssembly are compiled and tested only in GitHub Actions. Push a
 branch, open a draft pull request, or run the `ci` workflow manually; the
 `bootstrap-lockfile` workflow generates `Cargo.lock` whenever manifests change.
 
-Tests never call the live TMDB API: Rust API tests use a mocked transport and
-Playwright metadata tests intercept same-origin `/api/v1/...` and
-`https://image.tmdb.org` requests. No TMDB token is needed for development or
-CI.
+Tests never call the live TMDB API: Rust tests use mocked transports, and
+Playwright metadata tests intercept and validate requests to
+`https://api.themoviedb.org/**`, the same-origin `/api/v1/...` endpoints, and
+`https://image.tmdb.org/**` with a fake test token and deterministic mock JSON.
+No real TMDB token is needed for development or CI, and no real token may be
+committed, logged, or placed in fixtures.
 
 The optional Axum API adapter (`crates/api`) is un-deployed and opt-in. It is
 never required for normal development, and when enabled it is consumed
-same-origin only so `connect-src 'self'` stays intact. It also serves the
+same-origin only, making no direct TMDb browser calls. It also serves the
 opt-in `POST /api/v1/metadata/enrich` endpoint, which stays disabled until the
 operator sets `API_METADATA_ENABLED=true` and a server-side TMDB credential
-(`TMDB_READ_ACCESS_TOKEN`, with `TMDB_API_KEY` as a fallback). See
-[docs/http-mode.md](docs/http-mode.md) for the supported topology,
-configuration, endpoint contract, and manual smoke steps.
+(`TMDB_READ_ACCESS_TOKEN`, with `TMDB_API_KEY` as a fallback). HTTP mode uses
+the same automatic metadata behavior without a key panel; the shipped CSP
+allows `https://api.themoviedb.org` connections for the BYOK browser transport
+and `https://image.tmdb.org` images, while HTTP mode itself still calls only
+same-origin `/api/v1/...`. See [docs/http-mode.md](docs/http-mode.md) for the
+supported topology, configuration, endpoint contract, and manual smoke steps.
 
 ## License
 
@@ -107,7 +162,9 @@ at `web/public/licenses/OFL-1.1.txt` (served under `<base>/licenses/`).
 TMDB attribution assets are also separate from the MIT license:
 `web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Primary
 short (blue)" SVG, and `web/public/licenses/TMDB.txt` records the required
-notice, source, and terms. No TMDB data or poster images are bundled; TMDB
-lookups and poster loads happen only in the opt-in HTTP metadata mode, and
-TMDB and the TMDB logo are trademarks/service marks of The Movie Database
-(TMDB), operated by TiVo Platform Technologies LLC.
+notice, source, and terms. No TMDB data, metadata corpus, or poster images are
+bundled; live TMDB lookups and poster loads happen only in the default BYOK
+flow after a visitor supplies their own memory-only token, or in opt-in HTTP
+metadata mode when an operator enables the server-side service. No project
+TMDB credential is included, and TMDB and the TMDB logo are trademarks/service
+marks of The Movie Database (TMDB), operated by TiVo Platform Technologies LLC.

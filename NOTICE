@@ -19,14 +19,30 @@ images, or TMDB-derived corpus are bundled with this project. Users supply
 their own CSV export files; in the default static build uploads are processed
 in memory and are not persisted or sent to third parties. The default static
 frontend self-hosts its fonts and assets with no third-party font, script, or
-CDN requests.
+CDN requests. Without a visitor-supplied TMDB token, the default static build
+makes no third-party requests.
 
-Optional runtime TMDB lookups (opt-in, self-hosted HTTP mode only): when an
-operator enables the HTTP metadata service and a user explicitly opts in,
-selected film titles and years are sent through the same-origin API to TMDB,
-and poster images load from the TMDB CDN (https://image.tmdb.org). The default
-static build, GitHub Pages deployment, and CI make no TMDB requests and need no
-TMDB credential. See docs/http-mode.md and docs/provenance.md.
+Optional runtime TMDB lookups:
+
+* **Default GitHub Pages BYOK (visitor-supplied token):** a visitor may enter
+  their own TMDB API Read Access Token into the Random Movie Picker key panel.
+  The token is held only in page memory, never stored, logged, rendered, or put
+  in a URL, and is sent only as an `Authorization: Bearer` header directly from
+  the browser to the allowlisted TMDB v3 API endpoints
+  (https://api.themoviedb.org). With an active key, picked film titles/years
+  (1-10) are sent automatically and Runtime/Genres lazily enrich up to 250
+  candidate titles/years; poster images load from the TMDB CDN
+  (https://image.tmdb.org). Project Shovel provides no TMDB credential, proxy,
+  Worker, or shared cache; no TMDB data or posters are stored or rehosted.
+* **Opt-in HTTP mode (operator-run API):** when an operator enables the
+  server-side HTTP metadata service, selected film titles and years are sent
+  through the same-origin `POST /api/v1/metadata/enrich` endpoint to TMDB, and
+  poster images load from the TMDB CDN. Metadata is memory-only and no token
+  is held by the browser in this mode.
+
+The default no-key GitHub Pages deployment and automated CI/tests make no live
+TMDB requests and need no TMDB credential; tests use mocked transports and a
+fake token. See docs/http-mode.md and docs/provenance.md.
 
 "This website uses TMDB and the TMDB APIs but is not endorsed, certified, or
 otherwise approved by TMDB."
@@ -41,11 +57,26 @@ commercial use requires a separate written agreement with TMDB.
 
 - TMDB attribution logo: web/public/assets/tmdb-logo.svg is the unmodified
   official TMDB "Primary short (blue)" SVG from
-  https://www.themoviedb.org/about/logos-attribution (retrieved and re-checked
-  2026-12-25). It is self-hosted, not covered by this project's MIT license,
-  and no remote logo is loaded.
+  https://www.themoviedb.org/about/logos-attribution (retrieved 2026-12-25;
+  re-checked 2026-12-26). It is self-hosted, not covered by this project's MIT
+  license, and no remote logo is loaded.
 - Attribution and terms record: web/public/licenses/TMDB.txt (served at
   /licenses/TMDB.txt under the deployed base path).
+- Terms re-check (2026-12-26): re-fetched the public API Terms of Use
+  (https://www.themoviedb.org/api-terms-of-use), Logos & Attribution
+  (https://www.themoviedb.org/about/logos-attribution), developer FAQ
+  (https://developer.themoviedb.org/docs/faq), Rate Limiting
+  (https://developer.themoviedb.org/docs/rate-limiting), Image Basics
+  (https://developer.themoviedb.org/docs/image-basics), and Privacy Policy
+  (https://www.themoviedb.org/privacy-policy). Confirmed: the required notice
+  wording above, unmodified approved TMDB logo placed less prominently than
+  the Project Shovel mark, non-commercial use with a separate written agreement
+  required for commercial use, no derivatives or ML/AI use, no caching beyond
+  six months (this project keeps no cache/storage), respect for HTTP 429 with
+  roughly 40 requests/second upper range, image URLs under
+  https://image.tmdb.org/t/p/, and TMDb API usage/IP data collection under its
+  privacy policy. No material conflict with the memory-only BYOK or opt-in
+  HTTP architecture was found; ship-date owner re-confirmation remains WI-05.
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not

@@ -1,21 +1,29 @@
 # Opt-in HTTP Core Mode
 
 Project Shovel ships as a static, browser-only site: the default `wasm` core mode runs
-the Rust core in the browser and requires no server. The optional Axum adapter in
-`crates/api` is an **opt-in, un-deployed** alternative. It is never required for normal
-development, tests, or deployment, and the default build makes no network requests with
-user data.
+the Rust core in the browser and requires no server. In the default GitHub Pages build,
+the Random Movie Picker also offers optional bring-your-own-key (BYOK) TMDB metadata:
+without a visitor-supplied token it makes no external requests, and with a visitor's own
+memory-only token it calls only the exact allowlisted `https://api.themoviedb.org`
+endpoints directly. The optional Axum adapter in `crates/api` is an **opt-in,
+un-deployed** alternative. It is never required for normal development, tests, or
+deployment.
 
-HTTP mode can additionally expose an opt-in TMDB metadata service
+HTTP mode can additionally expose an operator-configured TMDB metadata service
 (`POST /api/v1/metadata/enrich`). The metadata service is disabled by default: it
 activates only when the operator sets `API_METADATA_ENABLED=true` and a server-side TMDB
-credential. The default static/WASM build never calls the metadata endpoint and never
-makes TMDB requests.
+credential. HTTP mode uses the same automatic metadata UI without a key panel and makes
+no direct browser TMDb API calls; its browser requests stay same-origin `/api/v1/...`.
+No `VITE_METADATA_PROXY_URL`, Cloudflare Worker, or project-held client credential is
+used. The default static/WASM build never calls the HTTP metadata endpoint; its BYOK
+path is separate and requires a visitor token.
 
 ## Same-origin topology only
 
-Every page ships a strict CSP with `connect-src 'self'`. HTTP mode is therefore supported
-only when the browser and the API share one origin:
+Every page ships a strict CSP with `connect-src 'self' https://api.themoviedb.org`
+(exact, all four pages). The `https://api.themoviedb.org` connection allowance exists
+solely for the default BYOK metadata transport module; HTTP mode itself still requires
+the browser and the API to share one origin and calls only same-origin `/api/v1/...`:
 
 * **Local development**: the Vite dev server proxies `/api` to the API on
   `http://127.0.0.1:3000`, so requests stay same-origin even though the two processes use
@@ -24,18 +32,21 @@ only when the browser and the API share one origin:
   proxy that maps `/api/` to the API process.
 
 A cross-origin `VITE_API_BASE_URL` (for example `http://127.0.0.1:3000` from a page served
-on another port) is **not supported**: the browser blocks the request under
-`connect-src 'self'`. Supporting it would require relaxing the shipped CSP and adding an
-exact origin to `API_ALLOWED_ORIGINS`; that is an explicit, out-of-scope deployment choice,
-not a documented example.
+on another port) is **not supported**: the browser blocks it under the exact CSP. The
+shipped CSP allows only the exact `https://api.themoviedb.org` connection origin for the
+single BYOK metadata transport module, not arbitrary API targets or wildcards; a
+different API origin would require an explicit, out-of-scope deployment change to both
+CSP and `API_ALLOWED_ORIGINS`.
 
-Opt-in metadata keeps the same topology. The browser calls only the same-origin
+In HTTP mode, the browser calls only the same-origin
 `POST /api/v1/metadata/enrich`; the API process (not the browser) calls
-`https://api.themoviedb.org/3` over HTTPS. Poster images are the single approved external
-browser origin: all four HTML pages and the test CSP constant carry the uniform policy
-`img-src 'self' data: https://image.tmdb.org`, while `connect-src 'self'`, `worker-src
-'self'`, and every other directive stay byte-identical. No wildcard origin, remote font,
-remote script, or inline style/script is added.
+`https://api.themoviedb.org/3` over HTTPS. The default BYOK path (GitHub Pages/WASM) is
+separate: it calls the exact allowlisted TMDb API endpoints directly with the visitor's
+memory-only Bearer token. All four HTML pages and the test CSP constant carry the exact
+uniform policies `img-src 'self' data: https://image.tmdb.org` and `connect-src 'self'
+https://api.themoviedb.org`, while `worker-src 'self'`, `default-src 'self'`, and every
+other directive stay byte-identical. No wildcard origin, remote font, remote script, or
+inline style/script is added.
 
 ## Local development
 
@@ -129,42 +140,54 @@ metadata-aware filter matching. Malformed or oversized content returns `INVALID_
 
 `GET /api/v1/capabilities` includes a `metadata` object with `enabled`, `max_films`,
 `batch_size`, `concurrency`, and `upstream_timeout_seconds`. The static WASM and fake
-adapters omit it, so the metadata opt-ins and Runtime/Genres controls stay hidden in the
-default build.
+adapters omit this server capability: the default WASM build drives BYOK metadata from
+the visitor's token instead (key panel and automatic/lazy flows), while the local fake
+adapter has no TMDb matcher and hides metadata controls. In HTTP mode with metadata
+disabled/unreachable, the UI shows a muted explanation and never silently returns zero
+matches. There is no `VITE_METADATA_PROXY_URL` and no Cloudflare Worker or project TMDB
+credential; BYOK requires no new environment variables.
 
 Request-body, field, and row caps, a concurrency limit, rate limiting, request timeouts,
 `credentials: 'omit'`/`cache: 'no-store'`, and static-allowlist request logging are
 implemented in `crates/api` and `web/src/lib/core/http.ts`.
 
 Design rationale (tracked summary): the adapter is an un-deployed opt-in alternative so the
-static WASM site remains the default and requires no server. Supporting only same-origin
-requests through the Vite dev/preview proxy or a production reverse proxy keeps the shipped
-CSP `connect-src 'self'` unchanged; cross-origin browser calls were rejected because they
-would require relaxing that policy and adding an origin allowlist. Body/field/row caps,
-concurrency, rate limiting, timeout envelopes, `credentials: 'omit'`, `cache: 'no-store'`,
-and static-allowlist logging bound resource use and avoid logging user data. The full
-decision record is kept locally (gitignored) as ADR 0002 under `docs/decisions/`; this
-summary is the tracked reference.
+static WASM site remains the default and requires no server. HTTP mode supports only
+same-origin API requests through the Vite dev/preview proxy or a production reverse proxy;
+the shipped CSP's exact `connect-src 'self' https://api.themoviedb.org` allowance is
+reserved for the single default-build BYOK transport module, so HTTP mode still makes no
+direct browser TMDb API calls and all other cross-origin API targets remain rejected.
+Body/field/row caps, concurrency, rate limiting, timeout envelopes, `credentials: 'omit'`,
+`cache: 'no-store'`, and static-allowlist logging bound resource use and avoid logging user
+data. The full decision record is kept locally (gitignored) as ADR 0002 (amended by ADR
+0007 and ADR 0009) under `docs/decisions/`; this summary is the tracked reference.
 
 ## Opt-in TMDB metadata
 
-Metadata enrichment is available only in opt-in HTTP mode when the operator enables it.
-The UI exposes two independent per-session checkboxes and never enables either by default:
+HTTP-mode metadata enrichment is available only when the operator enables
+`API_METADATA_ENABLED` and a server-side TMDB credential. The UI is aligned with the
+default BYOK build: there are no per-session opt-in checkboxes and no key panel in HTTP
+mode. When metadata is active:
 
-* **Results opt-in** (Random Movie Picker results): sends only the titles and years of the
-  1-10 picked films (opaque dedupe keys) to `POST /api/v1/metadata/enrich` with
-  `options={"keys":[...]}`. Posters, director, runtime, and a non-empty tagline are shown
-  when the film matches exactly; otherwise the deterministic typographic poster and
-  CSV-only text remain.
-* **Filter opt-in** (Random Movie Picker filters): first applies CSV-native filters
-  (`year_from`, `year_to`, `decades`, and the dormant `title_contains`) server-side, then
-  checks the candidate count against `API_METADATA_MAX_FILMS` and enriches candidates in
-  pages of `API_METADATA_BATCH_SIZE` (or a smaller requested `limit`) with
-  `options={"filters":{...},"offset":0,"limit":25}`. Runtime and genre filters unlock only
-  after the candidate set is enriched; the match summary shows matched, ambiguous, year
-  mismatch, unmatched, and error counts. Enrichment is progressive and cancellable,
-  resumes from the next offset on retry, and clears runtime/genre selections when a
-  failure or narrowing invalidates the candidate metadata.
+* **Automatic results enrichment** (Random Movie Picker results): picking 1-10 films
+  automatically sends only those picked titles and years (opaque dedupe keys) to
+  `POST /api/v1/metadata/enrich` with `options={"keys":[...]}`. Posters, director,
+  runtime, and a non-empty tagline are shown on exact matches; otherwise the
+  deterministic typographic poster and CSV-only text remain.
+* **Lazy filter enrichment** (Random Movie Picker filters): Runtime and genre controls
+  are available when metadata is enabled; the first valid Runtime/Genres change applies
+  CSV-native filters (`year_from`, `year_to`, `decades`, and the dormant `title_contains`)
+  server-side, checks the candidate count against `API_METADATA_MAX_FILMS`, and enriches
+  candidates in pages of `API_METADATA_BATCH_SIZE` (or a smaller requested `limit`) with
+  `options={"filters":{...},"offset":0,"limit":25}`. CSV-native filter changes abort,
+  clear, debounce, and re-run enrichment while preserving pending selections and blocking
+  Pick until the candidate set is complete. Runtime and genre filters unlock only after
+  candidates are enriched; the match summary shows matched, ambiguous, year mismatch,
+  unmatched, and error counts. Enrichment is progressive and cancellable, resumes from the
+  next offset on retry, and clears runtime/genre selections when a failure or narrowing
+  invalidates the candidate metadata. Above 250 candidates the API returns 422
+  `METADATA_LIMIT_EXCEEDED` and the UI clears selections and asks the user to narrow
+  filters.
 
 ### Endpoint contract
 
@@ -268,9 +291,13 @@ titles, keys, or tokens.
 * Poster `<img>` loads go directly from the browser to `https://image.tmdb.org` with
   `referrerpolicy="no-referrer"`, `alt=""`, `decoding="async"`, and lazy loading except
   the first card. This exposes the user's IP address and the chosen poster to TMDB's CDN
-  and happens only after explicit opt-in. On image error the deterministic `FilmPoster`
+  when HTTP metadata is enabled and used. On image error the deterministic `FilmPoster`
   fallback renders. Metadata is rendered as escaped text nodes (`dir="auto"`,
   `overflow-wrap: anywhere`), never HTML.
+* HTTP mode makes no direct browser TMDb API calls and holds no browser token. The
+  default GitHub Pages BYOK path and its visitor-supplied memory-only Bearer token are
+  documented in the README/SECURITY threat model and local ADR 0009; its exact
+  `connect-src 'self' https://api.themoviedb.org` allowance is not used by HTTP mode.
 
 ### Operator guidance (abuse, rate limits, terms)
 
@@ -304,15 +331,20 @@ $env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
 1. Copy `web/.env.http.example` to `web/.env.http.local`, then run
    `npm --prefix web run dev:http` (or build with `VITE_CORE_MODE=http` and run
    `npm --prefix web run preview:http`).
-2. Upload a representative watchlist CSV; confirm the default flow shows no metadata
-   controls until the checkboxes are enabled.
-3. Tick the results opt-in, pick 1-10 films, and verify posters, director, optional
-   tagline, deterministic fallback for unmatched films and failed images, and no console
-   CSP violations.
-4. Tick the filter opt-in and verify progressive batches, cancel/retry from the next
-   offset, the 250-candidate limit guidance, runtime/genres filters, and match summary.
-5. Confirm the default static build still shows no metadata controls, makes no external
-   requests, and renders no result images.
+2. Upload a representative watchlist CSV; confirm there is no BYOK key panel and no
+   opt-in checkbox in HTTP mode, and that metadata is active automatically once
+   capabilities report it enabled.
+3. Pick 1-10 films and verify automatic posters, director, optional tagline,
+   deterministic fallback for unmatched films and failed images, and no console CSP
+   violations.
+4. Change Runtime or Genres and verify automatic lazy enrichment in progressive batches,
+   cancel/retry from the next offset, the 250-candidate limit guidance, runtime/genres
+   filters, match summary, and the same-origin `/api/v1/metadata/enrich` multipart
+   requests (no direct browser TMDb calls).
+5. Confirm the default static GitHub Pages/WASM build shows the BYOK key panel, makes no
+   external requests without a key, and renders no result images; with a visitor key it
+   uses only the allowlisted direct TMDb endpoints. Complete the manual BYOK smoke in
+   `docs/launch-checklist.md` separately.
 
 ### `title_contains` status
 
@@ -325,8 +357,12 @@ filters.
 ## Privacy and CSP
 
 HTTP mode is opt-in: only a build configured with `VITE_CORE_MODE=http` sends uploads to
-the configured API. The static WASM and fake builds never send files off the browser and
-never expose metadata controls. The shipped CSP keeps `connect-src 'self'` and
-`worker-src 'self'` byte-identical across all four HTML pages; the only external origin is
-the uniform `img-src 'self' data: https://image.tmdb.org` allowance for opt-in poster
-images. TMDB tokens and upstream calls stay in the API process.
+the configured API. The static WASM and fake builds never send files off the browser;
+the fake adapter hides metadata controls, and the default WASM build makes no external
+requests without a visitor-supplied BYOK token. The shipped CSP is uniform across all
+four HTML pages: exact `connect-src 'self' https://api.themoviedb.org` (only the BYOK
+transport module may use the TMDb API origin), exact `img-src 'self' data:
+https://image.tmdb.org` for TMDB poster images, and `worker-src 'self'` unchanged. In
+HTTP mode, uploads, metadata titles/keys, and upstream calls stay same-origin, and the
+TMDB credential stays in the API process. No `VITE_METADATA_PROXY_URL`, Cloudflare
+Worker, or project client credential exists.

@@ -10,11 +10,10 @@ Local logo asset: web/public/assets/tmdb-logo.svg
   - The official TMDB "Primary short (blue)" SVG, unmodified, downloaded from
     https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg
   - Self-hosted; no remote logo is loaded. Not covered by Project Shovel's MIT license.
-Notice and logo retrieved/re-checked: 2026-12-25
+Notice and logo retrieved 2026-12-25; terms and logo re-checked 2026-12-26.
 
-Metadata is optional (opt-in) and available only in self-hosted HTTP mode when the operator enables the metadata service.
-No TMDB token, key, or other credential is included in this repository or shipped to the browser.
-Poster images are loaded from the TMDB image CDN (https://image.tmdb.org) only after explicit opt-in; no TMDB data is bundled, rehosted, or stored by this project.
+Metadata is optional. In the default GitHub Pages build it is available only after a visitor enters their own TMDB API Read Access Token, which stays in page memory only and is sent only as an Authorization: Bearer header directly to the allowlisted TMDB API endpoints (https://api.themoviedb.org). In self-hosted HTTP mode it is available only when the operator enables the server-side metadata service. No project TMDB token, key, or other credential is included in this repository, shipped to the browser, or held by a project proxy.
+Poster images are loaded from the TMDB image CDN (https://image.tmdb.org) only after a visitor supplies their own token or HTTP metadata is enabled; no TMDB data is bundled, rehosted, or stored by this project, and metadata is kept in memory only.
 
 TMDB and the TMDB logo are trademarks/service marks of The Movie Database (TMDB), operated by TiVo Platform Technologies LLC.
 Project Shovel is independent and unofficial and is not affiliated with, endorsed, certified, or otherwise approved by TMDB.

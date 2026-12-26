@@ -41,43 +41,69 @@ limited to visual conventions and does not copy any protected expression.
 * No real user watchlists, usernames, or Letterboxd demo data. All fixtures in
   `fixtures/csv/` are synthetic.
 
-## Opt-in TMDB metadata (HTTP mode only)
+## TMDB metadata (default GitHub Pages BYOK + opt-in HTTP mode)
 
-The default static/WASM/GitHub Pages build, the local fake adapter, and the Group
-Watchlist Picker remain CSV-only: no film metadata or poster images are bundled or
-fetched. Displayed data stays limited to the CSV title and year, a validated
-Letterboxd link, CSV-derived counts, the uploaded filename, and user-entered
-participant labels. The typographic poster placeholders and monograms remain
-original, generated locally from a finite decorative palette whose hash uses only
-the visible title and year; palettes never represent genre, rating, or metadata.
+The local fake adapter and the Group Watchlist Picker remain CSV-only: no film
+metadata or poster images are bundled or fetched. Displayed data stays limited
+to the CSV title and year, a validated Letterboxd link, CSV-derived counts, the
+uploaded filename, and user-entered participant labels. The typographic poster
+placeholders and monograms remain original, generated locally from a finite
+decorative palette whose hash uses only the visible title and year; palettes
+never represent genre, rating, or metadata.
 
-In opt-in HTTP mode only, the owner-confirmed TMDB enrichment path (local ADR
-0007) may return live, per-request metadata:
+In the default static/WASM/GitHub Pages build, the Random Movie Picker offers
+optional bring-your-own-key (BYOK) TMDB metadata (local ADR 0009, 2026-12-26,
+superseding ADR 0007's HTTP-mode-only restriction). Without a visitor token, no
+film metadata or poster images are fetched and no external requests are made.
+The visitor supplies their own TMDB API Read Access Token, which lives only in
+page memory (never stored, logged, rendered, or placed in URLs) and is sent
+only as `Authorization: Bearer` directly from the browser to the exact
+allowlisted `https://api.themoviedb.org/3/configuration`,
+`/3/search/movie`, and `/3/movie/{id}` GET endpoints. A Cloudflare Worker proxy,
+project-held TMDB credential, `VITE_METADATA_PROXY_URL`, and bundled corpus were
+rejected. Opt-in HTTP mode (ADR 0007) keeps its same-origin operator-run API and
+server-side credential and is unchanged in transport; the UI uses the same
+automatic behavior without a key panel.
+
+Both metadata paths share strict matching and bounded fields:
 
 * **No bundled corpus.** No TMDB-derived index, dataset, corpus, or poster images
   are stored in, generated at build time for, or rehosted by this repository. No
-  film metadata or poster images are taken from Toolboxd or Letterboxd.
-* **Live lookup only.** The browser calls only the same-origin
-  `POST /api/v1/metadata/enrich`; the operator-run API process calls the TMDB API
-  v3 (`https://api.themoviedb.org/3`) per request for picked keys or filtered
-  candidates after explicit two-tier opt-in. Matching is strict (exact
-  normalized title plus exact release year) and returns only `tmdb_id`, runtime,
-  genres (19 official TMDB movie genre IDs), first credited director, optional
-  tagline, and poster URLs. No synopsis, ratings, IMDb/TMDB detail links, or
-  metadata CSV export columns are added; Group results keep placeholder posters.
+  film metadata or poster images are taken from Toolboxd or Letterboxd. No new
+  browser runtime dependency is added for BYOK; the transport is native `fetch`.
+* **Live lookup only.** BYOK calls TMDb directly with the visitor's token;
+  HTTP mode calls only the same-origin `POST /api/v1/metadata/enrich` and the
+  operator-run API process calls TMDb. In BYOK, picks automatically send only
+  the 1-10 picked titles/years; Runtime/Genres lazily send up to 250 candidate
+  titles/years after CSV-native filters (above 250, no request is sent). Matching
+  is shared in `crates/core` (strict exact normalized title plus exact release
+  year; no fuzzy or ±1-year match) and returns only `tmdb_id`, runtime, genres
+  (19 official TMDB movie genre IDs), first credited director, optional tagline,
+  and poster URLs. No synopsis, ratings, IMDb/TMDB detail links, or metadata CSV
+  export columns are added; Group results keep placeholder posters.
 * **Memory-only.** Metadata is kept only in memory for the current request and
-  the current browser watchlist (cleared on file change/remove/unmount). There is
-  no server shared cache, database, or browser storage, and titles/keys/tokens are
-  never logged. TMDB terms allow caching for at most six months; this project
-  keeps none.
-* **Poster URLs and CSP.** Poster URLs are constructed server-side under
-  `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`) and validated
-  again in the browser; poster bytes are never proxied or rehosted. After opt-in,
-  the browser loads poster images directly from TMDB's CDN, which exposes the
-  user's IP address and the chosen poster to TMDB. The uniform CSP
-  `img-src 'self' data: https://image.tmdb.org` is the only external origin
-  allowed; `connect-src 'self'` and `worker-src 'self'` are unchanged. On image
-  error, the original deterministic poster renders.
+  the current browser watchlist (cleared on file change/remove/unmount/Clear
+  key). There is no server shared cache, database, service-worker cache, or
+  browser storage, and titles/keys/tokens are never logged. TMDb API requests
+  and poster loads go from the visitor's browser to TMDb/its CDN, exposing the
+  visitor's IP address, the Bearer token (in the header), and the queried
+  titles/years or poster request to TMDb under its privacy policy. TMDB terms
+  allow caching for at most six months; this project keeps none.
+* **Poster URLs and CSP.** Poster URLs are constructed by shared core logic
+  under `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`) and
+  validated again in the browser; poster bytes are never proxied or rehosted.
+  The uniform CSP allows images only from `img-src 'self' data:
+  https://image.tmdb.org` and connections only from `connect-src 'self'
+  https://api.themoviedb.org` (the single BYOK transport module; HTTP mode makes
+  no direct browser TMDb calls); `worker-src 'self'` and all other directives are
+  unchanged. On image error, missing poster, unmatched film, or inactive
+  metadata, the original deterministic poster renders.
+* **Untrusted metadata and token disclosure.** Metadata text is rendered as
+  escaped text nodes (`dir="auto"`, `overflow-wrap: anywhere`), never `{@html}`
+  or inline scripts/styles. The key panel uses `type="password"` with
+  autocomplete/spellcheck disabled, clears its draft on submit, never echoes or
+  renders the token, and discloses that a script running on the page (for
+  example via an XSS flaw) could read a token held in memory.
 * **Attribution and terms.** The UI shows the exact notice with the "TMDB"
   spelling: "This website uses TMDB and the TMDB APIs but is not endorsed,
   certified, or otherwise approved by TMDB." The local logo
@@ -85,13 +111,23 @@ In opt-in HTTP mode only, the owner-confirmed TMDB enrichment path (local ADR
   short (blue)" SVG downloaded from the official Logos & Attribution page
   (`https://www.themoviedb.org/about/logos-attribution`), and
   `web/public/licenses/TMDB.txt` records the notice, source, terms, and the
-  2026-12-25 retrieval/re-check date. No remote logo is used. TMDB and the TMDB
-  logo are trademarks/service marks of The Movie Database (TMDB), operated by
-  TiVo Platform Technologies LLC; the logo is not covered by this project's MIT
+  retrieval/re-check dates. No remote logo is used. TMDB and the TMDB logo are
+  trademarks/service marks of The Movie Database (TMDB), operated by TiVo
+  Platform Technologies LLC; the logo is not covered by this project's MIT
   license. TMDB API terms (`https://www.themoviedb.org/api-terms-of-use`) permit
   free non-commercial use only: any commercial use of a deployment with metadata
   enabled requires a separate written agreement with TMDB, and the live terms
   and logo are re-checked at ship date.
+* **Terms re-check (2026-12-26).** Re-fetched the public API Terms of Use,
+  Logos & Attribution, developer FAQ, Rate Limiting, Image Basics, and Privacy
+  Policy (URLs in `NOTICE`). Confirmed the required notice and unmodified
+  approved logo, non-commercial restriction with a separate written agreement
+  for commercial use, no derivatives or ML/AI use, maximum six-month caching
+  (this project keeps no cache), respect for HTTP 429 (upper range roughly 40
+  requests/second), `https://image.tmdb.org/t/p/` image URL construction, and
+  TMDb's collection of API usage/IP data under its privacy policy. No material
+  conflict with the memory-only BYOK or opt-in HTTP architecture was found;
+  owner ship-date re-confirmation remains WI-05.
 
 ## Bundled fonts
 
@@ -157,10 +193,12 @@ workspace is CI-only, never deployed or published, runs with `contents: read`
 and no secrets, and its lockfile is scanned by `cargo audit` in
 `.github/workflows/fuzz.yml`. Neither the API nor the fuzz workspace adds
 runtime third-party data, analytics, remote assets, or user-data transmission
-to the shipped static site; the opt-in TMDB metadata path described above is
-the only runtime third-party lookup, is off by default, and is never part of
-the static build. The full fuzz decision record is kept locally
-(gitignored) as ADR 0004 under `docs/decisions/`.
+to the shipped static site. The BYOK metadata transport adds no browser runtime
+dependency (native `fetch` plus shared Rust/WASM logic) and makes no request
+without a visitor-supplied token; HTTP mode metadata remains opt-in and
+operator-configured. No Cloudflare Worker or other project proxy is used. The
+full fuzz decision record is kept locally (gitignored) as ADR 0004 under
+`docs/decisions/`.
 
 The product codename is Project Shovel. The UI carries an explicit unofficial
 and unaffiliated notice, and no Letterboxd or Toolboxd branding is used.

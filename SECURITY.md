@@ -13,10 +13,13 @@ Include a description, reproduction steps, and any relevant browser details.
 The default deployment is a static, client-only site. It has no accounts and
 no persistent storage.
 
-* In the default `wasm` core mode (and the local `fake` adapter), uploaded CSV
-  files are read and processed in the browser and are never sent over the
-  network. The default build exposes no metadata controls and makes no external
-  requests.
+* In the default `wasm` core mode, uploaded CSV files are read and processed in
+  the browser and are never sent over the network. Without a visitor-supplied
+  TMDB token the default build makes no external requests. In the default
+  `wasm` build the Random Movie Picker offers optional bring-your-own-key
+  (BYOK) TMDB metadata only after the visitor enters their own TMDB API Read
+  Access Token; see the BYOK threat model below. The local `fake` adapter used
+  by unit/e2e tests makes no metadata network calls and exposes no key panel.
 * An optional, un-deployed Axum API adapter (`crates/api`) and opt-in
   `VITE_CORE_MODE=http` client exist for operators who choose to run them. They
   are disabled by default and never required for the static site. When enabled
@@ -25,17 +28,81 @@ no persistent storage.
   storage; TLS termination, network exposure, and deployment hardening of that
   operator-run service are the operator's responsibility.
 * The deployed pages carry a Content Security Policy that restricts scripts,
-  styles, connections, and workers to the same origin. The only external origin
-  is the uniform `img-src 'self' data: https://image.tmdb.org` allowance for
-  opt-in TMDB poster images; `connect-src 'self'` and `worker-src 'self'` are
-  unchanged, and there are no remote fonts, scripts, or styles.
-* The application does not log file contents, titles, labels, or filenames.
-  The optional API uses static-allowlist request logging and does not log upload
-  contents or user data.
+  styles, fonts, and workers to the same origin. The exact directives allow
+  external poster images only from `img-src 'self' data: https://image.tmdb.org`
+  and external connections only to `connect-src 'self' https://api.themoviedb.org`
+  (the allowlisted BYOK metadata transport). There are no wildcard origins,
+  remote fonts, remote scripts, or inline styles/scripts. HTTP mode makes no
+  direct browser TMDb calls.
+* Project Shovel does not log file contents, titles, labels, filenames, tokens,
+  or metadata results. The optional API uses static-allowlist request logging
+  and does not log upload contents or user data.
 
-### Opt-in TMDB metadata threat model
+### Default GitHub Pages BYOK TMDB metadata threat model
 
-Metadata is off by default and is available only in operator-enabled HTTP mode.
+The default static/WASM build can call TMDb directly only when a visitor
+supplies their own TMDB API Read Access Token in the Random Movie Picker key
+panel.
+
+* **Visitor-supplied token only.** Project Shovel has no project TMDB
+  credential, Worker, proxy, `VITE_METADATA_PROXY_URL`, or `VITE_TMDB_*`
+  variable. The token is tied to the visitor's own TMDB account and rate limit.
+  The panel explains that a token held in page memory can be read by any script
+  running on the page (for example through an XSS flaw) and advises visitors to
+  use their own token and clear it when finished.
+* **Memory-only token lifecycle.** The token is stored only in a private field
+  of the in-page `ByokMetadataTransport` and cleared on `Clear key`, file/page
+  teardown, or a mid-session `401`/`403`. It is never written to
+  `localStorage`, `sessionStorage`, IndexedDB, cookies, caches, logs, the DOM,
+  status messages, exports, or URLs. Token input uses `type="password"` with
+  autocomplete/autocapitalize/autocorrect/spellcheck disabled, trims input,
+  rejects control characters, caps length at 1,024 characters, clears its draft
+  immediately on submit, and shows only static error messages (never echoing
+  the value).
+* **Bearer-only, exact-origin transport.** The token is sent only as
+  `Authorization: Bearer` to `https://api.themoviedb.org`; the legacy `api_key`
+  query parameter is never used. Only the single allowlisted metadata module
+  (`web/src/lib/core/tmdb-byok.ts`) may call that origin, and only three
+  endpoint shapes are accepted: `GET /3/configuration` (no query),
+  `GET /3/search/movie` (allowlisted query parameters only), and
+  `GET /3/movie/{id}` (`language=en-US`, `append_to_response=credits`). URLs are
+  built by the shared Rust core and re-validated by the transport; only `GET`
+  is used with no request body, `credentials: 'omit'`, `cache: 'no-store'`,
+  `redirect: 'error'`, and `referrerPolicy: 'no-referrer'`. Response size is
+  capped at 512 KiB per request, concurrency at 4, batches at 25, timeout at
+  4 seconds, and candidates at 250 (no request above 250). 401/403 clears the
+  token; 429/timeout/5xx show explicit retry notices without automatic request
+  storms.
+* **No storage, no shared cache, no logging.** Metadata is kept only in memory
+  for the active page/watchlist and cleared on file change, Clear key, or
+  unmount. No database, server cache, service-worker cache, or persistent
+  browser storage is used. The browser sends picked titles/years (1-10) or up to
+  250 candidate titles/years after lazy Runtime/Genres use directly to TMDb;
+  those requests and poster loads expose the visitor's IP address, the token in
+  the header, and the queried titles/years or chosen poster to TMDb and its CDN.
+  Project Shovel does not log them. Caching TMDb content longer than six months
+  is prohibited and this project caches nothing.
+* **Untrusted metadata and poster URLs.** Titles, director, tagline, and genre
+  names from TMDb remain untrusted escaped text nodes (`dir="auto"`,
+  `overflow-wrap: anywhere`), never `{@html}`, inline styles/scripts, or HTML.
+  Poster URLs are constructed by shared core logic only under
+  `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`), re-validated in
+  the browser, rendered with `alt=""`, `referrerpolicy="no-referrer"`, and
+  `loading="lazy"` except the first card, and fall back to the deterministic
+  `FilmPoster` on missing or failed images. CSP `img-src` and `connect-src`
+  allowances are exact origin literals enforced by source/dist guards and tests.
+* **Ship-date review.** Attribution uses the unmodified local TMDB logo and the
+  exact required notice. The live terms, attribution guidance, rate limits,
+  image basics, and privacy policy were re-checked on 2026-12-26; non-commercial
+  use and ship-date re-confirmation remain owner obligations (WI-05/WI-06).
+  Any material terms change or commercial deployment requires re-evaluation
+  and, for commercial use, a separate written TMDB agreement.
+
+### Opt-in HTTP TMDB metadata threat model (operator-run API)
+
+HTTP-mode metadata is off by default and is available only when the operator
+enables `API_METADATA_ENABLED` and configures a server-side TMDB credential. The
+browser holds no TMDB token in this mode.
 
 * **Server-side credential only.** The TMDB credential (`TMDB_READ_ACCESS_TOKEN`
   preferred, `TMDB_API_KEY` fallback) lives only in the API process
@@ -60,8 +127,10 @@ Metadata is off by default and is available only in operator-enabled HTTP mode.
   `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`), validated again
   in the browser, and fall back to the deterministic `FilmPoster` on any error.
   The CSP `img-src` allowance is defense in depth; poster bytes are never
-  proxied or rehosted. After explicit opt-in, browser poster loads expose the
-  user's IP address and the chosen poster to TMDB's CDN.
+  proxied or rehosted. When HTTP metadata is enabled and used through the
+  automatic pick/Runtime-Genres flows, browser poster loads expose the user's
+  IP address and the chosen poster to TMDB's CDN. HTTP mode makes no direct
+  browser TMDb API calls.
 * **Operator hardening.** `API_METADATA_ENABLED` should stay off unless needed.
   Same-origin CORS is not an authentication boundary: public deployments should
   add reverse-proxy rate limits and access controls in front of
@@ -74,5 +143,6 @@ Metadata is off by default and is available only in operator-enabled HTTP mode.
 Out of scope: issues that require a modified browser, extensions, or a
 compromised device; vulnerabilities in GitHub Pages itself; operator
 misconfiguration of the opt-in API or metadata deployment (including leaked
-operator credentials or public exposure without rate limits); TMDB upstream
-availability or data accuracy.
+operator credentials or public exposure without rate limits); visitor
+mismanagement of their own TMDB token or TMDB account/rate limit; TMDB upstream
+availability, privacy practices, or data accuracy.
