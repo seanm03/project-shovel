@@ -91,12 +91,43 @@ export function runDistCheck({
       find('missing-head', page);
     }
     const headBeforeAssets = head.split(/<script\b|<link\s+rel="stylesheet"|<style\b/i)[0] ?? '';
-    const cspMetas = [...head.matchAll(/<meta\s+http-equiv="Content-Security-Policy"/gi)];
-    const earlyCspMetas = [...headBeforeAssets.matchAll(/<meta\s+http-equiv="Content-Security-Policy"/gi)];
+    const cspMetas = [
+      ...head.matchAll(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/gi),
+    ];
+    const earlyCspMetas = [
+      ...headBeforeAssets.matchAll(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/gi),
+    ];
     if (cspMetas.length !== 1) {
       find('csp-count', `${page} has ${cspMetas.length} CSP meta tags`);
-    } else if (earlyCspMetas.length !== 1) {
-      find('csp-order', `${page} CSP meta tag must appear before scripts/styles in <head>`);
+    } else {
+      if (earlyCspMetas.length !== 1) {
+        find('csp-order', `${page} CSP meta tag must appear before scripts/styles in <head>`);
+      }
+      const contentMatch = cspMetas[0][0].match(/\scontent=(["'])([\s\S]*?)\1/i);
+      if (!contentMatch) {
+        find('csp-content', `${page} CSP meta tag is missing a content attribute`);
+      } else {
+        const directives = new Map();
+        for (const part of contentMatch[2].split(';')) {
+          const tokens = part.trim().split(/\s+/).filter(Boolean);
+          if (tokens.length > 0) {
+            directives.set(tokens[0].toLowerCase(), tokens.slice(1));
+          }
+        }
+        const connect = directives.get('connect-src');
+        if (!connect) {
+          find('csp-connect-src', `${page} CSP meta tag is missing connect-src`);
+        } else if (connect.join(' ') !== "'self' https://api.themoviedb.org") {
+          find(
+            'csp-connect-src',
+            `${page} connect-src must be exactly 'self' https://api.themoviedb.org`,
+          );
+        }
+        const imgSources = directives.get('img-src') ?? [];
+        if (imgSources.some((source) => /api\.themoviedb\.org/i.test(source))) {
+          find('csp-img-src', `${page} img-src must not allow the TMDB API host`);
+        }
+      }
     }
     const requiredHeadPatterns = [
       ['robots-noindex', /<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/?>/i],

@@ -107,7 +107,7 @@ test('allows SVG namespaces and the URI allow-list while flagging remote assets'
 
 test('allows only the approved TMDB image origin inside the uniform CSP meta directive', () => {
   const approved =
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\'" />';
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org" />';
   assert.deepEqual(rules(scanSourceFile('web/index.html', approved)), []);
   const otherOrigin = approved.replace('https://image.tmdb.org', 'https://cdn.example.test');
   assert.ok(rules(scanSourceFile('web/index.html', otherOrigin)).includes('remote-url'));
@@ -117,6 +117,99 @@ test('allows only the approved TMDB image origin inside the uniform CSP meta dir
   assert.ok(rules(scanSourceFile('web/index.html', directiveOnly)).includes('remote-url'));
   const missingDirective = approved.replace("img-src 'self' data: https://image.tmdb.org", "img-src 'self' https://image.tmdb.org");
   assert.ok(rules(scanSourceFile('web/index.html', missingDirective)).includes('remote-url'));
+});
+
+test('allows only the exact TMDB API connect-src literal and scoped BYOK URLs', () => {
+  const cspLine =
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org; worker-src \'self\'" />';
+  assert.deepEqual(rules(scanSourceFile('web/index.html', cspLine)), []);
+  for (const bad of [
+    cspLine.replace('https://api.themoviedb.org', 'https://*.themoviedb.org'),
+    cspLine.replace('https://api.themoviedb.org', 'https:'),
+    cspLine.replace('https://api.themoviedb.org', 'https://api.themoviedb.org https://evil.example'),
+    cspLine.replace("connect-src 'self' https://api.themoviedb.org", "connect-src 'self'"),
+    cspLine.replace(
+      "img-src 'self' data: https://image.tmdb.org",
+      "img-src 'self' data: https://image.tmdb.org https://api.themoviedb.org",
+    ),
+  ]) {
+    assert.ok(rules(scanSourceFile('web/index.html', bad)).includes('remote-url'), bad);
+  }
+  assert.deepEqual(
+    rules(
+      scanSourceFile(
+        'web/src/lib/core/tmdb-byok.ts',
+        "const a = 'https://api.themoviedb.org/3/'; const b = 'https://api.themoviedb.org/3/configuration';",
+      ),
+    ),
+    [],
+  );
+  for (const bad of [
+    "const u = 'https://api.themoviedb.org/3';",
+    "const u = 'https://api.themoviedb.org/2/search';",
+    "const u = 'https://api.themoviedb.org.evil/3/';",
+    "const u = 'https://evil.example/https://api.themoviedb.org/3/';",
+  ]) {
+    assert.ok(
+      rules(scanSourceFile('web/src/lib/core/tmdb-byok.ts', bad)).includes('remote-url'),
+      bad,
+    );
+  }
+  assert.ok(
+    rules(
+      scanSourceFile(
+        'web/src/lib/core/other.ts',
+        "const u = 'https://api.themoviedb.org/3/configuration';",
+      ),
+    ).includes('remote-url'),
+  );
+  assert.deepEqual(
+    rules(
+      scanSourceFile(
+        'web/src/lib/components/TmdbKeyPanel.svelte',
+        '<a href="https://www.themoviedb.org/settings/api">x</a>',
+      ),
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      scanSourceFile(
+        'web/src/lib/components/TmdbKeyPanel.svelte',
+        '<a href="https://www.themoviedb.org/settings/api/regenerate">x</a>',
+      ),
+    ).includes('remote-url'),
+  );
+  assert.ok(
+    rules(
+      scanSourceFile(
+        'web/src/lib/components/other.svelte',
+        '<a href="https://www.themoviedb.org/settings/api">x</a>',
+      ),
+    ).includes('remote-url'),
+  );
+  assert.ok(
+    rules(scanSourceFile('web/src/lib/core/tmdb-byok.ts', "localStorage.getItem('x');")).includes(
+      'privacy-network-api',
+    ),
+  );
+  assert.deepEqual(
+    rules(
+      scanSourceFile(
+        'web/src/lib/core/tmdb-byok.ts',
+        ['// ui-guard-allow: BYOK transport only', 'fetch(url);'].join('\n'),
+      ),
+    ),
+    [],
+  );
+  assert.ok(
+    rules(
+      scanSourceFile(
+        'web/src/lib/core/other.ts',
+        ['// ui-guard-allow: not allowed', 'fetch(url);'].join('\n'),
+      ),
+    ).includes('privacy-network-api'),
+  );
 });
 
 test('flags privacy, network, logging, and obsolete display names but allows valid labels', () => {

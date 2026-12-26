@@ -55,15 +55,63 @@ const REMOTE_URL = /https?:\/\/[^\s"'`<>)]+/g;
 // reference still reports `remote-url`.
 const APPROVED_CSP_IMAGE_SOURCE = 'https://image.tmdb.org';
 const APPROVED_CSP_IMAGE_DIRECTIVE = "img-src 'self' data: https://image.tmdb.org";
+// ADR 0009 BYOK allowlist: the API origin is permitted only as the exact literal
+// in the uniform CSP connect-src directive, in the BYOK transport module with
+// the exact /3/ API prefix, and for the one key-panel settings link.
+const APPROVED_CSP_CONNECT_SOURCE = 'https://api.themoviedb.org';
+const APPROVED_CSP_CONNECT_DIRECTIVE = "connect-src 'self' https://api.themoviedb.org";
+const APPROVED_TMDB_API_PREFIX = 'https://api.themoviedb.org/3/';
+const TMDB_BYOK_MODULE = 'web/src/lib/core/tmdb-byok.ts';
+const APPROVED_TMDB_SETTINGS_LINK = 'https://www.themoviedb.org/settings/api';
+const TMDB_KEY_PANEL_FILE = 'web/src/lib/components/TmdbKeyPanel.svelte';
 const CSP_META_TAG = /http-equiv\s*=\s*["']Content-Security-Policy["']/i;
 
-function isApprovedCspImageSource(line, url, markup) {
+function isApprovedCspImageSource(line, url, markup, index) {
+  if (!markup || !CSP_META_TAG.test(line)) {
+    return false;
+  }
+  const directiveIndex = line.indexOf(APPROVED_CSP_IMAGE_DIRECTIVE);
+  if (directiveIndex < 0) {
+    return false;
+  }
+  const sourceIndex =
+    directiveIndex + APPROVED_CSP_IMAGE_DIRECTIVE.length - APPROVED_CSP_IMAGE_SOURCE.length;
+  if ((index ?? sourceIndex) !== sourceIndex) {
+    return false;
+  }
+  return url === APPROVED_CSP_IMAGE_SOURCE || url === `${APPROVED_CSP_IMAGE_SOURCE};`;
+}
+
+function isApprovedCspConnectSource(line, url, markup, index) {
+  if (!markup || !CSP_META_TAG.test(line)) {
+    return false;
+  }
+  const directiveIndex = line.indexOf(APPROVED_CSP_CONNECT_DIRECTIVE);
+  if (directiveIndex < 0) {
+    return false;
+  }
+  const sourceIndex =
+    directiveIndex + APPROVED_CSP_CONNECT_DIRECTIVE.length - APPROVED_CSP_CONNECT_SOURCE.length;
   return (
-    markup &&
-    (url === APPROVED_CSP_IMAGE_SOURCE || url === `${APPROVED_CSP_IMAGE_SOURCE};`) &&
-    line.includes(APPROVED_CSP_IMAGE_DIRECTIVE) &&
-    CSP_META_TAG.test(line)
+    (index ?? sourceIndex) === sourceIndex &&
+    (url === APPROVED_CSP_CONNECT_SOURCE || url === `${APPROVED_CSP_CONNECT_SOURCE};`)
   );
+}
+
+function cspConnectSources(line) {
+  const match = line.match(/connect-src\s+([^;"]*)/i);
+  if (!match) {
+    return null;
+  }
+  return match[1].trim().split(/\s+/).filter(Boolean);
+}
+
+function isApprovedByokEndpoint(file, url) {
+  return file === TMDB_BYOK_MODULE && url.startsWith(APPROVED_TMDB_API_PREFIX);
+}
+
+function isApprovedTmdbSettingsLink(file, url) {
+  return file === TMDB_KEY_PANEL_FILE && url === APPROVED_TMDB_SETTINGS_LINK;
 }
 const OBSOLETE_NAMES = [
   'Pick a film for me',
@@ -123,6 +171,7 @@ function isTokensFile(file) {
 
 const ANNOTATION_ALLOWLIST = [
   { file: 'web/src/lib/core/http.ts', rule: 'privacy-network-api' },
+  { file: 'web/src/lib/core/tmdb-byok.ts', rule: 'privacy-network-api' },
 ];
 
 function isAnnotationAllowed(file, rule) {
@@ -354,10 +403,25 @@ function scanCommonText(file, lines, findings, rawLines, { markup = false, offse
         if (match[0].startsWith('http://www.w3.org/')) {
           continue;
         }
-        if (isApprovedCspImageSource(line, match[0], markup)) {
+        if (
+          isApprovedCspImageSource(line, match[0], markup, match.index ?? 0) ||
+          isApprovedCspConnectSource(line, match[0], markup, match.index ?? 0) ||
+          isApprovedByokEndpoint(file, match[0]) ||
+          isApprovedTmdbSettingsLink(file, match[0])
+        ) {
           continue;
         }
         findings.push(makeFinding(file, globalIndex + 1, 'remote-url', { detail: match[0] }));
+      }
+    }
+    if (markup && CSP_META_TAG.test(line)) {
+      const sources = cspConnectSources(line);
+      if (sources && sources.join(' ') !== "'self' https://api.themoviedb.org") {
+        findings.push(
+          makeFinding(file, globalIndex + 1, 'remote-url', {
+            detail: `connect-src ${sources.join(' ')}`,
+          }),
+        );
       }
     }
     if (!allows('privacy-network-api') && PRIVACY_APIS.test(line)) {

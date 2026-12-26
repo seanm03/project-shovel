@@ -5,14 +5,15 @@ export const HTML_BUDGET = 8_192;
 // JS budgets raised for the shipped opt-in TMDB metadata UX (owner approvals ID-01
 // and ID-02, 2026-12-25; ID-02 covers the larger real WASM-mode build measured in CI).
 // Local ADR 0008 records the JS deviations; local ADR 0005 records the CSS budget.
-// HTML/font/WASM budgets are unchanged.
+// BYOK metadata (2026-12-26) raised the Random route and total JS budgets only;
+// local ADR 0010 records the measured deviation. HTML/font/WASM budgets are unchanged.
 export const JS_BUDGET = {
-  routeRaw: 32_000,
-  routeGzip: 11_000,
+  routeRaw: 46_000,
+  routeGzip: 14_500,
   sharedRaw: 115_000,
   sharedGzip: 40_000,
-  totalRaw: 170_000,
-  totalGzip: 58_000,
+  totalRaw: 180_000,
+  totalGzip: 62_000,
 };
 export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
 export const WASM_BUDGET = { raw: 565_000, gzip: 260_000 };

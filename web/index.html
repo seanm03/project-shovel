@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://image.tmdb.org; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: https://image.tmdb.org; font-src 'self'; connect-src 'self' https://api.themoviedb.org; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="Bingbot" content="ai-grounding:disallow" />
     <meta name="Bingbot" content="ai-training:disallow" />
@@ -24,7 +24,7 @@
       </div>
     </header>
     <main id="main-content" class="landing" tabindex="-1">
-      <div class="privacy-strip"><div class="ps-shell"><p>Runs entirely in your browser. Files never leave this tab.</p></div></div>
+      <div class="privacy-strip"><div class="ps-shell"><p>Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata uses your own memory-only token.</p></div></div>
       <section class="ps-hero ps-hero--landing">
         <div class="ps-hero__art" aria-hidden="true">
           <div class="ps-hero__dots"></div>
@@ -79,10 +79,10 @@
         </div>
         <div class="ps-trust-grid">
           <article class="ps-trust"><h3>In-memory by default</h3><p>In this static site, files are read and processed in your browser and are never uploaded, stored, or logged.</p></article>
-          <article class="ps-trust"><h3>No accounts or storage</h3><p>No database, tracking, remote font, or third-party script; optional metadata is opt-in.</p></article>
+          <article class="ps-trust"><h3>No accounts or storage</h3><p>No database, tracking, remote fonts, or third-party scripts; TMDB metadata uses your own token.</p></article>
           <article class="ps-trust"><h3>Clean-room open source</h3><p>Independently built with an original interface and self-hosted OFL-1.1 fonts.</p></article>
         </div>
-        <p class="ps-attribution"><img class="ps-attribution__logo" src="%BASE_URL%assets/tmdb-logo.svg" alt="TMDB" /> <span>Optional TMDB metadata, only in self-hosted HTTP mode and after opt-in, sends selected film titles and years to TMDB and loads posters from the TMDB CDN. This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span> <a href="%BASE_URL%licenses/TMDB.txt">TMDB notice</a></p>
+        <p class="ps-attribution"><img class="ps-attribution__logo" src="%BASE_URL%assets/tmdb-logo.svg" alt="TMDB" /> <span>Optional TMDB metadata on the Random Movie Picker uses your own token and sends selected titles and years directly to TMDB; posters load from the TMDB CDN. This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span> <a href="%BASE_URL%licenses/TMDB.txt">TMDB notice</a></p>
       </section>
     </main>
 

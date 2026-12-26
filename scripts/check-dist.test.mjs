@@ -15,7 +15,7 @@ const VALID_PAGE = [
   '<meta name="referrer" content="no-referrer" />',
   '<meta name="Bingbot" content="ai-grounding:disallow" />',
   '<meta name="Bingbot" content="ai-training:disallow" />',
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />',
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org; worker-src \'self\'" />',
   '<link rel="stylesheet" href="/project-shovel/assets/app.css" />',
   '</head>',
   '<body><main><h1>Project Shovel</h1></main></body>',
@@ -87,7 +87,10 @@ test('flags robots tokens, CSP, inline markup, base paths, and remote URLs', () 
     '</main>',
     '</main><div style="color: red" onclick="go()"><a href="javascript:go()">x</a></div>',
   )
-    .replace('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />', '')
+    .replace(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org; worker-src \'self\'" />',
+      '',
+    )
     .replace('/project-shovel/assets/app.css', '/assets/app.css')
     .replace('<main>', '<main><img src="https://cdn.example.test/x.png" alt="" />');
   withFixture(files, (root) => {
@@ -146,11 +149,11 @@ test('flags forbidden built assets, source URLs, debug logs, and source paths', 
 test('flags CSP placement and grouped or wildcard robots blocks', () => {
   const files = validFiles();
   files['index.html'] = VALID_PAGE.replace(
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org; worker-src \'self\'" />',
     '',
   ).replace(
     '<link rel="stylesheet" href="/project-shovel/assets/app.css" />',
-    '<link rel="stylesheet" href="/project-shovel/assets/app.css" />\n<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; connect-src \'self\'" />',
+    '<link rel="stylesheet" href="/project-shovel/assets/app.css" />\n<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src \'self\' data: https://image.tmdb.org; connect-src \'self\' https://api.themoviedb.org; worker-src \'self\'" />',
   );
   files['robots.txt'] = [
     'User-agent: *',
@@ -192,6 +195,61 @@ test('flags CSP placement and grouped or wildcard robots blocks', () => {
   });
 });
 
+test('requires the exact TMDB API connect-src directive on every built page', () => {
+  const approved = "'self' https://api.themoviedb.org";
+  const cases = [
+    {
+      html: VALID_PAGE.replace(`connect-src ${approved}`, "connect-src 'self'"),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(`connect-src ${approved}`, "connect-src 'self' https://*.themoviedb.org"),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(`connect-src ${approved}`, "connect-src 'self' https:"),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(
+        `connect-src ${approved}`,
+        "connect-src 'self' https://api.themoviedb.org https://evil.example",
+      ),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(`connect-src ${approved}`, "connect-src 'self' https://api.example.test"),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(`; connect-src ${approved}`, ''),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(
+        "img-src 'self' data: https://image.tmdb.org",
+        "img-src 'self' data: https://image.tmdb.org https://api.themoviedb.org",
+      ),
+      rule: 'csp-img-src',
+    },
+  ];
+  for (const testCase of cases) {
+    const files = validFiles();
+    files['index.html'] = testCase.html;
+    withFixture(files, (root) => {
+      const result = runDistCheck({
+        distDir: root,
+        expectedBase: '/project-shovel/',
+        repositorySlug: 'seanm03/project-shovel',
+      });
+      assert.ok(
+        result.findings.some((finding) => finding.startsWith(`${testCase.rule}:`)),
+        `expected ${testCase.rule} in ${result.findings.join('; ')}`,
+      );
+    });
+  }
+});
+
 const AUDIT_PAGE = [
   '<!doctype html>',
   '<html lang="en">',
@@ -222,7 +280,7 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
     `<meta name="pad" content="${'x'.repeat(8_300)}" />\n</head>`,
   );
   files['web/dist/assets/global-abc.css'] = `${'a'.repeat(45_000)}\n`;
-  files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(33_000)}\n`;
+  files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(46_010)}\n`;
   files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(150_000)}\n`;
   files['web/dist/assets/latin-wght-normal-abc.woff2'] = Buffer.alloc(205_000, 1);
   files['web/public/wasm/toolboxd_wasm_bg.wasm'] = Buffer.alloc(566_000, 1);
