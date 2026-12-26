@@ -662,6 +662,14 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await installMockApi(page, state);
     await page.goto('random/');
     await expectCspMeta(page);
+    const footer = page.locator('.site-footer');
+    await expect(footer).toContainText('Files are processed by the application.');
+    await expect(footer).toContainText(
+      /Random Movie Picker or Group Watchlist Picker,[\s\S]*selected film titles and years are sent to TMDB through this API/,
+    );
+    await expect(page.locator('.privacy-strip')).toContainText(
+      'Files are sent to the configured API for processing.',
+    );
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await expect(page.locator('#tmdb-key-panel')).toHaveCount(0);
