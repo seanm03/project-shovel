@@ -208,16 +208,12 @@ export class ByokMetadataTransport {
       }
       signal.addEventListener('abort', abortFromCaller, { once: true });
     }
-    const failNetwork = (error: unknown): RequestOutcome => {
+    const failNetwork = (): RequestOutcome => {
       if (signal?.aborted) {
         throw cancelledError();
       }
       if (timedOut) {
         return { kind: 'timeout' };
-      }
-      const name = (error as { name?: string } | null)?.name;
-      if (name === 'AbortError' && !timedOut) {
-        return { kind: 'network' };
       }
       return { kind: 'network' };
     };
@@ -237,8 +233,8 @@ export class ByokMetadataTransport {
           },
           signal: controller.signal,
         });
-      } catch (error) {
-        return failNetwork(error);
+      } catch {
+        return failNetwork();
       }
       if (response.status === 401 || response.status === 403) {
         return { kind: 'auth' };
@@ -255,8 +251,8 @@ export class ByokMetadataTransport {
       let text: string;
       try {
         text = await response.text();
-      } catch (error) {
-        return failNetwork(error);
+      } catch {
+        return failNetwork();
       }
       if (utf8ByteLength(text) > TMDB_MAX_RESPONSE_BYTES) {
         return { kind: 'invalid' };
