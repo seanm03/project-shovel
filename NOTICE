@@ -75,8 +75,13 @@ commercial use requires a separate written agreement with TMDB.
   six months (this project keeps no cache/storage), respect for HTTP 429 with
   roughly 40 requests/second upper range, image URLs under
   https://image.tmdb.org/t/p/, and TMDb API usage/IP data collection under its
-  privacy policy. No material conflict with the memory-only BYOK or opt-in
-  HTTP architecture was found; ship-date owner re-confirmation remains WI-05.
+  privacy policy. Explicit confirmations: no sublicensing of TMDB content, no
+  separate revenue (non-commercial use only), visitor-supplied BYOK token sent
+  directly from the browser to https://api.themoviedb.org is acceptable under
+  personal-use terms, rate limits apply per API key/IP (respect HTTP 429), and
+  TMDB image CDN terms cover https://image.tmdb.org/t/p/ poster loads. No
+  material conflict with the memory-only BYOK or opt-in HTTP architecture was
+  found; ship-date owner re-confirmation remains WI-05.
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not

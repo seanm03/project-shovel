@@ -94,8 +94,10 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
   only browser module allowed to call `https://api.themoviedb.org`; it accepts
   only the allowlisted `/3/configuration`, `/3/search/movie`, and
   `/3/movie/{id}` GET endpoints, sends `Authorization: Bearer` (never `api_key`),
-  and enforces 512 KiB response cap, batches of 25, concurrency 4, 4 s timeout,
-  and the 250-candidate cap. Never move matching or URL construction into
+  and enforces the 512 KiB response cap, batches of 25, concurrency 4, and 4 s
+  timeout. The 250-candidate cap is enforced by `crates/core/src/candidates.rs`
+  and `limits.rs` plus `RandomPage.svelte` (the transport's
+  `TMDB_MAX_CANDIDATES` mirrors it). Never move matching or URL construction into
   TypeScript or add another network-calling module without updating ADR 0009,
   the CSP, and the guards.
 * **Same-origin local setup (HTTP mode).** For HTTP-mode metadata UI work, copy

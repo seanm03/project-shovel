@@ -125,7 +125,12 @@ Both metadata paths share strict matching and bounded fields:
   for commercial use, no derivatives or ML/AI use, maximum six-month caching
   (this project keeps no cache), respect for HTTP 429 (upper range roughly 40
   requests/second), `https://image.tmdb.org/t/p/` image URL construction, and
-  TMDb's collection of API usage/IP data under its privacy policy. No material
+  TMDb's collection of API usage/IP data under its privacy policy. Explicit
+  confirmations: no sublicensing of TMDB content, no separate revenue
+  (non-commercial use only), visitor-supplied BYOK token sent directly from the
+  browser to `https://api.themoviedb.org` is acceptable under personal-use
+  terms, rate limits apply per API key/IP (respect HTTP 429), and TMDB image
+  CDN terms cover `https://image.tmdb.org/t/p/` poster loads. No material
   conflict with the memory-only BYOK or opt-in HTTP architecture was found;
   owner ship-date re-confirmation remains WI-05.
 
