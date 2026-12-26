@@ -358,6 +358,7 @@ pub fn compare_watchlists(
             title: entry.title.clone(),
             year: entry.year,
             letterboxd_uri: entry.letterboxd_uri.clone(),
+            key: entry.sort_key.clone(),
             overlap_count: entry.participants.len(),
             participants: entry
                 .participants
@@ -430,8 +431,11 @@ mod tests {
             output.matches[0].participants,
             vec!["Alice", "Bob", "Carol"]
         );
+        assert_eq!(output.matches[0].key, "boxd:ccCC");
+        assert_eq!(output.matches[1].key, "boxd:ddDD");
         assert_eq!(output.matches[2].overlap_count, 2);
         assert_eq!(output.matches[2].participants, vec!["Alice", "Bob"]);
+        assert_eq!(output.matches[2].key, "boxd:bbBB");
     }
 
     #[test]

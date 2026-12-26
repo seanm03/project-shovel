@@ -90,6 +90,9 @@ pub struct GroupMatch {
     pub title: String,
     pub year: Option<u16>,
     pub letterboxd_uri: Option<String>,
+    /// Opaque core dedupe key shared with metadata map keys.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     pub overlap_count: usize,
     pub participants: Vec<String>,
 }
