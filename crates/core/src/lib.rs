@@ -2,6 +2,7 @@
 
 //! Transport-neutral watchlist core for Project Shovel.
 
+pub mod candidates;
 pub mod csv_parse;
 pub mod error;
 pub mod film_key;
@@ -12,12 +13,14 @@ pub mod model;
 pub mod overlap;
 pub mod sample;
 pub mod seed;
+pub mod tmdb;
 
+pub use candidates::{MetadataCandidate, MetadataCandidateList, select_metadata_candidates};
 pub use csv_parse::{Film, ParsedWatchlist, parse_watchlist};
 pub use error::{CoreError, CoreErrorBody, CoreErrorPayload};
 pub use film_key::{FilmKey, UriKey};
 pub use filters::FilterSpec;
-pub use limits::capabilities;
+pub use limits::{METADATA_MAX_CANDIDATES, capabilities};
 pub use metadata::{
     CANONICAL_MOVIE_GENRES, CanonicalGenre, FilmMetadata, GenreRef, MetadataMap,
     MetadataMatchStatus, POSTER_BASE_URL, POSTER_SIZE_CARD, POSTER_SIZE_THUMB, build_poster_url,
@@ -36,3 +39,9 @@ pub use sample::{
     pick_random_with_metadata,
 };
 pub use seed::{NativeSeedSource, SeedError, SeedSource};
+pub use tmdb::{
+    MAX_QUERY_TITLE_CHARS, MAX_TMDB_RESPONSE_BYTES, TMDB_API_BASE, TMDB_LANGUAGE, TmdbCreditsWire,
+    TmdbCrewWire, TmdbGenreWire, TmdbItemResolution, TmdbLookupPrep, TmdbMovieDetails,
+    TmdbSearchDecision, TmdbSearchResponse, TmdbSearchResult, build_details_url, build_search_url,
+    prepare_tmdb_lookup, resolve_tmdb_details, resolve_tmdb_search,
+};

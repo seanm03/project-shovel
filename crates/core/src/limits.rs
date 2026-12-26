@@ -16,6 +16,9 @@ pub const MAX_OPTIONS_BYTES: usize = 16 * 1024;
 /// Maximum UTF-8 byte size of the optional metadata map accepted by the API
 /// and core metadata-aware count/pick paths.
 pub const MAX_METADATA_BYTES: usize = 512 * 1024;
+/// Maximum number of metadata candidates accepted for metadata-backed
+/// Runtime/Genres filtering (shared by the API and WASM paths).
+pub const METADATA_MAX_CANDIDATES: usize = 250;
 /// Display cap for free-text metadata fields such as director and tagline.
 pub const MAX_METADATA_TEXT_CHARS: usize = 300;
 pub const MIN_RUNTIME_MINUTES: u16 = 1;
