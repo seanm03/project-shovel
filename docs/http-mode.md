@@ -176,7 +176,7 @@ mode. When metadata is active:
   deterministic typographic poster and CSV-only text remain.
 * **Lazy filter enrichment** (Random Movie Picker filters): Runtime and genre controls
   are available when metadata is enabled; the first valid Runtime/Genres change applies
-  CSV-native filters (`year_from`, `year_to`, `decades`, and the dormant `title_contains`)
+  CSV-native filters (`year_from`, `year_to`, and `decades`)
   server-side, checks the candidate count against `API_METADATA_MAX_FILMS`, and enriches
   candidates in pages of `API_METADATA_BATCH_SIZE` (or a smaller requested `limit`) with
   `options={"filters":{...},"offset":0,"limit":25}`. CSV-native filter changes abort,
@@ -196,12 +196,13 @@ mode. When metadata is active:
 * `watchlist` - the uploaded CSV file (existing file caps apply).
 * `options` - JSON object with exactly one of:
   * `keys`: 1-10 opaque dedupe keys (`MetadataMap` keys) for picked films; or
-  * `filters`: `year_from`, `year_to`, `decades`, `title_contains` (runtime and genre
-    filters are rejected here because metadata is not yet available), plus optional
+  * `filters`: `year_from`, `year_to`, and `decades` (runtime and genre
+    filters are rejected here because metadata is not yet available; the removed
+    `title_contains` field is also rejected), plus optional
     `offset` (default `0`) and `limit` (default and cap: `API_METADATA_BATCH_SIZE`).
 
 Supplying both `keys` and `filters`, neither, an empty/invalid key list, a non-positive
-`limit`, or `runtime_from`/`runtime_to`/`genres` inside `filters` returns 400
+`limit`, `title_contains`, or `runtime_from`/`runtime_to`/`genres` inside `filters` returns 400
 `INVALID_OPTIONS`.
 
 The response is:
@@ -346,13 +347,16 @@ $env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
    uses only the allowlisted direct TMDb endpoints. Complete the manual BYOK smoke in
    `docs/launch-checklist.md` separately.
 
-### `title_contains` status
+### `title_contains` migration (removed)
 
-`title_contains` remains accepted by core, WASM, HTTP, and the enrichment `filters` object
-for backward compatibility with existing callers. The UI no longer emits it and it is
-dormant/deprecated UI-only: it is not shown in the Random Movie Picker filters and new UI
-work should not reintroduce it. Runtime and genre filters are the supported metadata-aware
-filters.
+`title_contains` has been removed from the core, WASM, HTTP, and enrichment `filters`
+contracts. The web clients no longer declare or serialize it. For an explicit migration,
+the JSON `Filters` schema still recognizes the field solely so legacy callers receive a
+400 `INVALID_OPTIONS` error (`Invalid options: title_contains is no longer supported;
+remove the filter`) instead of a silently unfiltered result; remove `title_contains` from
+request options to migrate. Year, decade, runtime, and genre filters are the supported
+filters. Version note: this is a contract migration in the unreleased 0.1.0 line; no
+tagged version accepted `title_contains` as a supported caller contract.
 
 ## Privacy and CSP
 

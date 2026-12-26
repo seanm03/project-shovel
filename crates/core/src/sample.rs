@@ -304,11 +304,16 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(count_eligible(&parsed, Some(&filters)).unwrap(), 2);
-        let empty = Filters {
+        let removed_title_filter = Filters {
             title_contains: Some("zzzz-no-match".to_owned()),
             ..Filters::default()
         };
-        assert_eq!(count_eligible(&parsed, Some(&empty)).unwrap(), 0);
+        assert_eq!(
+            count_eligible(&parsed, Some(&removed_title_filter))
+                .unwrap_err()
+                .code(),
+            "INVALID_OPTIONS"
+        );
         let invalid = Filters {
             year_from: Some(2004),
             year_to: Some(2000),

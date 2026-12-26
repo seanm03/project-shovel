@@ -513,7 +513,6 @@ interface ValidatedFilters {
   yearFrom: number | null;
   yearTo: number | null;
   decades: number[];
-  titleContains: string | null;
   runtimeFrom: number | null;
   runtimeTo: number | null;
   genres: number[];
@@ -543,7 +542,6 @@ function validateFilters(filters: Filters | undefined, hasMetadata: boolean): Va
     yearFrom: null,
     yearTo: null,
     decades: [],
-    titleContains: null,
     runtimeFrom: null,
     runtimeTo: null,
     genres: [],
@@ -578,17 +576,11 @@ function validateFilters(filters: Filters | undefined, hasMetadata: boolean): Va
       }
     }
   }
-  if (filters.title_contains !== undefined && filters.title_contains !== null) {
-    const trimmed = filters.title_contains.trim();
-    const count = Array.from(trimmed).length;
-    if (count === 0 || count > 100) {
-      throw new CoreError('INVALID_OPTIONS', 'Invalid options: title_contains must be 1 to 100 characters.');
-    }
-    const normalized = normalizeTitle(trimmed);
-    if (!normalized) {
-      throw new CoreError('INVALID_OPTIONS', 'Invalid options: title_contains must contain visible characters.');
-    }
-    result.titleContains = normalized;
+  if ((filters as { title_contains?: unknown }).title_contains !== undefined) {
+    throw new CoreError(
+      'INVALID_OPTIONS',
+      'Invalid options: title_contains is no longer supported; remove the filter.',
+    );
   }
   const checkRuntime = (value: number | undefined | null, name: string): number | null => {
     if (value === undefined || value === null) {
@@ -662,9 +654,6 @@ function matchesFilters(
     ) {
       return false;
     }
-  }
-  if (filters.titleContains !== null && !film.normalizedTitle.includes(filters.titleContains)) {
-    return false;
   }
   if (filters.runtimeFrom !== null || filters.runtimeTo !== null) {
     const runtime = metadata?.[film.key]?.runtime_minutes ?? null;

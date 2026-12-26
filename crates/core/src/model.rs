@@ -12,6 +12,9 @@ pub struct Filters {
     pub year_to: Option<u16>,
     #[serde(default)]
     pub decades: Option<Vec<u16>>,
+    /// Deprecated and unsupported: retained only so legacy callers that send
+    /// `title_contains` receive an explicit `INVALID_OPTIONS` error instead of
+    /// a silently unfiltered result.
     #[serde(default)]
     pub title_contains: Option<String>,
     #[serde(default)]

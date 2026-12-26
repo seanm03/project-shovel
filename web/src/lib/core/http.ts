@@ -60,9 +60,6 @@ function serializeEnrichOptions(request: MetadataEnrichRequest): string {
   if (filters.decades !== undefined) {
     filterJson.decades = filters.decades;
   }
-  if (filters.title_contains !== undefined) {
-    filterJson.title_contains = filters.title_contains;
-  }
   const options: Record<string, unknown> = { filters: filterJson };
   if (request.offset !== undefined) {
     options.offset = request.offset;

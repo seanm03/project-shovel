@@ -2,7 +2,6 @@ export interface Filters {
   year_from?: number;
   year_to?: number;
   decades?: number[];
-  title_contains?: string;
   runtime_from?: number;
   runtime_to?: number;
   genres?: number[];
@@ -36,7 +35,6 @@ export interface MetadataEnrichFilters {
   year_from?: number;
   year_to?: number;
   decades?: number[];
-  title_contains?: string;
 }
 
 export interface MetadataEnrichRequest {

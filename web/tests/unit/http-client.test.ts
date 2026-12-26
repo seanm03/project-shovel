@@ -90,15 +90,14 @@ describe('HttpCoreClient', () => {
     const firstForm = calls[0].init.body as FormData;
     expect([...firstForm.keys()]).toEqual(['watchlist']);
 
-    // The backend contract still accepts the dormant UI-only title_contains filter; the UI no
-    // longer emits it, so pass-through behavior stays covered here.
+    // The removed title_contains filter is no longer part of the client contract.
     await expect(
-      client.countEligible({ filename: 'a.csv', bytes }, { year_from: 2000, title_contains: 'x' }),
+      client.countEligible({ filename: 'a.csv', bytes }, { year_from: 2000 }),
     ).resolves.toBe(3);
     const secondForm = calls[1].init.body as FormData;
     expect([...secondForm.keys()]).toEqual(['watchlist', 'options']);
     expect(JSON.parse(String(secondForm.get('options')))).toEqual({
-      filters: { year_from: 2000, title_contains: 'x' },
+      filters: { year_from: 2000 },
     });
     expect(calls[1].url).toBe('/api/v1/watchlist/count-eligible');
   });
@@ -319,11 +318,11 @@ describe('HttpCoreClient', () => {
     const client = new HttpCoreClient('', fetchImpl);
     await client.enrichMetadata(
       { filename: 'watchlist.csv', bytes: new Uint8Array([1]) },
-      { filters: { year_to: 1999, year_from: 1990, decades: [1990], title_contains: 'x' }, offset: 5, limit: 10 },
+      { filters: { year_to: 1999, year_from: 1990, decades: [1990] }, offset: 5, limit: 10 },
     );
     const options = String((calls[0].init.body as FormData).get('options'));
     expect(options).toBe(
-      '{"filters":{"year_from":1990,"year_to":1999,"decades":[1990],"title_contains":"x"},"offset":5,"limit":10}',
+      '{"filters":{"year_from":1990,"year_to":1999,"decades":[1990]},"offset":5,"limit":10}',
     );
   });
 

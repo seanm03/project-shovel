@@ -273,8 +273,12 @@ describe('FakeCoreClient metadata support', () => {
         { key: 'boxd:cc03', title: 'Third Coast', year: 2003 },
       ],
     });
-    const title = await client.listMetadataCandidates(input, { title_contains: 'first' });
-    expect(title.films.map((film) => film.key)).toEqual(['boxd:aa01']);
+    await expect(
+      client.listMetadataCandidates(input, { title_contains: 'first' } as never),
+    ).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+      message: 'Invalid options: title_contains is no longer supported; remove the filter.',
+    });
     await expect(
       client.listMetadataCandidates(input, { runtime_from: 90 }),
     ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });

@@ -169,29 +169,20 @@ mod tests {
         let keys: Vec<&str> = list.films.iter().map(|entry| entry.key.as_str()).collect();
         assert_eq!(keys, vec!["boxd:ee05"]);
 
-        let title_contains = Filters {
-            title_contains: Some("LIGHT".to_owned()),
-            ..Filters::default()
-        };
-        let list =
-            select_metadata_candidates(&parsed, Some(&title_contains), 250).expect("title filter");
-        let keys: Vec<&str> = list.films.iter().map(|entry| entry.key.as_str()).collect();
-        assert_eq!(keys, vec!["boxd:aa01"]);
-
         let combined = Filters {
-            year_from: Some(2001),
+            year_from: Some(2003),
             year_to: Some(2004),
             decades: Some(vec![2000]),
-            title_contains: Some("est".to_owned()),
             ..Filters::default()
         };
         let list =
             select_metadata_candidates(&parsed, Some(&combined), 250).expect("combined filters");
         let keys: Vec<&str> = list.films.iter().map(|entry| entry.key.as_str()).collect();
-        assert_eq!(keys, vec!["boxd:dd04"]);
+        assert_eq!(keys, vec!["boxd:cc03", "boxd:dd04"]);
 
         let no_match = Filters {
-            title_contains: Some("zzzz-no-match".to_owned()),
+            year_from: Some(1800),
+            year_to: Some(1801),
             ..Filters::default()
         };
         let list = select_metadata_candidates(&parsed, Some(&no_match), 250).expect("no match");
@@ -213,7 +204,7 @@ mod tests {
                 ..Filters::default()
             },
             Filters {
-                title_contains: Some("   ".to_owned()),
+                title_contains: Some("light".to_owned()),
                 ..Filters::default()
             },
         ] {

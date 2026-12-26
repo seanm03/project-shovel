@@ -4,7 +4,7 @@ import watchedCsv from '../../../fixtures/csv/watched.csv?raw';
 import groupAlice from '../../../fixtures/csv/group_alice.csv?raw';
 import groupBob from '../../../fixtures/csv/group_bob.csv?raw';
 import groupCarol from '../../../fixtures/csv/group_carol.csv?raw';
-import { CoreError, resolveWasmModuleUrl, WasmCoreClient } from '../../src/lib/core';
+import { CoreError, resolveWasmModuleUrl, WasmCoreClient, type Filters } from '../../src/lib/core';
 
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text);
@@ -48,7 +48,10 @@ describe('real WASM integration', () => {
     const input = { filename: 'watchlist.csv', bytes: bytes(validSmall) };
     expect(await client.countEligible(input)).toBe(5);
     expect(await client.countEligible(input, { year_from: 2003, year_to: 2004 })).toBe(2);
-    expect(await client.countEligible(input, { title_contains: 'no-such-title' })).toBe(0);
+    const removedTitleFilter = { title_contains: 'no-such-title' } as unknown as Filters;
+    await expect(client.countEligible(input, removedTitleFilter)).rejects.toMatchObject({
+      code: 'INVALID_OPTIONS',
+    });
   });
 
   it('surfaces the shared error envelope for wrong files', async () => {

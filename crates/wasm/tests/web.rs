@@ -138,12 +138,15 @@ fn count_eligible_reports_filtered_total() {
         r#"{"filters":{"year_from":2003,"year_to":2004}}"#,
     );
     assert_eq!(parse_json(&json), 2);
-    let zero = count_eligible(
+    let removed_title_filter = count_eligible(
         VALID_SMALL,
         "watchlist.csv",
         r#"{"filters":{"title_contains":"no-such-title"}}"#,
     );
-    assert_eq!(parse_json(&zero), 0);
+    assert_eq!(
+        parse_json(&removed_title_filter)["error"]["code"],
+        "INVALID_OPTIONS"
+    );
     let invalid = count_eligible(VALID_SMALL, "watched.csv", "{}");
     assert_eq!(parse_json(&invalid)["error"]["code"], "WRONG_EXPORT_TYPE");
 }
@@ -335,27 +338,17 @@ fn metadata_candidates_apply_csv_native_filters() {
     ));
     assert_eq!(decades["total_candidates"], 3);
 
-    let title = parse_json(&list_metadata_candidates(
+    let removed_title_filter = parse_json(&list_metadata_candidates(
         CANDIDATE_CSV,
         "watchlist.csv",
         r#"{"filters":{"title_contains":"wind"}}"#,
     ));
-    assert_eq!(title["total_candidates"], 1);
-    assert_eq!(candidate_keys(&title), vec!["boxd:bb02"]);
-    assert_eq!(title["films"][0]["title"], "Second Wind");
-
-    let combined = parse_json(&list_metadata_candidates(
-        CANDIDATE_CSV,
-        "watchlist.csv",
-        r#"{"filters":{"year_from":2001,"year_to":2003,"title_contains":"light"}}"#,
-    ));
-    assert_eq!(combined["total_candidates"], 1);
-    assert_eq!(candidate_keys(&combined), vec!["boxd:aa01"]);
+    assert_eq!(removed_title_filter["error"]["code"], "INVALID_OPTIONS");
 
     let no_match = parse_json(&list_metadata_candidates(
         CANDIDATE_CSV,
         "watchlist.csv",
-        r#"{"filters":{"title_contains":"zzzz-no-match"}}"#,
+        r#"{"filters":{"year_from":1800,"year_to":1801}}"#,
     ));
     assert_eq!(no_match["total_candidates"], 0);
     assert_eq!(no_match["films"].as_array().map(Vec::len), Some(0));

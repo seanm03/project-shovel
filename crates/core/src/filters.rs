@@ -6,19 +6,15 @@
 
 use crate::csv_parse::Film;
 use crate::error::CoreError;
-use crate::film_key::normalize_title;
 use crate::limits::{MAX_RUNTIME_MINUTES, MIN_RUNTIME_MINUTES};
 use crate::metadata::{FilmMetadata, MetadataMap, validate_genre_ids};
 use crate::model::Filters;
-
-const MAX_TITLE_FILTER_CHARS: usize = 100;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilterSpec {
     pub year_from: Option<u16>,
     pub year_to: Option<u16>,
     pub decades: Vec<u16>,
-    pub title_contains: Option<String>,
     pub runtime_from: Option<u16>,
     pub runtime_to: Option<u16>,
     pub genres: Vec<u16>,
@@ -76,25 +72,11 @@ impl FilterSpec {
                 }
             }
         }
-        let title_contains = match &filters.title_contains {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                let count = trimmed.chars().count();
-                if count == 0 || count > MAX_TITLE_FILTER_CHARS {
-                    return Err(CoreError::InvalidOptions(
-                        "title_contains must be 1 to 100 characters".to_owned(),
-                    ));
-                }
-                let normalized = normalize_title(trimmed);
-                if normalized.is_empty() {
-                    return Err(CoreError::InvalidOptions(
-                        "title_contains must contain visible characters".to_owned(),
-                    ));
-                }
-                Some(normalized)
-            }
-            None => None,
-        };
+        if filters.title_contains.is_some() {
+            return Err(CoreError::InvalidOptions(
+                "title_contains is no longer supported; remove the filter".to_owned(),
+            ));
+        }
         let runtime_from = filters.runtime_from;
         let runtime_to = filters.runtime_to;
         if runtime_from
@@ -130,7 +112,6 @@ impl FilterSpec {
             year_from,
             year_to,
             decades,
-            title_contains,
             runtime_from,
             runtime_to,
             genres,
@@ -184,13 +165,6 @@ impl FilterSpec {
                 return false;
             }
         }
-        if self
-            .title_contains
-            .as_ref()
-            .is_some_and(|needle| !film.normalized_title.contains(needle))
-        {
-            return false;
-        }
         if self.has_runtime_constraint() {
             let Some(runtime) = metadata.and_then(|entry| entry.runtime_minutes) else {
                 return false;
@@ -221,7 +195,7 @@ impl FilterSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::film_key::FilmKey;
+    use crate::film_key::{FilmKey, normalize_title};
     use crate::metadata::{GenreRef, canonical_genres};
 
     fn film(title: &str, year: Option<u16>) -> Film {
@@ -255,18 +229,17 @@ mod tests {
     }
 
     #[test]
-    fn year_range_and_decade_and_title_are_anded() {
+    fn year_range_and_decade_are_anded() {
         let filters = Filters {
             year_from: Some(1990),
             year_to: Some(1999),
             decades: Some(vec![1990]),
-            title_contains: Some("Matrix".to_owned()),
             ..Filters::default()
         };
         let spec = FilterSpec::from_filters(Some(&filters)).unwrap();
         assert!(spec.matches(&film("The Matrix", Some(1999))));
         assert!(!spec.matches(&film("The Matrix", Some(2003))));
-        assert!(!spec.matches(&film("Other", Some(1999))));
+        assert!(spec.matches(&film("Other", Some(1999))));
     }
 
     #[test]
@@ -318,36 +291,22 @@ mod tests {
                 .code(),
             "INVALID_OPTIONS"
         );
-        let empty_title = Filters {
-            title_contains: Some("   ".to_owned()),
-            ..Filters::default()
-        };
-        assert_eq!(
-            FilterSpec::from_filters(Some(&empty_title))
-                .unwrap_err()
-                .code(),
-            "INVALID_OPTIONS"
-        );
-        let long_title = Filters {
-            title_contains: Some("x".repeat(101)),
-            ..Filters::default()
-        };
-        assert_eq!(
-            FilterSpec::from_filters(Some(&long_title))
-                .unwrap_err()
-                .code(),
-            "INVALID_OPTIONS"
-        );
     }
 
     #[test]
-    fn unicode_title_matching_is_case_insensitive() {
-        let filters = Filters {
-            title_contains: Some("amélie".to_owned()),
-            ..Filters::default()
-        };
-        let spec = FilterSpec::from_filters(Some(&filters)).unwrap();
-        assert!(spec.matches(&film("Amélie", Some(2001))));
+    fn title_contains_is_rejected_with_explicit_migration_error() {
+        for needle in ["Matrix", "   ", &"x".repeat(101)] {
+            let filters = Filters {
+                title_contains: Some(needle.to_owned()),
+                ..Filters::default()
+            };
+            let error = FilterSpec::from_filters(Some(&filters)).unwrap_err();
+            assert_eq!(error.code(), "INVALID_OPTIONS");
+            assert_eq!(
+                error.message(),
+                "Invalid options: title_contains is no longer supported; remove the filter"
+            );
+        }
     }
 
     #[test]
@@ -367,6 +326,10 @@ mod tests {
                 runtime_to: None,
                 genres: None,
             }
+        );
+        assert_eq!(
+            FilterSpec::from_filters(Some(&legacy)).unwrap_err().code(),
+            "INVALID_OPTIONS"
         );
         assert_eq!(
             serde_json::from_str::<Filters>("{}").unwrap(),
@@ -491,7 +454,10 @@ mod tests {
             title_contains: Some("Matrix".to_owned()),
             ..Filters::default()
         };
-        assert!(FilterSpec::from_filters(Some(&title_only)).is_ok());
+        assert_eq!(
+            FilterSpec::from_filters(Some(&title_only)).unwrap_err().code(),
+            "INVALID_OPTIONS"
+        );
     }
 
     #[test]
@@ -555,7 +521,6 @@ mod tests {
             runtime_from: Some(100),
             runtime_to: Some(150),
             genres: Some(vec![28, 878]),
-            title_contains: Some("Genre".to_owned()),
             ..Filters::default()
         };
         let spec = FilterSpec::from_filters_with_metadata(Some(&filters), Some(&map)).unwrap();
@@ -571,8 +536,6 @@ mod tests {
         assert!(!spec.matches_with_metadata(&film("Genre", Some(2001)), Some(&action)));
         let wrong_runtime = meta(Some(90), vec![genre(28, "Action")]);
         assert!(!spec.matches_with_metadata(&candidate, Some(&wrong_runtime)));
-        let wrong_title = film("Other", Some(1999));
-        assert!(!spec.matches_with_metadata(&wrong_title, Some(&action)));
     }
 
     #[test]

@@ -941,7 +941,7 @@ mod tests {
         assert!(parse_enrich_options(r#"{"keys":["boxd:aa01","boxd:aa01"]}"#).is_ok());
 
         let filters = parse_enrich_options(
-            r#"{"filters":{"year_from":1990,"year_to":1999,"title_contains":"matrix"},"offset":25,"limit":10}"#,
+            r#"{"filters":{"year_from":1990,"year_to":1999,"decades":[1990]},"offset":25,"limit":10}"#,
         )
         .expect("filters mode");
         assert_eq!(
@@ -950,12 +950,21 @@ mod tests {
                 filters: Filters {
                     year_from: Some(1990),
                     year_to: Some(1999),
-                    title_contains: Some("matrix".to_owned()),
+                    decades: Some(vec![1990]),
                     ..Filters::default()
                 },
                 offset: 25,
                 limit: Some(10),
             }
+        );
+        let removed = parse_enrich_options(
+            r#"{"filters":{"title_contains":"matrix"}}"#,
+        )
+        .unwrap_err();
+        assert_eq!(removed.code(), "INVALID_OPTIONS");
+        assert_eq!(
+            removed.message(),
+            "Invalid options: title_contains is no longer supported; remove the filter"
         );
     }
 
