@@ -928,6 +928,60 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
   });
 
+  it('shows zero-candidate metadata state without external requests', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '1990');
+    await delay(150);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
+        'No candidate films matched metadata',
+      );
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toContain(
+        'Matched 0 of 0 candidate films',
+      );
+    });
+    expect(client.candidateCalls.at(-1)).toEqual({ year_to: 1990 });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(fetchMock.calls).toHaveLength(1);
+  });
+
+  it('shows zero-matched metadata state and clears runtime selections', async () => {
+    const client = new RecordingByokClient();
+    const entries = Object.fromEntries(
+      Object.keys(allEntries()).map((title) => [title, { status: 'unmatched' as const }]),
+    );
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
+        'No candidate films matched metadata',
+      );
+      expect(
+        container.querySelector('#metadata-match-summary')?.textContent?.replace(/\s+/g, ' '),
+      ).toMatch(
+        /Matched 0 of 5 candidate films; ambiguous 0, year mismatch 0, unmatched 5, errors 0/,
+      );
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(fetchMock.calls).toHaveLength(6);
+    expect(fetchMock.calls.filter((call) => call.url.startsWith(SEARCH_PREFIX))).toHaveLength(5);
+    expect(fetchMock.calls.filter((call) => call.url.startsWith(DETAILS_PREFIX))).toHaveLength(0);
+  });
+
   it('clears token and metadata on Clear key while keeping the file, output, and fallback posters', async () => {
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({ entries: allEntries() });
@@ -1460,6 +1514,74 @@ describe('RandomPage server/HTTP metadata mode', () => {
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('1');
     expect(container.querySelector('.error-summary')).toBeNull();
     expect(recording.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4]);
+  });
+
+  it('ignores a stale gated candidate response after CSV filters change', async () => {
+    class GatedServerClient extends RecordingMetadataClient {
+      calls = 0;
+      releaseFirst: (() => void) | null = null;
+
+      override async enrichMetadata(
+        input: WatchlistFileInput,
+        request: MetadataEnrichRequest,
+        signal?: AbortSignal,
+      ): Promise<MetadataEnrichResponse> {
+        this.enrichCalls.push(cloneRequest(request));
+        const response = await FakeCoreClient.prototype.enrichMetadata!.call(
+          this,
+          input,
+          request,
+          signal,
+        );
+        this.completedEnrichCalls += 1;
+        this.calls += 1;
+        if (this.calls === 1) {
+          await new Promise<void>((resolve) => {
+            this.releaseFirst = resolve;
+          });
+        }
+        return response;
+      }
+    }
+    const recording = new GatedServerClient({
+      metadata: {
+        enabled: true,
+        batch_size: 25,
+        films: Object.fromEntries(
+          Object.entries(allMovieMetadata()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+      },
+    });
+    const client = new Proxy(recording, {
+      get(target, property) {
+        if (property === 'runsLocally') {
+          return false;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as CoreClient;
+    const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '1');
+    await waitFor(() => {
+      expect(recording.releaseFirst).not.toBeNull();
+    });
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 2 of 2 candidate films/,
+      );
+    });
+    recording.releaseFirst?.();
+    await delay(20);
+    expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+      /Matched 2 of 2 candidate films/,
+    );
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('1');
   });
 
   it('keeps metadata on Clear filters when CSV filters are unchanged and supports zero-match recovery', async () => {
