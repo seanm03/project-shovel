@@ -11,6 +11,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 pub mod config;
 pub mod error;
 pub mod handlers;
+pub mod metadata;
 pub mod middleware;
 pub mod multipart;
 pub mod state;
@@ -26,6 +27,7 @@ pub fn build_router(config: ApiConfig) -> Router {
 
 pub fn build_router_with_state(config: ApiConfig, state: AppState) -> (Router, RateLimitCleanup) {
     let max_concurrency = config.max_concurrency.max(1);
+    let state = state.with_default_metadata(&config.metadata);
     let processing = Router::new()
         .route("/api/v1/watchlist/parse", post(handlers::parse_watchlist))
         .route(
@@ -33,6 +35,7 @@ pub fn build_router_with_state(config: ApiConfig, state: AppState) -> (Router, R
             post(handlers::count_eligible),
         )
         .route("/api/v1/random-picker", post(handlers::pick_random))
+        .route("/api/v1/metadata/enrich", post(handlers::enrich_metadata))
         .route(
             "/api/v1/group-watchlist",
             post(handlers::compare_watchlists),

@@ -26,6 +26,8 @@ use crate::error::CODE_RATE_LIMITED;
 use crate::error::CODE_REQUEST_TIMEOUT;
 use crate::error::CODE_REQUEST_TOO_LARGE;
 use crate::error::CODE_SERVICE_UNAVAILABLE;
+use crate::error::CODE_UNPROCESSABLE_ENTITY;
+use crate::error::CODE_UPSTREAM_TIMEOUT;
 use crate::error::ErrorCodeTag;
 use crate::error::error_envelope;
 use crate::error::internal_error_response;
@@ -192,6 +194,7 @@ fn static_endpoint(path: &str) -> &'static str {
         "/api/v1/watchlist/parse" => "watchlist.parse",
         "/api/v1/watchlist/count-eligible" => "watchlist.count_eligible",
         "/api/v1/random-picker" => "random_picker",
+        "/api/v1/metadata/enrich" => "metadata.enrich",
         "/api/v1/group-watchlist" => "group_watchlist",
         _ => "unknown",
     }
@@ -248,8 +251,10 @@ fn is_normalized_status(status: StatusCode) -> bool {
             | StatusCode::METHOD_NOT_ALLOWED
             | StatusCode::REQUEST_TIMEOUT
             | StatusCode::PAYLOAD_TOO_LARGE
+            | StatusCode::UNPROCESSABLE_ENTITY
             | StatusCode::TOO_MANY_REQUESTS
             | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT
             | StatusCode::INTERNAL_SERVER_ERROR
     )
 }
@@ -268,8 +273,10 @@ fn status_error_code(status: StatusCode) -> &'static str {
         StatusCode::METHOD_NOT_ALLOWED => CODE_METHOD_NOT_ALLOWED,
         StatusCode::REQUEST_TIMEOUT => CODE_REQUEST_TIMEOUT,
         StatusCode::PAYLOAD_TOO_LARGE => CODE_REQUEST_TOO_LARGE,
+        StatusCode::UNPROCESSABLE_ENTITY => CODE_UNPROCESSABLE_ENTITY,
         StatusCode::TOO_MANY_REQUESTS => CODE_RATE_LIMITED,
         StatusCode::SERVICE_UNAVAILABLE => CODE_SERVICE_UNAVAILABLE,
+        StatusCode::GATEWAY_TIMEOUT => CODE_UPSTREAM_TIMEOUT,
         status if status.is_client_error() => "CLIENT_ERROR",
         _ => CODE_INTERNAL_ERROR,
     }
@@ -285,8 +292,10 @@ fn status_error_message(status: StatusCode, body_limit: usize) -> String {
         StatusCode::PAYLOAD_TOO_LARGE => {
             format!("The request body exceeds the {body_limit}-byte limit.")
         }
+        StatusCode::UNPROCESSABLE_ENTITY => "The request could not be processed.".to_owned(),
         StatusCode::TOO_MANY_REQUESTS => "Too many requests.".to_owned(),
         StatusCode::SERVICE_UNAVAILABLE => "Service is temporarily unavailable.".to_owned(),
+        StatusCode::GATEWAY_TIMEOUT => "The upstream request timed out.".to_owned(),
         _ => "Internal error.".to_owned(),
     }
 }
@@ -300,6 +309,14 @@ mod tests {
     #[test]
     fn endpoint_names_are_static_allowlist() {
         assert_eq!(static_endpoint("/api/v1/health"), "health");
+        assert_eq!(
+            static_endpoint("/api/v1/metadata/enrich"),
+            "metadata.enrich"
+        );
+        assert_eq!(
+            static_endpoint("/api/v1/metadata/enrich?title=SecretTitle"),
+            "unknown"
+        );
         assert_eq!(
             static_endpoint("/api/v1/random-picker?title=SecretTitle"),
             "unknown"
@@ -342,6 +359,34 @@ mod tests {
                 .get::<ErrorCodeTag>()
                 .map(|tag| tag.0),
             Some(CODE_SERVICE_UNAVAILABLE)
+        );
+
+        let unprocessable = normalize_error_response(
+            StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+            MAX_REQUEST_BODY_BYTES,
+        );
+        assert_eq!(unprocessable.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(is_json_response(&unprocessable));
+        assert_eq!(
+            unprocessable
+                .extensions()
+                .get::<ErrorCodeTag>()
+                .map(|tag| tag.0),
+            Some(CODE_UNPROCESSABLE_ENTITY)
+        );
+
+        let gateway_timeout = normalize_error_response(
+            StatusCode::GATEWAY_TIMEOUT.into_response(),
+            MAX_REQUEST_BODY_BYTES,
+        );
+        assert_eq!(gateway_timeout.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert!(is_json_response(&gateway_timeout));
+        assert_eq!(
+            gateway_timeout
+                .extensions()
+                .get::<ErrorCodeTag>()
+                .map(|tag| tag.0),
+            Some(CODE_UPSTREAM_TIMEOUT)
         );
     }
 

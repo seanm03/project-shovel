@@ -19,6 +19,9 @@ allow = [
   "Zlib",
   "Unlicense",
   "BSL-1.0",
+  # webpki-roots 1.x (root certificates bundled for rustls/reqwest) uses the
+  # permissive Community Data License Agreement - Permissive 2.0.
+  "CDLA-Permissive-2.0",
 ]
 exceptions = []
 

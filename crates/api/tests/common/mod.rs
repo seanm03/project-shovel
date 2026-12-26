@@ -81,6 +81,15 @@ impl Part {
         }
     }
 
+    pub fn metadata(metadata: &str) -> Self {
+        Self {
+            name: "metadata",
+            filename: None,
+            content_type: Some("application/json"),
+            data: metadata.as_bytes().to_vec(),
+        }
+    }
+
     pub fn raw(name: &'static str, data: &[u8]) -> Self {
         Self {
             name,

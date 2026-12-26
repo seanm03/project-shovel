@@ -6,8 +6,8 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use toolboxd_core::CoreError;
 use toolboxd_core::limits::{
-    MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_FILES_RANDOM, MAX_LABEL_CHARS, MAX_OPTIONS_BYTES,
-    MIN_FILES_GROUP,
+    MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_FILES_RANDOM, MAX_LABEL_CHARS, MAX_METADATA_BYTES,
+    MAX_OPTIONS_BYTES, MIN_FILES_GROUP,
 };
 
 const MAX_LABEL_BYTES: usize = MAX_LABEL_CHARS * 4;
@@ -16,6 +16,7 @@ const MAX_LABEL_BYTES: usize = MAX_LABEL_CHARS * 4;
 pub enum FieldPolicy {
     WatchlistOnly,
     WatchlistWithOptions,
+    MetadataEnrich,
     Group,
 }
 
@@ -26,6 +27,12 @@ impl FieldPolicy {
 
     fn allow_options(self) -> bool {
         !matches!(self, Self::WatchlistOnly)
+    }
+
+    /// Only the metadata-aware count/pick endpoints accept the optional
+    /// metadata map; `parse`, `metadata/enrich`, and group requests reject it.
+    fn allow_metadata(self) -> bool {
+        matches!(self, Self::WatchlistWithOptions)
     }
 
     fn max_watchlists(self) -> usize {
@@ -42,6 +49,7 @@ pub struct FormFields {
     pub watchlists: Vec<WatchlistUpload>,
     pub labels: Vec<String>,
     pub options: Option<String>,
+    pub metadata: Option<String>,
 }
 
 #[derive(Debug)]
@@ -54,6 +62,7 @@ pub struct WatchlistUpload {
 pub struct SingleUpload {
     pub upload: WatchlistUpload,
     pub options: Option<String>,
+    pub metadata: Option<String>,
 }
 
 #[derive(Debug)]
@@ -76,6 +85,7 @@ impl FormFields {
         Ok(SingleUpload {
             upload,
             options: self.options,
+            metadata: self.metadata,
         })
     }
 
@@ -129,6 +139,7 @@ pub async fn read_form(
     let mut watchlists: Vec<WatchlistUpload> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
     let mut options: Option<String> = None;
+    let mut metadata: Option<String> = None;
     let max_watchlists = policy.max_watchlists();
 
     loop {
@@ -213,6 +224,27 @@ pub async fn read_form(
                 })?;
                 options = Some(text);
             }
+            "metadata" => {
+                if !policy.allow_metadata() {
+                    return Err(CoreError::UnexpectedField("metadata".to_owned()));
+                }
+                if metadata.is_some() {
+                    return Err(CoreError::UnexpectedField("metadata".to_owned()));
+                }
+                let bytes = match read_capped(&mut field, MAX_METADATA_BYTES, body_limit).await {
+                    Ok(bytes) => bytes,
+                    Err(FieldReadError::TooLarge) => {
+                        return Err(CoreError::RequestTooLarge {
+                            limit: MAX_METADATA_BYTES,
+                        });
+                    }
+                    Err(FieldReadError::Multipart(err)) => return Err(err),
+                };
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    CoreError::InvalidOptions("metadata must be valid UTF-8 text".to_owned())
+                })?;
+                metadata = Some(text);
+            }
             _ => {
                 return Err(CoreError::InvalidMultipart(
                     "unknown multipart field".to_owned(),
@@ -242,6 +274,7 @@ pub async fn read_form(
         watchlists,
         labels,
         options,
+        metadata,
     })
 }
 

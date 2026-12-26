@@ -3,6 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use toolboxd_core::MetadataCapabilities;
 use toolboxd_core::limits::MAX_REQUEST_BODY_BYTES;
 
 pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
@@ -10,6 +11,10 @@ pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_MAX_CONCURRENCY: usize = 8;
 pub const DEFAULT_RATE_LIMIT_PERIOD_SECONDS: u64 = 2;
 pub const DEFAULT_RATE_LIMIT_BURST: u32 = 10;
+pub const DEFAULT_METADATA_MAX_FILMS: usize = 250;
+pub const DEFAULT_METADATA_BATCH_SIZE: usize = 25;
+pub const DEFAULT_METADATA_CONCURRENCY: usize = 4;
+pub const DEFAULT_METADATA_UPSTREAM_TIMEOUT_SECONDS: u64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError {
@@ -32,6 +37,85 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Server-only credential value that never renders in `Debug` output or
+/// errors.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct SecretString(Option<String>);
+
+impl SecretString {
+    pub fn from_raw(raw: Option<String>) -> Self {
+        Self(
+            raw.map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+        )
+    }
+
+    pub fn expose(&self) -> Option<&str> {
+        self.0.as_deref()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+}
+
+impl fmt::Debug for SecretString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_some() {
+            f.write_str("SecretString(<redacted>)")
+        } else {
+            f.write_str("SecretString(<unset>)")
+        }
+    }
+}
+
+/// Server-only opt-in TMDb metadata settings. Secrets are redacted in `Debug`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataConfig {
+    pub enabled: bool,
+    pub read_access_token: SecretString,
+    pub api_key: SecretString,
+    pub max_films: usize,
+    pub batch_size: usize,
+    pub concurrency: usize,
+    pub upstream_timeout: Duration,
+}
+
+impl Default for MetadataConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            read_access_token: SecretString::default(),
+            api_key: SecretString::default(),
+            max_films: DEFAULT_METADATA_MAX_FILMS,
+            batch_size: DEFAULT_METADATA_BATCH_SIZE,
+            concurrency: DEFAULT_METADATA_CONCURRENCY,
+            upstream_timeout: Duration::from_secs(DEFAULT_METADATA_UPSTREAM_TIMEOUT_SECONDS),
+        }
+    }
+}
+
+impl MetadataConfig {
+    pub fn has_credential(&self) -> bool {
+        !self.read_access_token.is_empty() || !self.api_key.is_empty()
+    }
+
+    /// Capabilities exposed by the API adapter. Metadata-disabled deployments
+    /// report the default-disabled shape (`{ "enabled": false }`).
+    pub fn capabilities(&self) -> MetadataCapabilities {
+        if !self.enabled {
+            return MetadataCapabilities::default();
+        }
+        MetadataCapabilities {
+            enabled: true,
+            max_films: Some(self.max_films),
+            batch_size: Some(self.batch_size),
+            concurrency: Some(self.concurrency),
+            upstream_timeout_seconds: Some(self.upstream_timeout.as_secs()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiConfig {
     pub allowed_origins: Vec<String>,
@@ -41,6 +125,7 @@ pub struct ApiConfig {
     pub rate_limit_period_seconds: u64,
     pub rate_limit_burst: u32,
     pub trust_proxy: bool,
+    pub metadata: MetadataConfig,
 }
 
 impl Default for ApiConfig {
@@ -53,6 +138,7 @@ impl Default for ApiConfig {
             rate_limit_period_seconds: DEFAULT_RATE_LIMIT_PERIOD_SECONDS,
             rate_limit_burst: DEFAULT_RATE_LIMIT_BURST,
             trust_proxy: false,
+            metadata: MetadataConfig::default(),
         }
     }
 }
@@ -99,6 +185,33 @@ impl ApiConfig {
             lookup("API_TRUST_PROXY"),
             defaults.trust_proxy,
         )?;
+        let metadata_enabled = parse_env_bool(
+            "API_METADATA_ENABLED",
+            lookup("API_METADATA_ENABLED"),
+            defaults.metadata.enabled,
+        )?;
+        let read_access_token = SecretString::from_raw(lookup("TMDB_READ_ACCESS_TOKEN"));
+        let api_key = SecretString::from_raw(lookup("TMDB_API_KEY"));
+        let metadata_max_films = parse_env_usize(
+            "API_METADATA_MAX_FILMS",
+            lookup("API_METADATA_MAX_FILMS"),
+            defaults.metadata.max_films,
+        )?;
+        let metadata_batch_size = parse_env_usize(
+            "API_METADATA_BATCH_SIZE",
+            lookup("API_METADATA_BATCH_SIZE"),
+            defaults.metadata.batch_size,
+        )?;
+        let metadata_concurrency = parse_env_usize(
+            "API_METADATA_CONCURRENCY",
+            lookup("API_METADATA_CONCURRENCY"),
+            defaults.metadata.concurrency,
+        )?;
+        let metadata_upstream_timeout_seconds = parse_env_u64(
+            "API_METADATA_UPSTREAM_TIMEOUT_SECONDS",
+            lookup("API_METADATA_UPSTREAM_TIMEOUT_SECONDS"),
+            defaults.metadata.upstream_timeout.as_secs(),
+        )?;
         let config = Self {
             allowed_origins,
             request_timeout: Duration::from_secs(request_timeout_seconds),
@@ -107,6 +220,15 @@ impl ApiConfig {
             rate_limit_period_seconds,
             rate_limit_burst,
             trust_proxy,
+            metadata: MetadataConfig {
+                enabled: metadata_enabled,
+                read_access_token,
+                api_key,
+                max_films: metadata_max_films,
+                batch_size: metadata_batch_size,
+                concurrency: metadata_concurrency,
+                upstream_timeout: Duration::from_secs(metadata_upstream_timeout_seconds),
+            },
         };
         config.validate()?;
         Ok(config)
@@ -137,6 +259,43 @@ impl ApiConfig {
             if !is_valid_origin(origin) {
                 return Err(ConfigError::new(
                     "allowed origins must be exact http(s) origins",
+                ));
+            }
+        }
+        if self.metadata.max_films == 0 {
+            return Err(ConfigError::new(
+                "API_METADATA_MAX_FILMS must be greater than zero",
+            ));
+        }
+        if self.metadata.batch_size == 0 {
+            return Err(ConfigError::new(
+                "API_METADATA_BATCH_SIZE must be greater than zero",
+            ));
+        }
+        if self.metadata.concurrency == 0 {
+            return Err(ConfigError::new(
+                "API_METADATA_CONCURRENCY must be greater than zero",
+            ));
+        }
+        if self.metadata.upstream_timeout.is_zero() {
+            return Err(ConfigError::new(
+                "API_METADATA_UPSTREAM_TIMEOUT_SECONDS must be greater than zero",
+            ));
+        }
+        if self.metadata.enabled {
+            if !self.metadata.has_credential() {
+                return Err(ConfigError::new(
+                    "API_METADATA_ENABLED requires TMDB_READ_ACCESS_TOKEN or TMDB_API_KEY",
+                ));
+            }
+            if self.metadata.batch_size > self.metadata.max_films {
+                return Err(ConfigError::new(
+                    "API_METADATA_BATCH_SIZE must not exceed API_METADATA_MAX_FILMS",
+                ));
+            }
+            if self.metadata.upstream_timeout >= self.request_timeout {
+                return Err(ConfigError::new(
+                    "API_METADATA_UPSTREAM_TIMEOUT_SECONDS must be less than API_REQUEST_TIMEOUT_SECONDS",
                 ));
             }
         }
@@ -346,5 +505,136 @@ mod tests {
         assert!(is_valid_origin("https://example.test"));
         assert!(!is_valid_origin("http://localhost:"));
         assert!(!is_valid_origin("http://localhost:abc"));
+    }
+
+    #[test]
+    fn metadata_defaults_are_disabled_and_env_parses_limits() {
+        let defaults = ApiConfig::from_lookup(|_| None).expect("defaults");
+        assert!(!defaults.metadata.enabled);
+        assert!(defaults.metadata.read_access_token.is_empty());
+        assert!(defaults.metadata.api_key.is_empty());
+        assert_eq!(defaults.metadata.max_films, DEFAULT_METADATA_MAX_FILMS);
+        assert_eq!(defaults.metadata.batch_size, DEFAULT_METADATA_BATCH_SIZE);
+        assert_eq!(defaults.metadata.concurrency, DEFAULT_METADATA_CONCURRENCY);
+        assert_eq!(
+            defaults.metadata.upstream_timeout,
+            Duration::from_secs(DEFAULT_METADATA_UPSTREAM_TIMEOUT_SECONDS)
+        );
+
+        let values = [
+            ("API_METADATA_ENABLED", "true"),
+            ("TMDB_READ_ACCESS_TOKEN", "top-secret-token-value"),
+            ("API_METADATA_MAX_FILMS", "100"),
+            ("API_METADATA_BATCH_SIZE", "10"),
+            ("API_METADATA_CONCURRENCY", "2"),
+            ("API_METADATA_UPSTREAM_TIMEOUT_SECONDS", "3"),
+        ];
+        let config = ApiConfig::from_lookup(|name| {
+            values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        })
+        .expect("valid metadata config");
+        assert!(config.metadata.enabled);
+        assert_eq!(
+            config.metadata.read_access_token.expose(),
+            Some("top-secret-token-value")
+        );
+        assert_eq!(config.metadata.max_films, 100);
+        assert_eq!(config.metadata.batch_size, 10);
+        assert_eq!(config.metadata.concurrency, 2);
+        assert_eq!(config.metadata.upstream_timeout, Duration::from_secs(3));
+
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("top-secret-token-value"));
+        assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn metadata_enabled_validates_credentials_limits_and_timeout() {
+        let missing_credential = ApiConfig::from_lookup(|name| {
+            (name == "API_METADATA_ENABLED").then(|| "true".to_owned())
+        })
+        .expect_err("credential is required when enabled");
+        assert!(
+            missing_credential
+                .to_string()
+                .contains("TMDB_READ_ACCESS_TOKEN")
+        );
+
+        let api_key_values = [
+            ("API_METADATA_ENABLED", "true"),
+            ("TMDB_API_KEY", "api-key-secret-value"),
+        ];
+        let api_key_config = ApiConfig::from_lookup(|name| {
+            api_key_values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        })
+        .expect("api key fallback is accepted");
+        assert_eq!(
+            api_key_config.metadata.api_key.expose(),
+            Some("api-key-secret-value")
+        );
+        assert!(!format!("{api_key_config:?}").contains("api-key-secret-value"));
+
+        let timeout_values = [
+            ("API_METADATA_ENABLED", "true"),
+            ("TMDB_READ_ACCESS_TOKEN", "bearer-secret-value"),
+            ("API_REQUEST_TIMEOUT_SECONDS", "4"),
+            ("API_METADATA_UPSTREAM_TIMEOUT_SECONDS", "4"),
+        ];
+        let timeout_error = ApiConfig::from_lookup(|name| {
+            timeout_values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        })
+        .expect_err("upstream timeout must be below request timeout");
+        let message = timeout_error.to_string();
+        assert!(message.contains("API_METADATA_UPSTREAM_TIMEOUT_SECONDS"));
+        assert!(!message.contains("bearer-secret-value"));
+
+        for (name, raw) in [
+            ("API_METADATA_MAX_FILMS", "0"),
+            ("API_METADATA_BATCH_SIZE", "0"),
+            ("API_METADATA_CONCURRENCY", "0"),
+            ("API_METADATA_UPSTREAM_TIMEOUT_SECONDS", "0"),
+            ("API_METADATA_ENABLED", "maybe"),
+        ] {
+            let result = ApiConfig::from_lookup(|key| (key == name).then(|| raw.to_owned()));
+            assert!(result.is_err(), "expected {name}={raw} to be rejected");
+        }
+
+        let batch_too_large = ApiConfig::from_lookup(|name| match name {
+            "API_METADATA_ENABLED" => Some("true".to_owned()),
+            "TMDB_READ_ACCESS_TOKEN" => Some("bearer-secret-value".to_owned()),
+            "API_METADATA_MAX_FILMS" => Some("5".to_owned()),
+            "API_METADATA_BATCH_SIZE" => Some("6".to_owned()),
+            _ => None,
+        });
+        assert!(batch_too_large.is_err());
+    }
+
+    #[test]
+    fn metadata_capabilities_report_disabled_shape_or_limits() {
+        let disabled = MetadataConfig::default().capabilities();
+        assert_eq!(
+            serde_json::to_string(&disabled).unwrap(),
+            r#"{"enabled":false}"#
+        );
+        let enabled = MetadataConfig {
+            enabled: true,
+            ..MetadataConfig::default()
+        }
+        .capabilities();
+        let value = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["max_films"], 250);
+        assert_eq!(value["batch_size"], 25);
+        assert_eq!(value["concurrency"], 4);
+        assert_eq!(value["upstream_timeout_seconds"], 4);
     }
 }

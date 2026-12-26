@@ -24,7 +24,8 @@ wasm-bindgen = "0.2.130"
 wasm-bindgen-test = "0.3.80"
 js-sys = "0.3.107"
 axum = { version = "0.8.9", features = ["multipart"] }
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+reqwest = { version = "0.12.24", default-features = false, features = ["rustls-tls", "json"] }
 tower = { version = "0.5.3", features = ["util", "limit", "timeout"] }
 tower-http = { version = "0.7.1", features = ["cors", "limit", "trace", "timeout", "set-header"] }
 tower_governor = { version = "0.8.0", default-features = false, features = ["axum"] }

@@ -16,6 +16,7 @@ use toolboxd_api::build_router;
 use toolboxd_api::build_router_with_state;
 use toolboxd_api::middleware::normalize_error_envelopes;
 use toolboxd_core::GroupRequestOptions;
+use toolboxd_core::MetadataCapabilities;
 use toolboxd_core::NativeSeedSource;
 use toolboxd_core::ParticipantInput;
 use toolboxd_core::RandomRequestOptions;
@@ -126,8 +127,11 @@ async fn capabilities_matches_core() {
     let (status, headers, body) = call_default(get_request("/api/v1/capabilities")).await;
     assert_eq!(status, StatusCode::OK);
     assert_json_content_type(&headers);
-    let expected = serde_json::to_value(core_capabilities()).expect("capabilities serialize");
+    let mut expected_capabilities = core_capabilities();
+    expected_capabilities.metadata = Some(MetadataCapabilities::default());
+    let expected = serde_json::to_value(expected_capabilities).expect("capabilities serialize");
     assert_eq!(json_body(&body), expected);
+    assert_eq!(json_body(&body)["metadata"], json!({ "enabled": false }));
 }
 
 #[tokio::test]
