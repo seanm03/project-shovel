@@ -569,6 +569,85 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(document.cookie).toBe('');
   });
 
+  it('ignores stale results metadata after roll again changes the pick', async () => {
+    let releaseDetails: (() => void) | null = null;
+    const detailsUrl = `${TMDB_API_BASE}movie/1?language=en-US&append_to_response=credits`;
+    const fetchMock = createByokFetch({
+      detailErrorIds: new Set([1]),
+      gate: (url) => {
+        if (url === detailsUrl) {
+          return new Promise<void>((resolve) => {
+            releaseDetails = resolve;
+          });
+        }
+        return undefined;
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    class SequencedByokClient extends RecordingByokClient {
+      picks = 0;
+
+      override async pickRandom(
+        input: WatchlistFileInput,
+        options: RandomRequestOptions,
+        signal?: AbortSignal,
+        metadata?: Record<string, FilmMetadata>,
+      ): Promise<RandomPickerOutput> {
+        const real = await super.pickRandom(input, options, signal, metadata);
+        this.picks += 1;
+        if (this.picks === 1) {
+          return {
+            ...real,
+            results: [
+              {
+                title: 'First Light',
+                year: 2001,
+                letterboxd_uri: 'https://boxd.it/aa01',
+                key: 'boxd:aa01',
+              },
+            ],
+          };
+        }
+        return {
+          ...real,
+          results: [
+            {
+              title: 'Second Wind',
+              year: 2002,
+              letterboxd_uri: 'https://boxd.it/bb02',
+              key: 'boxd:bb02',
+              metadata: makeMetadata({
+                tmdb_id: 2,
+                director: 'Second Director',
+                tagline: 'Second tagline.',
+                poster_url: 'https://image.tmdb.org/t/p/w500/second.jpg',
+                poster_thumb_url: 'https://image.tmdb.org/t/p/w342/second.jpg',
+              }),
+            },
+          ],
+        };
+      }
+    }
+    const { input, pickButton, container } = renderPage(new SequencedByokClient());
+    await loadSmall(input(), container);
+    await activateByokKey(container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#results-metadata-loading')).not.toBeNull();
+      expect(pickButton().disabled).toBe(false);
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(container.textContent).toContain('Second Wind (2002)');
+    });
+    releaseDetails?.();
+    await delay(20);
+    expect(container.querySelector('#results-metadata-notice')).toBeNull();
+    expect(container.querySelector('.result-card__director')?.textContent).toContain(
+      'Second Director',
+    );
+  });
+
   it('shows a static invalid-token error on 401 and keeps CSV-only picking usable', async () => {
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({

@@ -354,13 +354,17 @@
     }
   }
 
-  function clearResultsState() {
+  function cancelResultsEnrichment() {
     resultsMetadataToken += 1;
     resultsMetadataController?.abort();
     resultsMetadataController = null;
+    resultsMetadataLoading = false;
+  }
+
+  function clearResultsState() {
+    cancelResultsEnrichment();
     resultsMetadata = {};
     resultsMetadataError = null;
-    resultsMetadataLoading = false;
   }
 
   function resetMetadataLifecycle() {
@@ -901,6 +905,8 @@
   }
 
   async function enrichPickedResults() {
+    cancelResultsEnrichment();
+    resultsMetadataError = null;
     if (!metadataActiveNow() || !output || !file || !bytes) {
       return;
     }
@@ -923,7 +929,6 @@
         items.push({ key, title: result.title, year: result.year });
       }
       if (items.length === 0) {
-        resultsMetadataLoading = false;
         return;
       }
       const token = ++resultsMetadataToken;
@@ -1481,6 +1486,7 @@
     errors = [];
     picking = true;
     pickController?.abort();
+    clearResultsState();
     const controller = new AbortController();
     pickController = controller;
     try {
@@ -1494,9 +1500,6 @@
         return;
       }
       output = result;
-      resultsMetadata = {};
-      resultsMetadataError = null;
-      resultsMetadataLoading = false;
       const pickedTitles = result.results
         .map((film) => `${film.title} (${film.year !== null ? film.year : 'Year unknown'})`)
         .join(', ');
