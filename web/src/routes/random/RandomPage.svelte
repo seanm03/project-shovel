@@ -14,10 +14,16 @@
     CoreError,
     MAX_FILE_BYTES,
     MAX_SAMPLE_COUNT,
+    METADATA_BATCH_SIZE,
+    METADATA_MAX_CANDIDATES,
+    TMDB_AUTH_FAILED_MESSAGE,
+    TMDB_RATE_LIMITED_LEAD,
+    addMetadataSummaries,
     byokMetadataCapabilities,
     capDisplayName,
     createCoreClient,
     createMetadataRuntime,
+    emptyMetadataSummary,
     fileToBytes,
     isSafeLetterboxdUri,
     normalizeTokenInput,
@@ -85,7 +91,7 @@
   let resultsMetadataController: AbortController | null = null;
   let candidateMetadata = $state<MetadataMap>({});
   let candidateStatus = $state<'idle' | 'loading' | 'complete' | 'partial' | 'error'>('idle');
-  let candidateSummary = $state<MetadataEnrichSummary>(emptySummary());
+  let candidateSummary = $state<MetadataEnrichSummary>(emptyMetadataSummary());
   let candidateTotal = $state(0);
   let candidateProcessed = $state(0);
   let candidateNotice = $state<string | null>(null);
@@ -103,26 +109,10 @@
   let candidateRetryNotBefore = 0;
   let resultsRetryNotBefore = 0;
 
-  const INVALID_KEY_MESSAGE =
-    'TMDB rejected this token. Check that you pasted the API Read Access Token from your TMDB account settings, or generate a new token.';
   const metadataRuntime = $derived(createMetadataRuntime(client, serverCapabilities));
   const metadataMode = $derived(metadataRuntime.mode);
   const isByokMetadata = $derived(metadataMode === 'byok');
   const isServerMetadata = $derived(metadataMode === 'server');
-
-  function emptySummary(): MetadataEnrichSummary {
-    return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
-  }
-
-  function addSummary(a: MetadataEnrichSummary, b: MetadataEnrichSummary): MetadataEnrichSummary {
-    return {
-      matched: a.matched + b.matched,
-      ambiguous: a.ambiguous + b.ambiguous,
-      year_mismatch: a.year_mismatch + b.year_mismatch,
-      unmatched: a.unmatched + b.unmatched,
-      error: a.error + b.error,
-    };
-  }
 
   onMount(() => {
     let cancelled = false;
@@ -184,8 +174,10 @@
       : metadataRuntime.capabilities,
   );
   const metadataEnabled = $derived(metadataCapability?.enabled === true);
-  const metadataMaxFilms = $derived(metadataCapability?.max_films ?? 250);
-  const metadataBatchSize = $derived(Math.max(1, metadataCapability?.batch_size ?? 25));
+  const metadataMaxFilms = $derived(metadataCapability?.max_films ?? METADATA_MAX_CANDIDATES);
+  const metadataBatchSize = $derived(
+    Math.max(1, metadataCapability?.batch_size ?? METADATA_BATCH_SIZE),
+  );
   const metadataUnavailableNotice = $derived(
     metadataCapabilityLoaded && metadataMode === 'none' && !client.runsLocally,
   );
@@ -345,7 +337,7 @@
     candidateRetryNotBefore = 0;
     if (clearMetadata) {
       candidateMetadata = {};
-      candidateSummary = emptySummary();
+      candidateSummary = emptyMetadataSummary();
       candidateTotal = 0;
       candidateProcessed = 0;
       candidateFilms = [];
@@ -405,9 +397,9 @@
     clearResultsState();
     genresOpen = false;
     keyState = 'invalid';
-    keyError = INVALID_KEY_MESSAGE;
+    keyError = TMDB_AUTH_FAILED_MESSAGE;
     keyNotice = null;
-    errors = [{ id: 'tmdb-key-input', text: INVALID_KEY_MESSAGE }];
+    errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
     statusMessage = 'TMDB metadata is now off because the token was rejected.';
   }
 
@@ -490,7 +482,7 @@
       return `Metadata enrichment is limited to ${limit} candidate films${candidates}. Narrow your filters, for example by year, then retry.`;
     }
     if (code === 'RATE_LIMITED') {
-      return `TMDB is rate limiting requests right now.${retryWaitText(retryAfterSeconds(error))} Runtime and genre filters are unavailable until retry completes.`;
+      return `${TMDB_RATE_LIMITED_LEAD}${retryWaitText(retryAfterSeconds(error))} Runtime and genre filters are unavailable until retry completes.`;
     }
     if (code === 'CANCELLED') {
       return 'Metadata enrichment was cancelled. Runtime and genre filters are unavailable until retry completes.';
@@ -579,7 +571,7 @@
           return;
         }
         if (total === 0 || candidateFilms.length === 0) {
-          summary = emptySummary();
+          summary = emptyMetadataSummary();
           processed = 0;
           candidateSummary = summary;
           candidateProcessed = 0;
@@ -655,7 +647,7 @@
           return;
         }
         mergeEnrichedFilms(response.films, 'candidate');
-        summary = addSummary(summary, response.summary);
+        summary = addMetadataSummaries(summary, response.summary);
         currentIndex += chunk.length;
         processed = currentIndex;
         candidateSummary = summary;
@@ -751,7 +743,7 @@
         total = response.total_candidates;
         candidateTotal = total;
         processed = response.offset + response.films.length;
-        summary = addSummary(summary, response.summary);
+        summary = addMetadataSummaries(summary, response.summary);
         candidateSummary = summary;
         candidateProcessed = processed;
         const batchHasError =
@@ -814,7 +806,7 @@
     candidateController = controller;
     if (!keepProgress) {
       candidateMetadata = {};
-      candidateSummary = emptySummary();
+      candidateSummary = emptyMetadataSummary();
       candidateTotal = 0;
       candidateProcessed = 0;
       candidateFilms = [];
@@ -851,7 +843,7 @@
     }
     const remaining = retryRemaining(candidateRetryNotBefore);
     if (remaining > 0) {
-      candidateNotice = `TMDB is rate limiting requests right now. Try again in ${remaining} second(s). Runtime and genre filters are unavailable until retry completes.`;
+      candidateNotice = `${TMDB_RATE_LIMITED_LEAD} Try again in ${remaining} second(s). Runtime and genre filters are unavailable until retry completes.`;
       return;
     }
     const resume = candidateResume;
@@ -937,7 +929,7 @@
 
   function resultErrorNotice(error: unknown): string {
     if (error instanceof CoreError && error.code === 'RATE_LIMITED') {
-      return `TMDB is rate limiting requests right now.${retryWaitText(retryAfterSeconds(error))} Retry to look them up again.`;
+      return `${TMDB_RATE_LIMITED_LEAD}${retryWaitText(retryAfterSeconds(error))} Retry to look them up again.`;
     }
     const message =
       error instanceof CoreError && error.message
@@ -1065,7 +1057,7 @@
     }
     const remaining = retryRemaining(resultsRetryNotBefore);
     if (remaining > 0) {
-      resultsMetadataError = `TMDB is rate limiting requests right now. Try again in ${remaining} second(s). Retry to look them up again.`;
+      resultsMetadataError = `${TMDB_RATE_LIMITED_LEAD} Try again in ${remaining} second(s). Retry to look them up again.`;
       return;
     }
     void enrichPickedResults();
@@ -1127,9 +1119,9 @@
       if (result.state === 'invalid') {
         transport.clearToken();
         keyState = 'invalid';
-        keyError = INVALID_KEY_MESSAGE;
+        keyError = TMDB_AUTH_FAILED_MESSAGE;
         keyNotice = null;
-        errors = [{ id: 'tmdb-key-input', text: INVALID_KEY_MESSAGE }];
+        errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
         statusMessage = 'TMDB token was not accepted.';
         return;
       }
@@ -1141,7 +1133,7 @@
           : ' Wait a moment, then retry token validation.';
       keyNotice =
         result.code === 'RATE_LIMITED'
-          ? `TMDB is rate limiting requests right now.${retryAfter}`
+          ? `${TMDB_RATE_LIMITED_LEAD}${retryAfter}`
           : result.code === 'UPSTREAM_TIMEOUT'
             ? 'TMDB did not respond in time to verify the token. Retry validation or clear the key.'
             : 'TMDB could not be reached to verify the token. Retry validation or clear the key.';

@@ -1,5 +1,10 @@
 import {
   CoreError,
+  METADATA_BATCH_SIZE,
+  METADATA_CONCURRENCY,
+  METADATA_MAX_CANDIDATES,
+  METADATA_UPSTREAM_TIMEOUT_SECONDS,
+  emptyMetadataSummary,
   throwIfAborted,
   type FilmMetadata,
   type MetadataCandidate,
@@ -17,20 +22,21 @@ import { utf8ByteLength } from './metadata-json';
 
 export const TMDB_API_BASE = 'https://api.themoviedb.org/3/';
 export const TMDB_CONFIGURATION_URL = 'https://api.themoviedb.org/3/configuration';
-export const TMDB_MAX_CANDIDATES = 250;
-export const TMDB_BATCH_SIZE = 25;
-export const TMDB_CONCURRENCY = 4;
-export const TMDB_REQUEST_TIMEOUT_MS = 4_000;
+export const TMDB_MAX_CANDIDATES = METADATA_MAX_CANDIDATES;
+export const TMDB_BATCH_SIZE = METADATA_BATCH_SIZE;
+export const TMDB_CONCURRENCY = METADATA_CONCURRENCY;
+export const TMDB_REQUEST_TIMEOUT_MS = METADATA_UPSTREAM_TIMEOUT_SECONDS * 1_000;
 export const TMDB_MAX_RESPONSE_BYTES = 512 * 1024;
 export const TMDB_MAX_TOKEN_CHARS = 1_024;
 
 const TMDB_API_ORIGIN = new URL(TMDB_API_BASE).origin;
-const AUTH_FAILED_MESSAGE =
+export const TMDB_AUTH_FAILED_MESSAGE =
   'TMDB rejected this token. Check that you pasted the API Read Access Token from your TMDB account settings, or generate a new token.';
-const RATE_LIMITED_MESSAGE = 'TMDB is rate limiting requests right now. Wait a moment, then retry.';
-const TIMEOUT_MESSAGE = 'TMDB did not respond in time.';
-const UNAVAILABLE_MESSAGE = 'TMDB metadata is unavailable.';
-const BLOCKED_MESSAGE = 'The metadata request was blocked.';
+export const TMDB_RATE_LIMITED_LEAD = 'TMDB is rate limiting requests right now.';
+export const TMDB_RATE_LIMITED_MESSAGE = `${TMDB_RATE_LIMITED_LEAD} Wait a moment, then retry.`;
+export const TMDB_TIMEOUT_MESSAGE = 'TMDB did not respond in time.';
+export const TMDB_UNAVAILABLE_MESSAGE = 'TMDB metadata is unavailable.';
+export const TMDB_BLOCKED_MESSAGE = 'The metadata request was blocked.';
 
 export type TokenInputResult =
   | { ok: true; token: string }
@@ -116,7 +122,7 @@ function parseRetryAfter(value: string | null): number | undefined {
 }
 
 function blockedUrl(): never {
-  throw new CoreError('METADATA_UNAVAILABLE', BLOCKED_MESSAGE);
+  throw new CoreError('METADATA_UNAVAILABLE', TMDB_BLOCKED_MESSAGE);
 }
 
 function assertUniqueSearchParams(params: URLSearchParams): Map<string, string> {
@@ -203,12 +209,8 @@ function assertAllowedUrl(url: string): void {
   blockedUrl();
 }
 
-function emptySummary(): MetadataEnrichSummary {
-  return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
-}
-
 function summarize(films: MetadataEnrichFilm[]): MetadataEnrichSummary {
-  const summary = emptySummary();
+  const summary = emptyMetadataSummary();
   for (const film of films) {
     summary[film.status] += 1;
   }
@@ -249,7 +251,7 @@ export class ByokMetadataTransport {
 
   private requireToken(): string {
     if (this.#token === null) {
-      throw new CoreError('METADATA_AUTH_FAILED', AUTH_FAILED_MESSAGE);
+      throw new CoreError('METADATA_AUTH_FAILED', TMDB_AUTH_FAILED_MESSAGE);
     }
     return this.#token;
   }
@@ -334,19 +336,19 @@ export class ByokMetadataTransport {
   private searchError(outcome: Exclude<RequestOutcome, { kind: 'ok' }>): CoreError {
     switch (outcome.kind) {
       case 'auth':
-        return new CoreError('METADATA_AUTH_FAILED', AUTH_FAILED_MESSAGE);
+        return new CoreError('METADATA_AUTH_FAILED', TMDB_AUTH_FAILED_MESSAGE);
       case 'rate':
         return new CoreError(
           'RATE_LIMITED',
-          RATE_LIMITED_MESSAGE,
+          TMDB_RATE_LIMITED_MESSAGE,
           outcome.retryAfterSeconds === undefined
             ? []
             : [`retry_after=${outcome.retryAfterSeconds}`],
         );
       case 'timeout':
-        return new CoreError('UPSTREAM_TIMEOUT', TIMEOUT_MESSAGE);
+        return new CoreError('UPSTREAM_TIMEOUT', TMDB_TIMEOUT_MESSAGE);
       default:
-        return new CoreError('METADATA_UNAVAILABLE', UNAVAILABLE_MESSAGE);
+        return new CoreError('METADATA_UNAVAILABLE', TMDB_UNAVAILABLE_MESSAGE);
     }
   }
 
@@ -361,7 +363,7 @@ export class ByokMetadataTransport {
       if (error instanceof CoreError && error.code === 'CANCELLED') {
         throw error;
       }
-      throw new CoreError('METADATA_UNAVAILABLE', UNAVAILABLE_MESSAGE);
+      throw new CoreError('METADATA_UNAVAILABLE', TMDB_UNAVAILABLE_MESSAGE);
     }
   }
 
@@ -475,7 +477,7 @@ export class ByokMetadataTransport {
         next_offset: null,
         max_films: TMDB_MAX_CANDIDATES,
         films,
-        summary: emptySummary(),
+        summary: emptyMetadataSummary(),
       };
     }
     const runController = new AbortController();
@@ -502,7 +504,7 @@ export class ByokMetadataTransport {
             if (error instanceof CoreError && error.code === 'CANCELLED') {
               throw error;
             }
-            throw new CoreError('METADATA_UNAVAILABLE', UNAVAILABLE_MESSAGE);
+            throw new CoreError('METADATA_UNAVAILABLE', TMDB_UNAVAILABLE_MESSAGE);
           }
           if (prep.kind === 'done') {
             prepared.push({ kind: 'done', status: prep.status, item });
@@ -555,7 +557,7 @@ export class ByokMetadataTransport {
                 fatal =
                   error instanceof CoreError
                     ? error
-                    : new CoreError('METADATA_UNAVAILABLE', UNAVAILABLE_MESSAGE);
+                    : new CoreError('METADATA_UNAVAILABLE', TMDB_UNAVAILABLE_MESSAGE);
                 runController.abort();
                 return;
               }
@@ -577,7 +579,7 @@ export class ByokMetadataTransport {
               if (reason instanceof CoreError && reason.code === 'CANCELLED') {
                 throw reason;
               }
-              throw new CoreError('METADATA_UNAVAILABLE', UNAVAILABLE_MESSAGE);
+              throw new CoreError('METADATA_UNAVAILABLE', TMDB_UNAVAILABLE_MESSAGE);
             }
           }
         }

@@ -70,6 +70,23 @@ export interface MetadataEnrichResponse {
   summary: MetadataEnrichSummary;
 }
 
+export function emptyMetadataSummary(): MetadataEnrichSummary {
+  return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
+}
+
+export function addMetadataSummaries(
+  a: MetadataEnrichSummary,
+  b: MetadataEnrichSummary,
+): MetadataEnrichSummary {
+  return {
+    matched: a.matched + b.matched,
+    ambiguous: a.ambiguous + b.ambiguous,
+    year_mismatch: a.year_mismatch + b.year_mismatch,
+    unmatched: a.unmatched + b.unmatched,
+    error: a.error + b.error,
+  };
+}
+
 export interface MetadataCapabilities {
   enabled: boolean;
   max_films?: number;
@@ -306,6 +323,9 @@ export const MAX_FIELD_BYTES = 4_096;
 export const MAX_OPTIONS_BYTES = 16 * 1024;
 export const MAX_SAMPLE_COUNT = 10;
 export const METADATA_MAX_CANDIDATES = 250;
+export const METADATA_BATCH_SIZE = 25;
+export const METADATA_CONCURRENCY = 4;
+export const METADATA_UPSTREAM_TIMEOUT_SECONDS = 4;
 export const MIN_FILES_GROUP = 2;
 export const MAX_FILES_GROUP = 10;
 export const MAX_LABEL_CHARS = 50;

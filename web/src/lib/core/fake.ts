@@ -16,9 +16,13 @@ import {
   MAX_ROWS_PER_FILE,
   MAX_SAMPLE_COUNT,
   MAX_TOTAL_ROWS_GROUP,
+  METADATA_BATCH_SIZE,
+  METADATA_CONCURRENCY,
   METADATA_MAX_CANDIDATES,
+  METADATA_UPSTREAM_TIMEOUT_SECONDS,
   MIN_FILES_GROUP,
   asciiLower,
+  emptyMetadataSummary,
   throwIfAborted,
   unicodeLower,
   type Capabilities,
@@ -680,10 +684,11 @@ function capabilities(metadataConfig: FakeMetadataConfig | null): Capabilities {
   const metadata: MetadataCapabilities | undefined = metadataConfig
     ? {
         enabled: true,
-        max_films: metadataConfig.max_films ?? 250,
-        batch_size: metadataConfig.batch_size ?? 25,
-        concurrency: metadataConfig.concurrency ?? 4,
-        upstream_timeout_seconds: metadataConfig.upstream_timeout_seconds ?? 4,
+        max_films: metadataConfig.max_films ?? METADATA_MAX_CANDIDATES,
+        batch_size: metadataConfig.batch_size ?? METADATA_BATCH_SIZE,
+        concurrency: metadataConfig.concurrency ?? METADATA_CONCURRENCY,
+        upstream_timeout_seconds:
+          metadataConfig.upstream_timeout_seconds ?? METADATA_UPSTREAM_TIMEOUT_SECONDS,
       }
     : undefined;
   return {
@@ -705,12 +710,8 @@ function capabilities(metadataConfig: FakeMetadataConfig | null): Capabilities {
   };
 }
 
-function emptySummary(): MetadataEnrichSummary {
-  return { matched: 0, ambiguous: 0, year_mismatch: 0, unmatched: 0, error: 0 };
-}
-
 function summarize(films: MetadataEnrichFilm[]): MetadataEnrichSummary {
-  const summary = emptySummary();
+  const summary = emptyMetadataSummary();
   for (const film of films) {
     summary[film.status] += 1;
   }
@@ -816,7 +817,7 @@ export class FakeCoreClient implements CoreClient {
       );
     }
     const parsed = parseWatchlistSync(input.filename, input.bytes);
-    const maxFilms = config.max_films ?? 250;
+    const maxFilms = config.max_films ?? METADATA_MAX_CANDIDATES;
     if (hasKeys) {
       const rawKeys = request.keys ?? [];
       if (rawKeys.length < 1 || rawKeys.length > 10) {
@@ -885,7 +886,7 @@ export class FakeCoreClient implements CoreClient {
         [`limit=${maxFilms}`, `candidates=${candidates.length}`],
       );
     }
-    const batchSize = Math.max(1, config.batch_size ?? 25);
+    const batchSize = Math.max(1, config.batch_size ?? METADATA_BATCH_SIZE);
     const requestedLimit = request.limit ?? batchSize;
     const limit = Math.max(1, Math.min(requestedLimit, batchSize));
     const offset = request.offset ?? 0;
