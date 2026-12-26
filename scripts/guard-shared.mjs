@@ -5,18 +5,19 @@ export const HTML_BUDGET = 8_192;
 // JS budgets raised for the shipped opt-in TMDB metadata UX (owner approvals ID-01
 // and ID-02, 2026-12-25; ID-02 covers the larger real WASM-mode build measured in CI).
 // Local ADR 0008 records the JS deviations; local ADR 0005 records the CSS budget.
-// BYOK metadata (2026-12-26) raised the Random route and total JS budgets only;
-// local ADR 0010 records the measured deviation. HTML/font/WASM budgets are unchanged.
+// BYOK metadata (2026-12-26) raised the Random route, shared JS, and total JS budgets
+// (local ADR 0010; amended after CI measured the WASM-mode build including wasm glue)
+// and the WASM raw/gzip budgets (local ADR 0011). CSS, HTML, and font budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 46_000,
   routeGzip: 14_500,
-  sharedRaw: 115_000,
-  sharedGzip: 40_000,
-  totalRaw: 180_000,
-  totalGzip: 62_000,
+  sharedRaw: 135_000,
+  sharedGzip: 45_000,
+  totalRaw: 200_000,
+  totalGzip: 67_000,
 };
 export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
-export const WASM_BUDGET = { raw: 565_000, gzip: 260_000 };
+export const WASM_BUDGET = { raw: 590_000, gzip: 270_000 };
 export const RASTER_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico'];
 
 export const DEFAULT_REPOSITORY_SLUG = 'seanm03/project-shovel';
