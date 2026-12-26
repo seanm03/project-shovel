@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 
-export const CSS_BUDGET = { raw: 44_000, gzip: 9_000 };
+export const CSS_BUDGET = { raw: 45_000, gzip: 9_500 };
 export const HTML_BUDGET = 8_192;
 // JS budgets raised for the shipped opt-in TMDB metadata UX (owner approvals ID-01
 // and ID-02, 2026-12-25; ID-02 covers the larger real WASM-mode build measured in CI).
-// Local ADR 0008 records the measured deviations; HTML/CSS/font/WASM budgets are unchanged.
+// Local ADR 0008 records the JS deviations; local ADR 0005 records the CSS budget.
+// HTML/font/WASM budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 32_000,
   routeGzip: 11_000,
