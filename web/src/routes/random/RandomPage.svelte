@@ -100,6 +100,8 @@
   } | null = null;
   let candidateDebounce: ReturnType<typeof setTimeout> | null = null;
   let metadataVersion = $state(0);
+  let candidateRetryNotBefore = 0;
+  let resultsRetryNotBefore = 0;
 
   const INVALID_KEY_MESSAGE =
     'TMDB rejected this token. Check that you pasted the API Read Access Token from your TMDB account settings, or generate a new token.';
@@ -340,6 +342,7 @@
     candidateStatus = 'idle';
     candidateNotice = null;
     candidateResume = null;
+    candidateRetryNotBefore = 0;
     if (clearMetadata) {
       candidateMetadata = {};
       candidateSummary = emptySummary();
@@ -365,6 +368,7 @@
     cancelResultsEnrichment();
     resultsMetadata = {};
     resultsMetadataError = null;
+    resultsRetryNotBefore = 0;
   }
 
   function resetMetadataLifecycle() {
@@ -444,6 +448,38 @@
     return output;
   }
 
+  function retryAfterSeconds(error: unknown): number | null {
+    if (!(error instanceof CoreError)) {
+      return null;
+    }
+    for (const detail of error.details) {
+      if (!detail.startsWith('retry_after=')) {
+        continue;
+      }
+      const value = Number(detail.slice('retry_after='.length));
+      if (Number.isFinite(value) && value >= 0) {
+        return Math.ceil(value);
+      }
+    }
+    return null;
+  }
+
+  function retryWaitText(seconds: number | null): string {
+    return seconds !== null && seconds > 0
+      ? ` Try again in ${seconds} second(s).`
+      : ' Wait a moment, then retry.';
+  }
+
+  function retryDeadline(error: unknown): number {
+    const seconds = retryAfterSeconds(error);
+    return seconds !== null && seconds > 0 ? Date.now() + seconds * 1_000 : 0;
+  }
+
+  function retryRemaining(notBefore: number): number {
+    const remaining = notBefore - Date.now();
+    return remaining > 0 ? Math.ceil(remaining / 1_000) : 0;
+  }
+
   function candidateErrorNotice(error: unknown): string {
     const code = error instanceof CoreError ? error.code : '';
     if (code === 'METADATA_LIMIT_EXCEEDED') {
@@ -454,7 +490,7 @@
       return `Metadata enrichment is limited to ${limit} candidate films${candidates}. Narrow your filters, for example by year, then retry.`;
     }
     if (code === 'RATE_LIMITED') {
-      return 'TMDB is rate limiting requests right now. Wait a moment, then retry. Runtime and genre filters are unavailable until retry completes.';
+      return `TMDB is rate limiting requests right now.${retryWaitText(retryAfterSeconds(error))} Runtime and genre filters are unavailable until retry completes.`;
     }
     if (code === 'CANCELLED') {
       return 'Metadata enrichment was cancelled. Runtime and genre filters are unavailable until retry completes.';
@@ -485,6 +521,7 @@
     candidateProcessed = processedBefore;
     candidateTotal = total;
     candidateNotice = candidateErrorNotice(error);
+    candidateRetryNotBefore = retryDeadline(error);
     candidateResume = { offset, summary: { ...summaryBefore }, processed: processedBefore, total };
     clearRuntimeSelection();
     candidateController = null;
@@ -790,6 +827,7 @@
     candidateEnrichKey = csvFilterKey;
     candidateResume = null;
     candidateNotice = null;
+    candidateRetryNotBefore = 0;
     candidateStatus = 'loading';
     if (metadataMode === 'byok') {
       await runByokCandidateEnrichment(token, controller, csvFilters, startOffset, keepProgress);
@@ -813,6 +851,11 @@
 
   function retryCandidateEnrichment() {
     if (!metadataActiveNow() || !candidateWanted) {
+      return;
+    }
+    const remaining = retryRemaining(candidateRetryNotBefore);
+    if (remaining > 0) {
+      candidateNotice = `TMDB is rate limiting requests right now. Try again in ${remaining} second(s). Runtime and genre filters are unavailable until retry completes.`;
       return;
     }
     const resume = candidateResume;
@@ -897,6 +940,9 @@
   }
 
   function resultErrorNotice(error: unknown): string {
+    if (error instanceof CoreError && error.code === 'RATE_LIMITED') {
+      return `TMDB is rate limiting requests right now.${retryWaitText(retryAfterSeconds(error))} Retry to look them up again.`;
+    }
     const message =
       error instanceof CoreError && error.message
         ? error.message
@@ -907,6 +953,7 @@
   async function enrichPickedResults() {
     cancelResultsEnrichment();
     resultsMetadataError = null;
+    resultsRetryNotBefore = 0;
     if (!metadataActiveNow() || !output || !file || !bytes) {
       return;
     }
@@ -959,6 +1006,7 @@
             return;
           }
         }
+        resultsRetryNotBefore = retryDeadline(error);
         resultsMetadataError = resultErrorNotice(error);
       } finally {
         if (token === resultsMetadataToken) {
@@ -1006,6 +1054,7 @@
           return;
         }
       }
+      resultsRetryNotBefore = retryDeadline(error);
       resultsMetadataError = resultErrorNotice(error);
     } finally {
       if (token === resultsMetadataToken) {
@@ -1016,6 +1065,11 @@
 
   function retryResultsEnrichment() {
     if (!metadataActiveNow()) {
+      return;
+    }
+    const remaining = retryRemaining(resultsRetryNotBefore);
+    if (remaining > 0) {
+      resultsMetadataError = `TMDB is rate limiting requests right now. Try again in ${remaining} second(s). Retry to look them up again.`;
       return;
     }
     void enrichPickedResults();

@@ -844,6 +844,33 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(fetchMock.calls).toHaveLength(fetchCallsAfterKey);
   });
 
+  it('surfaces Retry-After on candidate 429 and blocks Retry until it elapses', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({
+      searchStatus: 429,
+      searchHeaders: { 'retry-after': '2' },
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+        'Try again in 2 second(s).',
+      );
+    });
+    const callsAfterFailure = fetchMock.calls.length;
+    expect(callsAfterFailure).toBeGreaterThan(1);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
+    await delay(20);
+    expect(fetchMock.calls).toHaveLength(callsAfterFailure);
+    expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+      'Try again in',
+    );
+  });
+
   it('enforces the 250-candidate cap with zero candidate requests and recovers after narrowing filters', async () => {
     const client = new RecordingByokClient();
     const entries: Record<string, ByokEntry> = {};

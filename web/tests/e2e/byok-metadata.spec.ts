@@ -549,10 +549,13 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await enterActiveToken(page);
     await uploadValidSmall(page);
 
-    mock.options.detailsFailures.set(1, { status: 429, headers: { 'retry-after': '3' } });
+    mock.options.detailsFailures.set(1, { status: 429, headers: { 'retry-after': '2' } });
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#results-metadata-notice')).toContainText('rate limiting');
+    await expect(page.locator('#results-metadata-notice')).toContainText(
+      'Try again in 2 second(s).',
+    );
     await expect(page.locator('#results-metadata-notice')).toContainText(
       'Retry to look them up again.',
     );
@@ -570,7 +573,13 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     expect(mock.searchCalls()).toBe(1);
     expect(mock.detailsCalls()).toBe(1);
 
+    await page.locator('#results-metadata-retry').click();
+    await expect(page.locator('#results-metadata-notice')).toContainText('Try again in 2 second(s).');
+    expect(mock.searchCalls()).toBe(1);
+    expect(mock.detailsCalls()).toBe(1);
+
     mock.options.detailsFailures.set(2, { status: 500 });
+    await page.waitForTimeout(2200);
     await page.locator('#results-metadata-retry').click();
     await expect(page.locator('#results-metadata-notice')).toContainText(
       'TMDB metadata is unavailable. Retry to look them up again.',
