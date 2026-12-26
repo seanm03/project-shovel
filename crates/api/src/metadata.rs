@@ -6,7 +6,7 @@
 //! upstream access goes through the mockable [`TmdbTransport`] trait so tests
 //! never touch the network.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -14,23 +14,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
+use toolboxd_core::candidates::select_metadata_candidates;
 use toolboxd_core::film_key::normalize_title;
 use toolboxd_core::filters::FilterSpec;
-use toolboxd_core::limits::{MAX_METADATA_TEXT_CHARS, MAX_OPTIONS_BYTES};
-use toolboxd_core::metadata::{
-    FilmMetadata, GenreRef, MetadataMatchStatus, POSTER_SIZE_CARD, POSTER_SIZE_THUMB,
-    build_poster_url, canonical_genre_name, is_safe_poster_path, normalize_film_metadata,
-    normalize_genres,
-};
+use toolboxd_core::limits::MAX_OPTIONS_BYTES;
+use toolboxd_core::metadata::{FilmMetadata, MetadataMatchStatus};
 use toolboxd_core::model::Filters;
+use toolboxd_core::tmdb::{
+    TmdbItemResolution, TmdbLookupPrep, TmdbSearchDecision, prepare_tmdb_lookup,
+    resolve_tmdb_details, resolve_tmdb_search,
+};
 use toolboxd_core::{CoreError, Film, MetadataCapabilities, ParsedWatchlist};
 use url::Url;
 
 use crate::config::MetadataConfig;
 
-const TMDB_API_BASE: &str = "https://api.themoviedb.org/3";
-const TMDB_LANGUAGE: &str = "en-US";
-const MAX_QUERY_TITLE_CHARS: usize = 200;
 const MAX_KEYS: usize = 10;
 const MAX_KEY_CHARS: usize = 256;
 
@@ -307,82 +305,66 @@ impl MetadataService {
         if cancel.load(Ordering::SeqCst) {
             return Ok(LookupOutcome::Error);
         }
-        if norm.is_empty() || norm.chars().count() > MAX_QUERY_TITLE_CHARS {
-            return Ok(LookupOutcome::Unmatched);
-        }
-
-        let mut search = self.search(&norm, year).await?;
-        if let Some(year_value) = year {
-            if search.results.is_empty() {
-                if cancel.load(Ordering::SeqCst) {
-                    return Ok(LookupOutcome::Error);
-                }
-                search = self.search(&norm, None).await?;
-            }
-            let exact: Vec<&SearchResult> = search
-                .results
-                .iter()
-                .filter(|result| exact_title(result, &norm))
-                .collect();
-            let exact_year: Vec<&SearchResult> = exact
-                .iter()
-                .copied()
-                .filter(|result| release_year(result.release_date.as_deref()) == Some(year_value))
-                .collect();
-            return match exact_year.len() {
-                1 => {
+        let mut search_url = match prepare_tmdb_lookup(&norm, year) {
+            TmdbLookupPrep::Search { url } => url,
+            TmdbLookupPrep::Done { status } => return Ok(LookupOutcome::from_status(status)),
+        };
+        let mut retried_without_year = false;
+        loop {
+            let body = self.search(search_url).await?;
+            let decision = resolve_tmdb_search(&body, &norm, year)
+                .map_err(|_| MetadataServiceError::Unavailable)?;
+            match decision {
+                TmdbSearchDecision::RetryWithoutYear { url } if !retried_without_year => {
                     if cancel.load(Ordering::SeqCst) {
                         return Ok(LookupOutcome::Error);
                     }
-                    self.fetch_details(exact_year[0].id, &norm, Some(year_value))
-                        .await
+                    retried_without_year = true;
+                    search_url = url;
                 }
-                0 if !exact.is_empty() => Ok(LookupOutcome::YearMismatch),
-                0 => Ok(LookupOutcome::Unmatched),
-                _ => Ok(LookupOutcome::Ambiguous),
-            };
-        }
-
-        let exact: Vec<&SearchResult> = search
-            .results
-            .iter()
-            .filter(|result| exact_title(result, &norm))
-            .collect();
-        let no_hidden_pages = search.total_results <= search.results.len() as u64;
-        match exact.len() {
-            1 if no_hidden_pages => {
-                if cancel.load(Ordering::SeqCst) {
-                    return Ok(LookupOutcome::Error);
+                // `resolve_tmdb_search` is stateless; an empty response to the
+                // no-year retry is a terminal unmatched result.
+                TmdbSearchDecision::RetryWithoutYear { .. } => {
+                    return Ok(LookupOutcome::Unmatched);
                 }
-                self.fetch_details(exact[0].id, &norm, None).await
+                TmdbSearchDecision::Details {
+                    tmdb_id,
+                    details_url,
+                    expected_year,
+                } => {
+                    if cancel.load(Ordering::SeqCst) {
+                        return Ok(LookupOutcome::Error);
+                    }
+                    return self
+                        .fetch_details(tmdb_id, details_url, &norm, expected_year)
+                        .await;
+                }
+                TmdbSearchDecision::Done { status } => {
+                    return Ok(LookupOutcome::from_status(status));
+                }
             }
-            0 => Ok(LookupOutcome::Unmatched),
-            _ => Ok(LookupOutcome::Ambiguous),
         }
     }
 
-    async fn search(
-        &self,
-        title: &str,
-        year: Option<u16>,
-    ) -> Result<SearchResponse, MetadataServiceError> {
+    async fn search(&self, url: String) -> Result<String, MetadataServiceError> {
         let request = TmdbTransportRequest {
             endpoint: TmdbEndpoint::Search,
-            url: search_url(title, year),
+            url,
         };
         let response = self.call_transport(request).await.map_err(fatal_error)?;
-        serde_json::from_str(&response.body).map_err(|_| MetadataServiceError::Unavailable)
+        Ok(response.body)
     }
 
     async fn fetch_details(
         &self,
         tmdb_id: u64,
+        details_url: String,
         norm: &str,
         expected_year: Option<u16>,
     ) -> Result<LookupOutcome, MetadataServiceError> {
         let request = TmdbTransportRequest {
             endpoint: TmdbEndpoint::Details,
-            url: details_url(tmdb_id),
+            url: details_url,
         };
         let response = match self.call_transport(request).await {
             Ok(response) => response,
@@ -395,29 +377,12 @@ impl MetadataService {
             }
             Err(error) => return Err(fatal_error(error)),
         };
-        let Ok(details) = serde_json::from_str::<MovieDetails>(&response.body) else {
-            return Ok(LookupOutcome::Error);
-        };
-        let title_matches = details
-            .title
-            .as_deref()
-            .is_some_and(|title| normalize_title(title) == norm)
-            || details
-                .original_title
-                .as_deref()
-                .is_some_and(|title| normalize_title(title) == norm);
-        if !title_matches {
-            return Ok(LookupOutcome::Unmatched);
-        }
-        if let Some(year_value) = expected_year
-            && release_year(details.release_date.as_deref()) != Some(year_value)
-        {
-            return Ok(LookupOutcome::YearMismatch);
-        }
-        match build_metadata(tmdb_id, details) {
-            Ok(metadata) => Ok(LookupOutcome::Matched(metadata)),
-            Err(()) => Ok(LookupOutcome::Error),
-        }
+        Ok(LookupOutcome::from_resolution(resolve_tmdb_details(
+            &response.body,
+            tmdb_id,
+            norm,
+            expected_year,
+        )))
     }
 
     async fn call_transport(
@@ -462,6 +427,25 @@ enum LookupOutcome {
 }
 
 impl LookupOutcome {
+    fn from_status(status: MetadataMatchStatus) -> Self {
+        match status {
+            MetadataMatchStatus::Unmatched => Self::Unmatched,
+            MetadataMatchStatus::Ambiguous => Self::Ambiguous,
+            MetadataMatchStatus::YearMismatch => Self::YearMismatch,
+            MetadataMatchStatus::Matched | MetadataMatchStatus::Error => Self::Error,
+        }
+    }
+
+    fn from_resolution(resolution: TmdbItemResolution) -> Self {
+        match (resolution.status, resolution.metadata) {
+            (MetadataMatchStatus::Matched, Some(metadata)) => Self::Matched(metadata),
+            (MetadataMatchStatus::Unmatched, _) => Self::Unmatched,
+            (MetadataMatchStatus::Ambiguous, _) => Self::Ambiguous,
+            (MetadataMatchStatus::YearMismatch, _) => Self::YearMismatch,
+            (MetadataMatchStatus::Matched, None) | (MetadataMatchStatus::Error, _) => Self::Error,
+        }
+    }
+
     fn into_parts(self) -> (MetadataMatchStatus, Option<FilmMetadata>) {
         match self {
             Self::Matched(metadata) => (MetadataMatchStatus::Matched, Some(metadata)),
@@ -498,193 +482,6 @@ fn fatal_error(error: CallError) -> MetadataServiceError {
         | CallError::Connectivity
         | CallError::InvalidBody => MetadataServiceError::Unavailable,
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct SearchResponse {
-    #[serde(default)]
-    results: Vec<SearchResult>,
-    #[serde(default)]
-    total_results: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct SearchResult {
-    id: u64,
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    original_title: Option<String>,
-    #[serde(default)]
-    release_date: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct MovieDetails {
-    #[serde(default)]
-    id: u64,
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    original_title: Option<String>,
-    #[serde(default)]
-    release_date: Option<String>,
-    #[serde(default)]
-    runtime: Option<u32>,
-    #[serde(default)]
-    genres: Option<Vec<GenreWire>>,
-    #[serde(default)]
-    tagline: Option<String>,
-    #[serde(default)]
-    poster_path: Option<String>,
-    #[serde(default)]
-    credits: Option<CreditsWire>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GenreWire {
-    #[serde(default)]
-    id: u16,
-}
-
-#[derive(Debug, Deserialize)]
-struct CreditsWire {
-    #[serde(default)]
-    crew: Vec<CrewWire>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CrewWire {
-    #[serde(default)]
-    job: Option<String>,
-    #[serde(default)]
-    department: Option<String>,
-    #[serde(default)]
-    name: Option<String>,
-}
-
-fn search_url(title: &str, year: Option<u16>) -> String {
-    let Ok(mut url) = Url::parse(&format!("{TMDB_API_BASE}/search/movie")) else {
-        return String::new();
-    };
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair("query", title);
-        pairs.append_pair("include_adult", "false");
-        pairs.append_pair("language", TMDB_LANGUAGE);
-        pairs.append_pair("page", "1");
-        if let Some(year) = year {
-            pairs.append_pair("year", &year.to_string());
-        }
-    }
-    url.into()
-}
-
-fn details_url(tmdb_id: u64) -> String {
-    format!("{TMDB_API_BASE}/movie/{tmdb_id}?language={TMDB_LANGUAGE}&append_to_response=credits")
-}
-
-fn exact_title(result: &SearchResult, norm: &str) -> bool {
-    result
-        .title
-        .as_deref()
-        .is_some_and(|title| normalize_title(title) == norm)
-        || result
-            .original_title
-            .as_deref()
-            .is_some_and(|title| normalize_title(title) == norm)
-}
-
-fn release_year(date: Option<&str>) -> Option<u16> {
-    let year = date?.trim().split('-').next()?;
-    if year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit()) {
-        year.parse::<u16>().ok()
-    } else {
-        None
-    }
-}
-
-fn build_metadata(requested_id: u64, details: MovieDetails) -> Result<FilmMetadata, ()> {
-    let tmdb_id = if details.id > 0 {
-        details.id
-    } else {
-        requested_id
-    };
-    let runtime_minutes = details
-        .runtime
-        .and_then(|runtime| u16::try_from(runtime).ok())
-        .filter(|runtime| *runtime > 0);
-    let raw_genres: Vec<GenreRef> = details
-        .genres
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|genre| {
-            canonical_genre_name(genre.id).map(|name| GenreRef {
-                id: genre.id,
-                name: name.to_owned(),
-            })
-        })
-        .collect();
-    let genres = normalize_genres(&raw_genres).map_err(|_| ())?;
-    let director = pick_director(
-        details
-            .credits
-            .as_ref()
-            .map(|credits| credits.crew.as_slice())
-            .unwrap_or(&[]),
-    );
-    let tagline = normalize_optional_text(details.tagline.as_deref());
-    let (poster_url, poster_thumb_url) = match details.poster_path.as_deref() {
-        Some(path) if is_safe_poster_path(path) => (
-            build_poster_url(path, POSTER_SIZE_CARD),
-            build_poster_url(path, POSTER_SIZE_THUMB),
-        ),
-        _ => (None, None),
-    };
-    let metadata = FilmMetadata {
-        tmdb_id,
-        runtime_minutes,
-        genres,
-        director,
-        tagline,
-        poster_url,
-        poster_thumb_url,
-    };
-    normalize_film_metadata(metadata).map_err(|_| ())
-}
-
-fn pick_director(crew: &[CrewWire]) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for member in crew {
-        let is_director = member.job.as_deref().map(str::trim) == Some("Director");
-        if !is_director {
-            continue;
-        }
-        let Some(name) = member
-            .name
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-        else {
-            continue;
-        };
-        let capped: String = name.chars().take(MAX_METADATA_TEXT_CHARS).collect();
-        if member.department.as_deref().map(str::trim) == Some("Directing") {
-            return Some(capped);
-        }
-        if fallback.is_none() {
-            fallback = Some(capped);
-        }
-    }
-    fallback
-}
-
-fn normalize_optional_text(value: Option<&str>) -> Option<String> {
-    let trimmed = value?.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(trimmed.chars().take(MAX_METADATA_TEXT_CHARS).collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -773,7 +570,7 @@ struct EnrichFiltersWire {
 pub enum EnrichMode {
     Keys(Vec<String>),
     Filters {
-        spec: FilterSpec,
+        filters: Filters,
         offset: usize,
         limit: Option<usize>,
     },
@@ -818,7 +615,7 @@ pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreErr
                     "runtime and genre filters are applied after metadata lookup".to_owned(),
                 ));
             }
-            let spec = FilterSpec::from_filters(Some(&Filters {
+            let filters = Filters {
                 year_from: filters.year_from,
                 year_to: filters.year_to,
                 decades: filters.decades,
@@ -826,7 +623,8 @@ pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreErr
                 runtime_from: None,
                 runtime_to: None,
                 genres: None,
-            }))?;
+            };
+            FilterSpec::from_filters(Some(&filters))?;
             if limit == Some(0) {
                 return Err(CoreError::InvalidOptions(
                     "limit must be greater than zero".to_owned(),
@@ -834,7 +632,7 @@ pub fn parse_enrich_options(options_json: &str) -> Result<EnrichOptions, CoreErr
             }
             Ok(EnrichOptions {
                 mode: EnrichMode::Filters {
-                    spec,
+                    filters,
                     offset: offset.unwrap_or(0),
                     limit,
                 },
@@ -931,17 +729,12 @@ pub fn plan_enrichment(
             })
         }
         EnrichMode::Filters {
-            spec,
+            filters,
             offset,
             limit,
         } => {
-            let mut seen: HashSet<&str> = HashSet::new();
-            let candidates: Vec<&Film> = parsed
-                .films
-                .iter()
-                .filter(|film| seen.insert(film.key.dedupe_key.as_str()) && spec.matches(film))
-                .collect();
-            let total = candidates.len();
+            let candidates = select_metadata_candidates(parsed, Some(filters), max_films)?;
+            let total = candidates.total_candidates;
             if total > max_films {
                 return Err(EnrichPlanError::LimitExceeded {
                     limit: max_films,
@@ -955,16 +748,16 @@ pub fn plan_enrichment(
                 (Vec::new(), None)
             } else {
                 let end = start.saturating_add(effective_limit).min(total);
-                let page: Vec<&Film> = candidates[start..end].to_vec();
+                let page = candidates.films[start..end].to_vec();
                 let next = if end < total { Some(end) } else { None };
                 (page, next)
             };
             let inputs = page
                 .into_iter()
-                .map(|film| FilmLookupInput {
-                    key: film.key.dedupe_key.clone(),
-                    title: film.title.clone(),
-                    year: film.year,
+                .map(|candidate| FilmLookupInput {
+                    key: candidate.key,
+                    title: candidate.title,
+                    year: candidate.year,
                 })
                 .collect();
             Ok(EnrichPlan {
@@ -980,168 +773,125 @@ pub fn plan_enrichment(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::time::Duration;
 
-    fn crew(job: &str, department: &str, name: &str) -> CrewWire {
-        CrewWire {
-            job: Some(job.to_owned()),
-            department: Some(department.to_owned()),
-            name: Some(name.to_owned()),
+    use super::*;
+    use crate::config::SecretString;
+
+    struct ScriptedTransport {
+        responses: Mutex<VecDeque<(u16, String)>>,
+        urls: Mutex<Vec<String>>,
+    }
+
+    impl ScriptedTransport {
+        fn new(responses: Vec<(u16, String)>) -> Arc<Self> {
+            Arc::new(Self {
+                responses: Mutex::new(responses.into()),
+                urls: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn urls(&self) -> Vec<String> {
+            self.urls.lock().expect("urls lock").clone()
         }
     }
 
-    #[test]
-    fn search_url_encodes_title_and_year() {
-        let normalized = normalize_title("  Spider-Man:  No Way Home ");
-        assert_eq!(normalized, "spider-man: no way home");
-        let url = search_url(&normalized, Some(2021));
-        let parsed = Url::parse(&url).expect("valid url");
-        assert_eq!(parsed.path(), "/3/search/movie");
-        let query: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(
-            query.get("query").map(String::as_str),
-            Some("spider-man: no way home")
-        );
-        assert_eq!(query.get("year").map(String::as_str), Some("2021"));
-        assert_eq!(
-            query.get("include_adult").map(String::as_str),
-            Some("false")
-        );
-        assert_eq!(query.get("language").map(String::as_str), Some("en-US"));
-        assert_eq!(query.get("page").map(String::as_str), Some("1"));
-        assert!(!query.contains_key("api_key"));
-
-        let without_year = search_url("Parasite", None);
-        let parsed = Url::parse(&without_year).expect("valid url");
-        let query: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-        assert!(!query.contains_key("year"));
+    impl TmdbTransport for ScriptedTransport {
+        fn get<'a>(
+            &'a self,
+            request: TmdbTransportRequest,
+        ) -> BoxFuture<'a, Result<TmdbTransportResponse, TmdbTransportError>> {
+            Box::pin(async move {
+                self.urls.lock().expect("urls lock").push(request.url);
+                let (status, body) = self
+                    .responses
+                    .lock()
+                    .expect("responses lock")
+                    .pop_front()
+                    .expect("scripted response");
+                Ok(TmdbTransportResponse {
+                    status,
+                    retry_after: None,
+                    body: body.into_bytes(),
+                })
+            })
+        }
     }
 
-    #[test]
-    fn details_url_requests_credits_with_language() {
-        assert_eq!(
-            details_url(550),
-            "https://api.themoviedb.org/3/movie/550?language=en-US&append_to_response=credits"
-        );
+    fn service_with(transport: Arc<ScriptedTransport>) -> MetadataService {
+        MetadataService::new(
+            MetadataConfig {
+                enabled: true,
+                read_access_token: SecretString::from_raw(Some("test-token".to_owned())),
+                upstream_timeout: Duration::from_secs(4),
+                ..MetadataConfig::default()
+            },
+            transport,
+        )
     }
 
-    #[test]
-    fn release_year_requires_four_digit_prefix() {
-        assert_eq!(release_year(Some("2021-12-17")), Some(2021));
-        assert_eq!(release_year(Some(" 1999 ")), Some(1999));
-        assert_eq!(release_year(Some("99-01-01")), None);
-        assert_eq!(release_year(Some("")), None);
-        assert_eq!(release_year(None), None);
+    #[tokio::test]
+    async fn lookup_one_retries_without_year_at_most_once() {
+        let transport = ScriptedTransport::new(vec![
+            (200, r#"{"results":[],"total_results":0}"#.to_owned()),
+            (200, r#"{"results":[],"total_results":0}"#.to_owned()),
+        ]);
+        let service = service_with(Arc::clone(&transport));
+
+        let outcome = service
+            .lookup_one(
+                "first light".to_owned(),
+                Some(2001),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .await
+            .expect("lookup");
+        assert_eq!(outcome, LookupOutcome::Unmatched);
+        let urls = transport.urls();
+        assert_eq!(urls.len(), 2);
+        assert!(urls[0].contains("year=2001"));
+        assert!(!urls[1].contains("year="));
     }
 
-    #[test]
-    fn exact_title_matches_title_or_original_title_without_punctuation_stripping() {
-        let result = SearchResult {
-            id: 1,
-            title: Some("Gisaengchung".to_owned()),
-            original_title: Some("Parasite".to_owned()),
-            release_date: Some("2019-05-30".to_owned()),
-        };
-        assert!(exact_title(&result, &normalize_title("Parasite")));
-        assert!(!exact_title(&result, &normalize_title("Parasites")));
+    #[tokio::test]
+    async fn lookup_one_search_parse_failure_is_fatal_unavailable() {
+        let transport = ScriptedTransport::new(vec![(200, "{not json".to_owned())]);
+        let service = service_with(transport);
 
-        let punctuated = SearchResult {
-            id: 2,
-            title: Some("Spider-Man".to_owned()),
-            original_title: None,
-            release_date: None,
-        };
-        assert!(exact_title(&punctuated, &normalize_title("Spider-Man")));
-        assert!(!exact_title(&punctuated, &normalize_title("Spider Man")));
+        let error = service
+            .lookup_one(
+                "first light".to_owned(),
+                Some(2001),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .await
+            .expect_err("search parse failure");
+        assert_eq!(error, MetadataServiceError::Unavailable);
     }
 
-    #[test]
-    fn director_prefers_directing_department_and_takes_first() {
-        let crew_members = vec![
-            crew("Director", "Production", "Fallback Director"),
-            crew("Writer", "Writing", "Not A Director"),
-            crew("Director", "Directing", "First Director"),
-            crew("Director", "Directing", "Second Director"),
-        ];
-        assert_eq!(
-            pick_director(&crew_members).as_deref(),
-            Some("First Director")
-        );
+    #[tokio::test]
+    async fn lookup_one_details_parse_failure_is_per_item_error() {
+        let transport = ScriptedTransport::new(vec![
+            (
+                200,
+                r#"{"results":[{"id":101,"title":"First Light","release_date":"2001-01-01"}],"total_results":1}"#
+                    .to_owned(),
+            ),
+            (200, "{not json".to_owned()),
+        ]);
+        let service = service_with(transport);
 
-        let only_fallback = vec![crew("Director", "Production", "  Fallback Director  ")];
-        assert_eq!(
-            pick_director(&only_fallback).as_deref(),
-            Some("Fallback Director")
-        );
-        assert_eq!(pick_director(&[]), None);
-    }
-
-    #[test]
-    fn build_metadata_extracts_nullable_fields_and_ignores_invalid_posters() {
-        let details: MovieDetails = serde_json::from_value(serde_json::json!({
-            "id": 42,
-            "title": "First Light",
-            "original_title": "First Light",
-            "release_date": "2001-01-02",
-            "runtime": 0,
-            "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 28, "name": "Action"}, {"id": 9999, "name": "Unknown"}],
-            "tagline": "   ",
-            "poster_path": "/abc.jpg",
-            "credits": {"crew": [{"job": "Director", "department": "Directing", "name": " Jane Director "}]}
-        }))
-        .expect("details parse");
-        let metadata = build_metadata(42, details).expect("metadata");
-        assert_eq!(metadata.tmdb_id, 42);
-        assert_eq!(metadata.runtime_minutes, None);
-        assert_eq!(
-            metadata.genres,
-            vec![
-                GenreRef {
-                    id: 28,
-                    name: "Action".to_owned()
-                },
-                GenreRef {
-                    id: 878,
-                    name: "Science Fiction".to_owned()
-                }
-            ]
-        );
-        assert_eq!(metadata.director.as_deref(), Some("Jane Director"));
-        assert_eq!(metadata.tagline, None);
-        assert_eq!(
-            metadata.poster_url.as_deref(),
-            Some("https://image.tmdb.org/t/p/w500/abc.jpg")
-        );
-        assert_eq!(
-            metadata.poster_thumb_url.as_deref(),
-            Some("https://image.tmdb.org/t/p/w342/abc.jpg")
-        );
-
-        let invalid_poster: MovieDetails = serde_json::from_value(serde_json::json!({
-            "id": 7,
-            "title": "No Poster",
-            "runtime": 95,
-            "poster_path": "/../evil.jpg",
-            "tagline": "Optional tagline",
-            "genres": []
-        }))
-        .expect("details parse");
-        let metadata = build_metadata(7, invalid_poster).expect("metadata");
-        assert_eq!(metadata.runtime_minutes, Some(95));
-        assert_eq!(metadata.poster_url, None);
-        assert_eq!(metadata.poster_thumb_url, None);
-        assert_eq!(metadata.tagline.as_deref(), Some("Optional tagline"));
-        assert!(metadata.genres.is_empty());
-        assert_eq!(metadata.director, None);
-    }
-
-    #[test]
-    fn tagline_is_trimmed_and_capped() {
-        let long = "x".repeat(MAX_METADATA_TEXT_CHARS + 25);
-        let capped = normalize_optional_text(Some(&format!("  {long}  "))).expect("tagline");
-        assert_eq!(capped.chars().count(), MAX_METADATA_TEXT_CHARS);
-        assert_eq!(normalize_optional_text(Some("  \n ")), None);
-        assert_eq!(normalize_optional_text(None), None);
+        let outcome = service
+            .lookup_one(
+                "first light".to_owned(),
+                Some(2001),
+                Arc::new(AtomicBool::new(false)),
+            )
+            .await
+            .expect("lookup");
+        assert_eq!(outcome, LookupOutcome::Error);
     }
 
     #[test]
@@ -1180,13 +930,12 @@ mod tests {
         assert_eq!(
             filters.mode,
             EnrichMode::Filters {
-                spec: FilterSpec::from_filters(Some(&Filters {
+                filters: Filters {
                     year_from: Some(1990),
                     year_to: Some(1999),
                     title_contains: Some("matrix".to_owned()),
                     ..Filters::default()
-                }))
-                .expect("spec"),
+                },
                 offset: 25,
                 limit: Some(10),
             }
@@ -1215,6 +964,14 @@ mod tests {
                 .unwrap_err()
                 .code(),
             "INVALID_OPTIONS"
+        );
+    }
+
+    #[test]
+    fn default_metadata_max_films_matches_core_candidate_cap() {
+        assert_eq!(
+            crate::config::DEFAULT_METADATA_MAX_FILMS,
+            toolboxd_core::METADATA_MAX_CANDIDATES
         );
     }
 
