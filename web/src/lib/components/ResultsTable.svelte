@@ -139,12 +139,12 @@
                   {/if}
                 </span>
                 {#if metadataForMatch(match)?.director?.trim()}
-                  <span class="ps-film-cell__director" dir="auto"
+                  <span class="result-card__director" dir="auto"
                     >Directed by {metadataForMatch(match)?.director?.trim()}</span
                   >
                 {/if}
                 {#if metadataForMatch(match)?.tagline?.trim()}
-                  <span class="ps-film-cell__tagline" dir="auto">
+                  <span class="result-card__tagline" dir="auto">
                     <span class="visually-hidden">Tagline: </span>{metadataForMatch(match)?.tagline?.trim()}
                   </span>
                 {/if}

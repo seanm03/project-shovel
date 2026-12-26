@@ -845,15 +845,9 @@ tbody td {
   overflow-wrap: anywhere;
 }
 
-.ps-film-cell__director,
-.ps-film-cell__tagline {
+.ps-film-cell .result-card__director,
+.ps-film-cell .result-card__tagline {
   margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.ps-film-cell__tagline {
-  color: var(--color-text-muted);
-  font-style: italic;
 }
 
 .ps-film-cell a,

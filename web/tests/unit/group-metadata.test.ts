@@ -316,7 +316,7 @@ describe('GroupPage BYOK metadata', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
     expect(container.querySelector('.results img')).toBeNull();
-    expect(container.querySelector('.ps-film-cell__director')).toBeNull();
+    expect(container.querySelector('.ps-film-cell .result-card__director')).toBeNull();
   });
 
   it('validates the token, auto-enriches an existing comparison, and clears metadata on Clear key', async () => {
@@ -336,7 +336,7 @@ describe('GroupPage BYOK metadata', () => {
     });
     expect(fetchMock.calls.length).toBeGreaterThan(callsBeforeKey);
     expect(fetchMock.calls[0].url).toBe(TMDB_CONFIGURATION_URL);
-    expect(container.querySelectorAll('.ps-film-cell__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
     expect(container.textContent).toContain('Directed by Charlie Director');
     expect(container.textContent).toContain('Charlie tagline.');
     expect(container.querySelectorAll('.results img.film-poster__image').length).toBe(3);
@@ -366,7 +366,7 @@ describe('GroupPage BYOK metadata', () => {
       expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
     });
     expect(container.querySelector('#group-metadata-summary')).toBeNull();
-    expect(container.querySelector('.ps-film-cell__director')).toBeNull();
+    expect(container.querySelector('.ps-film-cell .result-card__director')).toBeNull();
     expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
     expect(container.querySelector('#group-metadata-results-prompt')).not.toBeNull();
     expect(container.querySelector('#export-group-csv')).not.toBeNull();
@@ -397,7 +397,7 @@ describe('GroupPage BYOK metadata', () => {
       ).toMatch(/Matched 3 of 3 matched films/);
     });
     expect(container.querySelector('#group-metadata-notice')).toBeNull();
-    expect(container.querySelectorAll('.ps-film-cell__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
   });
 
   it('cancels loading, keeps completed metadata, and resumes on Retry', async () => {
@@ -439,7 +439,7 @@ describe('GroupPage BYOK metadata', () => {
         (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
       ).toMatch(/Matched 3 of 3 matched films/);
     });
-    expect(container.querySelectorAll('.ps-film-cell__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
   });
 });
 
@@ -459,7 +459,7 @@ describe('GroupPage server metadata mode', () => {
       { count: 3, request: { offset: 0, limit: 2 } },
       { count: 3, request: { offset: 2, limit: 2 } },
     ]);
-    expect(container.querySelectorAll('.ps-film-cell__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
     expect(
       (container.querySelector('#group-metadata-disclosure')?.textContent ?? '').replace(/\s+/g, ' '),
     ).toContain("through this site's API to TMDB");
@@ -544,6 +544,6 @@ describe('GroupPage server metadata mode', () => {
       ).toMatch(/Matched 3 of 3 matched films/);
     });
     expect(recording.itemsCalls.at(-1)).toEqual({ count: 3, request: { offset: 2, limit: 2 } });
-    expect(container.querySelectorAll('.ps-film-cell__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
   });
 });

@@ -304,18 +304,6 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --transition-control: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
   --transition-surface: border-color var(--duration-base) var(--ease-standard), background-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
-}
-
-@media (min-width: 1024px) {
-  :root {
-    --text-display: clamp(3rem, 5.5vw, 4.5rem);
-    --text-h1: clamp(2.25rem, 4vw, 3.5rem);
-    --text-lead: 1.125rem;
-    --text-button: 0.8125rem;
-  }
-}
-
-:root {
 
   /* Poster palettes (decorative only; never encode metadata) */
   --poster-0-a: #071b15; --poster-0-b: #123b2a; --poster-0-accent: #00e054; --poster-0-ink: #f5f7f8;
@@ -326,4 +314,13 @@
   --poster-5-a: #1c1508; --poster-5-b: #3a2a0c; --poster-5-accent: #ffc857; --poster-5-ink: #fffaf0;
   --poster-6-a: #071a1c; --poster-6-b: #0f3438; --poster-6-accent: #4fe0cf; --poster-6-ink: #f2fbfa;
   --poster-7-a: #11161b; --poster-7-b: #28333d; --poster-7-accent: #a9bccb; --poster-7-ink: #f5f7f8;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-display: clamp(3rem, 5.5vw, 4.5rem);
+    --text-h1: clamp(2.25rem, 4vw, 3.5rem);
+    --text-lead: 1.125rem;
+    --text-button: 0.8125rem;
+  }
 }
