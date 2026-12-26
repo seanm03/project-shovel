@@ -867,7 +867,7 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     expect(offsets[offsets.length - 1]).toBe(4);
   });
 
-  test('422 limit guidance clears filters on failure and completes after narrowing by year', async ({
+  test('422 limit guidance retains filters while disabled and completes after narrowing by year', async ({
     page,
   }) => {
     const state = createState({ batchSize: 25, maxFilms: 2, metadata: defaultMetadata() });
@@ -882,6 +882,8 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(notice).toContainText('Narrow your filters');
     await expect(notice).toContainText('5 match your filters');
     await expect(page.locator('#genres-trigger')).toBeDisabled();
+    await expect(page.locator('#runtime-min')).toBeDisabled();
+    await expect(page.locator('#runtime-min')).toHaveValue('1');
     await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
 
     await page.locator('#year-from').fill('2003');
@@ -889,8 +891,9 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('#metadata-match-summary')).toContainText(/Matched 2 of 2 candidate films/);
     await expect(notice).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#runtime-min')).toHaveValue('1');
 
-    // Selecting runtime/genres and then narrowing further must clear the visible selections on failure.
+    // Selections stay visible but disabled while incomplete metadata cannot apply them.
     await page.locator('#runtime-min').fill('90');
     await page.locator('#runtime-max').fill('100');
     await page.locator('#genres-trigger').click();
@@ -899,9 +902,9 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await page.locator('#year-from').fill('2001');
     await page.locator('#year-to').fill('2005');
     await expect(notice).toContainText('limited to 2 candidate films');
-    await expect(page.locator('#runtime-min')).toHaveValue('');
-    await expect(page.locator('#runtime-max')).toHaveValue('');
-    await expect(page.locator('#genre-28')).not.toBeChecked();
+    await expect(page.locator('#runtime-min')).toHaveValue('90');
+    await expect(page.locator('#runtime-max')).toHaveValue('100');
+    await expect(page.locator('#genre-28')).toBeChecked();
     await expect(page.locator('#runtime-min')).toBeDisabled();
     await expect(page.locator('#genres-trigger')).toBeDisabled();
     await expect(page.locator('.error-summary')).toHaveCount(0);

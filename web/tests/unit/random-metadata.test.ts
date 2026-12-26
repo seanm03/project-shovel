@@ -909,7 +909,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(notice.textContent).toContain('Narrow your filters');
     expect(fetchMock.calls).toHaveLength(1);
     expect(client.candidateCalls).toHaveLength(1);
-    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
 
     await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
@@ -925,6 +925,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     });
     expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
   });
 
   it('clears token and metadata on Clear key while keeping the file, output, and fallback posters', async () => {
@@ -1028,6 +1029,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     });
     expect(container.querySelector('#metadata-enrich-retry')).not.toBeNull();
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
     await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
     await waitFor(() => {
@@ -1036,6 +1038,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       );
     });
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
   });
 
   it('preserves pending Runtime/Genres selections across CSV-native filter changes and blocks Pick until ready', async () => {
@@ -1356,9 +1359,10 @@ describe('RandomPage server/HTTP metadata mode', () => {
     });
   });
 
-  it('invalidates on CSV filter changes, clears selections on failures, and preserves metadata on Clear filters', async () => {
+  it('invalidates on CSV filter changes, retains selections on failures, and preserves metadata on Clear filters', async () => {
     class FailAfterFirstClient extends RecordingMetadataClient {
       private calls = 0;
+      private failed = false;
 
       override async enrichMetadata(
         input: WatchlistFileInput,
@@ -1367,7 +1371,8 @@ describe('RandomPage server/HTTP metadata mode', () => {
       ) {
         this.enrichCalls.push(cloneRequest(request));
         this.calls += 1;
-        if (this.calls > 1) {
+        if (this.calls > 1 && !this.failed) {
+          this.failed = true;
           throw new CoreError('METADATA_UNAVAILABLE', 'Metadata service is unavailable.');
         }
         try {
@@ -1415,16 +1420,23 @@ describe('RandomPage server/HTTP metadata mode', () => {
         'could not be reached',
       );
     });
-    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
-    expect(byId<HTMLInputElement>(container, 'runtime-max').value).toBe('');
-    expect(byId<HTMLInputElement>(container, 'genre-28').checked).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
+    expect(byId<HTMLInputElement>(container, 'runtime-max').value).toBe('120');
+    expect(byId<HTMLInputElement>(container, 'genre-28').checked).toBe(true);
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
     expect(container.querySelector('.error-summary')).toBeNull();
     expect(container.querySelector('#metadata-enrich-retry')).not.toBeNull();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')).not.toBeNull();
+      expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
+    expect(byId<HTMLInputElement>(container, 'genre-28').checked).toBe(true);
   });
 
-  it('treats per-item errors as partial, clears filters, and retries from the failed batch', async () => {
+  it('treats per-item errors as partial, retains filters, and retries from the failed batch', async () => {
     const { client, recording } = createServerHarness({
       batch_size: 2,
       films: {
@@ -1445,6 +1457,7 @@ describe('RandomPage server/HTTP metadata mode', () => {
       );
     });
     expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('1');
     expect(container.querySelector('.error-summary')).toBeNull();
     expect(recording.enrichCalls.map((call) => call.offset)).toEqual([0, 2, 4]);
   });

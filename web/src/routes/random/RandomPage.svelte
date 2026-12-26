@@ -523,7 +523,6 @@
     candidateNotice = candidateErrorNotice(error);
     candidateRetryNotBefore = retryDeadline(error);
     candidateResume = { offset, summary: { ...summaryBefore }, processed: processedBefore, total };
-    clearRuntimeSelection();
     candidateController = null;
   }
 
@@ -576,7 +575,6 @@
           candidateStatus = 'error';
           candidateNotice = `Metadata enrichment is limited to ${metadataMaxFilms} candidate films (${total} match your filters). Narrow your filters, for example by year, then retry.`;
           candidateResume = null;
-          clearRuntimeSelection();
           candidateController = null;
           return;
         }
@@ -653,7 +651,6 @@
           candidateSummary = summaryBefore;
           candidateProcessed = processedBefore;
           candidateTotal = total;
-          clearRuntimeSelection();
           candidateController = null;
           return;
         }
@@ -771,7 +768,6 @@
           };
           candidateSummary = summaryBefore;
           candidateProcessed = processedBefore;
-          clearRuntimeSelection();
           candidateController = null;
           return;
         }

@@ -393,7 +393,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(notice).toContainText('Narrow your filters');
     await expect(page.locator('#metadata-enrich-retry')).toBeVisible();
     await expect(page.locator('#runtime-min')).toBeDisabled();
-    await expect(page.locator('#runtime-min')).toHaveValue('');
+    await expect(page.locator('#runtime-min')).toHaveValue('1');
     await expect(page.locator('#genres-trigger')).toBeDisabled();
     await expect(page.locator('#metadata-filter-unavailable')).toContainText(
       'disabled until metadata enrichment completes',
@@ -772,7 +772,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#metadata-enrich-progress')).toHaveCount(0);
     await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeDisabled();
-    await expect(page.locator('#runtime-min')).toHaveValue('');
+    await expect(page.locator('#runtime-min')).toHaveValue('1');
     await expect(page.locator('#genres-trigger')).toBeDisabled();
     expect(mock.searchCalls()).toBe(5);
     expect(mock.detailsCalls()).toBe(5);
@@ -853,7 +853,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       await expect(page.locator('#metadata-enrich-retry')).toBeVisible();
       await expect(page.locator('#metadata-enrich-progress')).toHaveCount(0);
       await expect(page.locator('#runtime-min')).toBeDisabled();
-      await expect(page.locator('#runtime-min')).toHaveValue('');
+      await expect(page.locator('#runtime-min')).toHaveValue('1');
       await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
       const searchAfterCancel = mock.searchCalls();
       const detailsAfterCancel = mock.detailsCalls();
