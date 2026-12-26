@@ -85,8 +85,8 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('.site-header nav.site-nav')).toHaveCount(0);
     const recoveryNav = page.getByRole('navigation', { name: 'Recovery' });
     await expect(recoveryNav.locator('#home-link')).toBeVisible();
-    await expect(recoveryNav.locator('a[href="./random/"]')).toHaveCount(1);
-    await expect(recoveryNav.locator('a[href="./group/"]')).toHaveCount(1);
+    await expect(recoveryNav.getByRole('link', { name: 'Random Movie Picker' })).toHaveCount(1);
+    await expect(recoveryNav.getByRole('link', { name: 'Group Watchlist Picker' })).toHaveCount(1);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
     await expect(page.locator('script')).toHaveCount(0);
     await expect(page.locator('#home-link')).toBeVisible();
