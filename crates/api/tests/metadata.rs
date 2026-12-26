@@ -1249,12 +1249,16 @@ async fn enrich_items_mode_validates_modes_items_and_caps() {
             StatusCode::BAD_REQUEST,
         ),
         (
-            vec![Part::options(r#"{"items":[{"key":"boxd:aa01","title":"   "}]}"#)],
+            vec![Part::options(
+                r#"{"items":[{"key":"boxd:aa01","title":"   "}]}"#,
+            )],
             "INVALID_OPTIONS",
             StatusCode::BAD_REQUEST,
         ),
         (
-            vec![Part::options(r#"{"items":[{"key":"boxd:aa01","title":"First Light","year":10000}]}"#)],
+            vec![Part::options(
+                r#"{"items":[{"key":"boxd:aa01","title":"First Light","year":10000}]}"#,
+            )],
             "INVALID_OPTIONS",
             StatusCode::BAD_REQUEST,
         ),
@@ -1311,8 +1315,7 @@ async fn enrich_items_mode_allows_bounded_options_above_default_options_cap() {
     let options = json!({"items": items, "offset": 0, "limit": 1}).to_string();
     assert!(options.len() > 16 * 1024);
     let request = multipart_request("/api/v1/metadata/enrich", &[Part::options(&options)]);
-    let (status, _, body) =
-        send_with(transport.clone(), config_with(400, 25, 4), request).await;
+    let (status, _, body) = send_with(transport.clone(), config_with(400, 25, 4), request).await;
     assert_eq!(status, StatusCode::OK);
     let response = json_body(&body);
     assert_eq!(response["total_candidates"], 400);

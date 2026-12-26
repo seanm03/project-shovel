@@ -455,7 +455,9 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(
-            FilterSpec::from_filters(Some(&title_only)).unwrap_err().code(),
+            FilterSpec::from_filters(Some(&title_only))
+                .unwrap_err()
+                .code(),
             "INVALID_OPTIONS"
         );
     }

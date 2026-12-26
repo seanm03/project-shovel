@@ -1101,10 +1101,8 @@ mod tests {
                 limit: Some(10),
             }
         );
-        let removed = parse_enrich_options(
-            r#"{"filters":{"title_contains":"matrix"}}"#,
-        )
-        .unwrap_err();
+        let removed =
+            parse_enrich_options(r#"{"filters":{"title_contains":"matrix"}}"#).unwrap_err();
         assert_eq!(removed.code(), "INVALID_OPTIONS");
         assert_eq!(
             removed.message(),

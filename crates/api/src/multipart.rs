@@ -222,16 +222,16 @@ pub async fn read_form(
                 if options.is_some() {
                     return Err(CoreError::UnexpectedField("options".to_owned()));
                 }
-                let bytes =
-                    match read_capped(&mut field, policy.options_limit(), body_limit).await {
-                        Ok(bytes) => bytes,
-                        Err(FieldReadError::TooLarge) => {
-                            return Err(CoreError::InvalidOptions(
-                                "options payload is too large".to_owned(),
-                            ));
-                        }
-                        Err(FieldReadError::Multipart(err)) => return Err(err),
-                    };
+                let bytes = match read_capped(&mut field, policy.options_limit(), body_limit).await
+                {
+                    Ok(bytes) => bytes,
+                    Err(FieldReadError::TooLarge) => {
+                        return Err(CoreError::InvalidOptions(
+                            "options payload is too large".to_owned(),
+                        ));
+                    }
+                    Err(FieldReadError::Multipart(err)) => return Err(err),
+                };
                 let text = String::from_utf8(bytes).map_err(|_| {
                     CoreError::InvalidOptions("options must be valid UTF-8 text".to_owned())
                 })?;
