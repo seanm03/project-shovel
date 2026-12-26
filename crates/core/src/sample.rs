@@ -125,6 +125,7 @@ pub fn pick_random_with_metadata(
                 title: film.title.clone(),
                 year: film.year,
                 letterboxd_uri: film.letterboxd_uri.clone(),
+                key: film.key.dedupe_key.clone(),
                 metadata: metadata_for_film(metadata, film).cloned(),
             }
         })
@@ -354,6 +355,7 @@ mod tests {
             title: "With Metadata".to_owned(),
             year: Some(2000),
             letterboxd_uri: Some("https://boxd.it/aa01".to_owned()),
+            key: "boxd:aa01".to_owned(),
             metadata: Some(film_meta(101, Some(100), vec![genre(28, "Action")])),
         };
         let value = serde_json::to_value(&enriched).unwrap();
@@ -375,6 +377,8 @@ mod tests {
         let output = pick_random(&parsed, &options, &FixedSeed(1)).unwrap();
         let text = serde_json::to_string(&output).unwrap();
         assert!(!text.contains("metadata"));
+        assert!(output.results[0].key.starts_with("boxd:"));
+        assert!(text.contains(r#""key":"boxd:"#));
     }
 
     #[test]

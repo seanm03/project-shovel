@@ -154,6 +154,7 @@ export interface ResultFilm {
   title: string;
   year: number | null;
   letterboxd_uri: string | null;
+  key?: string;
   metadata?: FilmMetadata | null;
 }
 

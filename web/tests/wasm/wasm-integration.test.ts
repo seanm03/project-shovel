@@ -41,6 +41,7 @@ describe('real WASM integration', () => {
     expect(first.results.length).toBe(2);
     expect(first.results[0].title).toBe('Second Wind');
     expect(first.results[1].title).toBe('Fifth Element');
+    expect(first.results.map((result) => result.key)).toEqual(['boxd:bb02', 'boxd:ee05']);
   });
 
   it('counts eligible films for the requested filters', async () => {

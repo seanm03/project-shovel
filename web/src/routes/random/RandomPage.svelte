@@ -38,7 +38,6 @@
   } from '../../lib/core';
   import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
   import { GENRE_OPTIONS } from '../../lib/metadata/genres';
-  import { deriveDedupeKey, deriveResultKeys } from '../../lib/metadata/keys';
 
   let { client = createCoreClient() }: { client?: CoreClient } = $props();
 
@@ -916,7 +915,7 @@
         if (result.metadata) {
           continue;
         }
-        const key = deriveDedupeKey(result);
+        const key = result.key ?? '';
         if (!key || seen.has(key)) {
           continue;
         }
@@ -966,7 +965,7 @@
     if (!client.enrichMetadata) {
       return;
     }
-    const keys = deriveResultKeys(output.results);
+    const keys = [...new Set(output.results.map((result) => result.key ?? '').filter(Boolean))];
     if (keys.length === 0) {
       return;
     }
@@ -1021,7 +1020,7 @@
     if (!metadataEnabled) {
       return null;
     }
-    const key = deriveDedupeKey(result);
+    const key = result.key ?? '';
     if (key) {
       if (resultsMetadata[key]) {
         return resultsMetadata[key];

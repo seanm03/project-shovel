@@ -971,6 +971,7 @@ export class FakeCoreClient implements CoreClient {
         title: film.title,
         year: film.year,
         letterboxd_uri: film.letterboxd_uri,
+        key: film.key,
       };
       const entry = metadata?.[film.key];
       if (entry) {

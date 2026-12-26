@@ -329,6 +329,13 @@ describe('FakeCoreClient metadata support', () => {
     ).toBe(2);
     const picked = await client.pickRandom(input, { sample_count: 5, seed: '1' }, undefined, metadata);
     expect(picked.results).toHaveLength(5);
+    expect(picked.results.map((film) => film.key).sort()).toEqual([
+      'boxd:aa01',
+      'boxd:bb02',
+      'boxd:cc03',
+      'boxd:dd04',
+      'boxd:ee05',
+    ]);
     expect(picked.results.filter((film) => film.metadata).length).toBe(3);
     expect(picked.results.find((film) => film.title === 'Fourth Estate')?.metadata).toBeUndefined();
     await expect(
