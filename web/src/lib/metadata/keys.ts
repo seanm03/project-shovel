@@ -5,12 +5,24 @@ import type { ResultFilm } from '../core/client';
  * keys back to the same-origin metadata endpoint. Keys are never displayed or
  * logged; they are used only as map keys for in-memory metadata.
  */
+// Mirrors Rust `char::is_whitespace` (Unicode White_Space). Unlike JS `\s`,
+// this includes U+0085 and excludes U+FEFF.
+const CORE_WS_CLASS =
+  '\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
+const CORE_WS_RE = new RegExp(`[${CORE_WS_CLASS}]`, 'u');
+const CORE_TRIM_RE = new RegExp(`^[${CORE_WS_CLASS}]+|[${CORE_WS_CLASS}]+$`, 'gu');
+const TITLE_TRIM_RE = new RegExp(`^[\\uFEFF${CORE_WS_CLASS}]+|[\\uFEFF${CORE_WS_CLASS}]+$`, 'gu');
+
+function trimCoreWhitespace(value: string): string {
+  return value.replace(CORE_TRIM_RE, '');
+}
+
 function normalizeTitleOnce(raw: string): string {
-  const trimmed = raw.replace(/^[\uFEFF\s]+|[\uFEFF\s]+$/gu, '').normalize('NFKC');
+  const trimmed = raw.replace(TITLE_TRIM_RE, '').normalize('NFKC');
   let out = '';
   let pendingSpace = false;
   for (const ch of trimmed) {
-    if (/\s/u.test(ch)) {
+    if (CORE_WS_RE.test(ch)) {
       pendingSpace = true;
       continue;
     }
@@ -39,7 +51,7 @@ function uriKey(raw: string | null | undefined): string | null {
   if (!raw) {
     return null;
   }
-  const cleaned = raw.trim().replace(/^\uFEFF+/, '').trim();
+  const cleaned = trimCoreWhitespace(trimCoreWhitespace(raw).replace(/^\uFEFF+/, ''));
   if (!cleaned) {
     return null;
   }

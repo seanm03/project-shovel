@@ -58,6 +58,16 @@ describe('dedupe key derivation', () => {
     expect(normalizeTitleForKey('  A   B  ')).toBe('a b');
   });
 
+  it('matches Rust whitespace semantics for U+0085 and U+FEFF', () => {
+    expect(normalizeTitleForKey('A\u0085B')).toBe('a b');
+    expect(normalizeTitleForKey('\u0085  Dune  \u0085')).toBe('dune');
+    expect(normalizeTitleForKey('\uFEFFDune\uFEFF')).toBe('dune');
+    expect(normalizeTitleForKey('Dune\uFEFFPart')).toBe('dune\uFEFFpart');
+    expect(deriveDedupeKey({ title: 'Dune\u0085Part', year: 2021, letterboxd_uri: null })).toBe(
+      'title:dune part|2021',
+    );
+  });
+
   it('derives URI keys and title/year fallback keys', () => {
     expect(deriveDedupeKey({ title: 'First Light', year: 2001, letterboxd_uri: 'https://boxd.it/aa01' })).toBe(
       'boxd:aa01',
