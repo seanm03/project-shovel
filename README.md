@@ -79,11 +79,6 @@ field:
   wildcards, remote fonts, remote scripts, or other external origins are
   allowed.
 
-A Cloudflare Worker or other credential-holding proxy was considered and
-rejected: Project Shovel has no proxy, no Worker, no `VITE_METADATA_PROXY_URL`,
-and no project TMDB API credential. No TMDB data, metadata corpus, or poster
-images are bundled.
-
 ### Opt-in HTTP modes (operator-run API)
 
 * **HTTP core mode** (`VITE_CORE_MODE=http`, operator-run same-origin API):
