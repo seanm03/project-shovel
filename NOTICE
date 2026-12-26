@@ -14,10 +14,38 @@ component design are original. The local reference screenshot under
 .copilot-tracking/ is gitignored and is never shipped or committed.
 
 No source code, UI assets, film metadata, poster images, user data, or model
-files from Toolboxd or Letterboxd are included. Users supply their own CSV
-export files; uploads are processed in memory and are not persisted or sent to
-third parties. The frontend self-hosts its fonts and assets with no third-party
-font, script, or CDN requests.
+files from Toolboxd or Letterboxd are included. No film metadata, poster
+images, or TMDB-derived corpus are bundled with this project. Users supply
+their own CSV export files; in the default static build uploads are processed
+in memory and are not persisted or sent to third parties. The default static
+frontend self-hosts its fonts and assets with no third-party font, script, or
+CDN requests.
+
+Optional runtime TMDB lookups (opt-in, self-hosted HTTP mode only): when an
+operator enables the HTTP metadata service and a user explicitly opts in,
+selected film titles and years are sent through the same-origin API to TMDB,
+and poster images load from the TMDB CDN (https://image.tmdb.org). The default
+static build, GitHub Pages deployment, and CI make no TMDB requests and need no
+TMDB credential. See docs/http-mode.md and docs/provenance.md.
+
+"This website uses TMDB and the TMDB APIs but is not endorsed, certified, or
+otherwise approved by TMDB."
+
+TMDB and the TMDB logo are trademarks/service marks of The Movie Database
+(TMDB), operated by TiVo Platform Technologies LLC, and are used only for the
+attribution required by the TMDB API Terms of Use
+(https://www.themoviedb.org/api-terms-of-use). Project Shovel is independent
+and unofficial and is not affiliated with, endorsed, certified, or otherwise
+approved by TMDB. TMDB APIs are free for non-commercial use only; any
+commercial use requires a separate written agreement with TMDB.
+
+- TMDB attribution logo: web/public/assets/tmdb-logo.svg is the unmodified
+  official TMDB "Primary short (blue)" SVG from
+  https://www.themoviedb.org/about/logos-attribution (retrieved and re-checked
+  2026-12-25). It is self-hosted, not covered by this project's MIT license,
+  and no remote logo is loaded.
+- Attribution and terms record: web/public/licenses/TMDB.txt (served at
+  /licenses/TMDB.txt under the deployed base path).
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not
@@ -49,6 +77,12 @@ Third-party dependencies:
   tokio, tower, tower-http, tower_governor, tracing, tracing-subscriber, and
   dev/test http-body-util - MIT and/or Apache-2.0 - see each crate's own
   license and Cargo.lock.
+- Optional TMDB metadata client (`crates/api`, HTTP mode only): reqwest 0.12.28
+  (rustls-tls + json), rustls 0.23.49, ring 0.17.14, and transitive hyper,
+  hyper-util, tokio-rustls, rustls-webpki, rustls-pki-types, plus a transitive
+  tower-http 0.6.x alongside the direct tower-http 0.7.1 - MIT and/or
+  Apache-2.0; webpki-roots 1.0.12 - CDLA-Permissive-2.0 (allowed in
+  deny.toml) - see each crate's own license and Cargo.lock.
 - Nightly fuzz workspace (`fuzz/`, GitHub Actions only, excluded from the main
   workspace): libfuzzer-sys 0.4.13 - (MIT OR Apache-2.0) AND NCSA - see the
   crate's own license; it is outside the main `deny.toml` policy.

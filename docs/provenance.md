@@ -41,19 +41,57 @@ limited to visual conventions and does not copy any protected expression.
 * No real user watchlists, usernames, or Letterboxd demo data. All fixtures in
   `fixtures/csv/` are synthetic.
 
-## Deliberately skipped metadata
+## Opt-in TMDB metadata (HTTP mode only)
 
-Film enrichment metadata is intentionally absent because it is not present in
-the uploaded CSV export and the project makes no external metadata requests.
-The UI does not show real poster images, director, cast, tagline, synopsis,
-runtime, genres, ratings, release dates, IMDb or TMDb data, usernames, or API
-and scraping results. Displayed data is limited to the CSV title and year, a
-validated Letterboxd link, CSV-derived counts, the uploaded filename, and
-user-entered participant labels; all of it stays in memory and is never logged
-or transmitted. The typographic poster placeholders and monograms are generated
-locally from a finite decorative palette: their hash uses only the visible title
-and year to vary the visuals, and palettes never represent genre, rating, or
-other metadata or fetch external data.
+The default static/WASM/GitHub Pages build, the local fake adapter, and the Group
+Watchlist Picker remain CSV-only: no film metadata or poster images are bundled or
+fetched. Displayed data stays limited to the CSV title and year, a validated
+Letterboxd link, CSV-derived counts, the uploaded filename, and user-entered
+participant labels. The typographic poster placeholders and monograms remain
+original, generated locally from a finite decorative palette whose hash uses only
+the visible title and year; palettes never represent genre, rating, or metadata.
+
+In opt-in HTTP mode only, the owner-confirmed TMDB enrichment path (local ADR
+0007) may return live, per-request metadata:
+
+* **No bundled corpus.** No TMDB-derived index, dataset, corpus, or poster images
+  are stored in, generated at build time for, or rehosted by this repository. No
+  film metadata or poster images are taken from Toolboxd or Letterboxd.
+* **Live lookup only.** The browser calls only the same-origin
+  `POST /api/v1/metadata/enrich`; the operator-run API process calls the TMDB API
+  v3 (`https://api.themoviedb.org/3`) per request for picked keys or filtered
+  candidates after explicit two-tier opt-in. Matching is strict (exact
+  normalized title plus exact release year) and returns only `tmdb_id`, runtime,
+  genres (19 official TMDB movie genre IDs), first credited director, optional
+  tagline, and poster URLs. No synopsis, ratings, IMDb/TMDB detail links, or
+  metadata CSV export columns are added; Group results keep placeholder posters.
+* **Memory-only.** Metadata is kept only in memory for the current request and
+  the current browser watchlist (cleared on file change/remove/unmount). There is
+  no server shared cache, database, or browser storage, and titles/keys/tokens are
+  never logged. TMDB terms allow caching for at most six months; this project
+  keeps none.
+* **Poster URLs and CSP.** Poster URLs are constructed server-side under
+  `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`) and validated
+  again in the browser; poster bytes are never proxied or rehosted. After opt-in,
+  the browser loads poster images directly from TMDB's CDN, which exposes the
+  user's IP address and the chosen poster to TMDB. The uniform CSP
+  `img-src 'self' data: https://image.tmdb.org` is the only external origin
+  allowed; `connect-src 'self'` and `worker-src 'self'` are unchanged. On image
+  error, the original deterministic poster renders.
+* **Attribution and terms.** The UI shows the exact notice with the "TMDB"
+  spelling: "This website uses TMDB and the TMDB APIs but is not endorsed,
+  certified, or otherwise approved by TMDB." The local logo
+  `web/public/assets/tmdb-logo.svg` is the unmodified official TMDB "Primary
+  short (blue)" SVG downloaded from the official Logos & Attribution page
+  (`https://www.themoviedb.org/about/logos-attribution`), and
+  `web/public/licenses/TMDB.txt` records the notice, source, terms, and the
+  2026-12-25 retrieval/re-check date. No remote logo is used. TMDB and the TMDB
+  logo are trademarks/service marks of The Movie Database (TMDB), operated by
+  TiVo Platform Technologies LLC; the logo is not covered by this project's MIT
+  license. TMDB API terms (`https://www.themoviedb.org/api-terms-of-use`) permit
+  free non-commercial use only: any commercial use of a deployment with metadata
+  enabled requires a separate written agreement with TMDB, and the live terms
+  and logo are re-checked at ship date.
 
 ## Bundled fonts
 
@@ -81,9 +119,11 @@ GPL derivative and is released under the MIT license (see `LICENSE`). The
 user-facing behaviors (single-file random draw, group overlap table) are
 independently reimplemented in Rust, Svelte, and TypeScript. The bundled fonts
 remain under OFL-1.1 in their own license files; `LICENSE` covers the project
-code and original design assets only.
+code and original design assets only. The TMDB attribution logo
+(`web/public/assets/tmdb-logo.svg`) remains TMDB's mark, is not covered by the
+MIT license, and is shipped only for the required attribution described above.
 
-## Optional API and fuzz dependencies
+## Optional API and metadata dependencies
 
 The optional, un-deployed Axum API adapter in `crates/api` uses permissive
 MIT/Apache-2.0 Rust crates (axum, tokio, tower, tower-http, tower_governor,
@@ -92,6 +132,18 @@ site remains the default build and deployment. The optional adapter's design
 rationale is summarized in tracked form in `docs/http-mode.md` (same-origin
 only, opt-in, un-deployed) and in the local-only ADR 0002 under
 `docs/decisions/`.
+
+The opt-in TMDB metadata client adds an async HTTP/TLS dependency tree,
+resolved in `Cargo.lock` on 2026-12-25: `reqwest` 0.12.28 (rustls-tls + json
+features, default features off), `rustls` 0.23.49, `ring` 0.17.14,
+`webpki-roots` 1.0.12 (licensed under the permissive Community Data License
+Agreement - Permissive 2.0, CDLA-Permissive-2.0, and allowed in `deny.toml`),
+plus transitive `hyper`, `hyper-util`, `tokio-rustls`, `rustls-webpki`, and
+`rustls-pki-types`, and a transitive `tower-http` 0.6.x alongside the direct
+`tower-http` 0.7.1 used by the adapter. These crates are MIT and/or Apache-2.0
+except where noted; `cargo deny` and `cargo audit` in CI are authoritative for
+license and advisory checks. None of these crates is part of the browser/WASM
+bundle.
 
 The CI-only nightly fuzz workspace in `fuzz/` is an isolated Cargo workspace
 excluded from the main workspace, from `cargo deny` license policy, and from
@@ -105,7 +157,9 @@ workspace is CI-only, never deployed or published, runs with `contents: read`
 and no secrets, and its lockfile is scanned by `cargo audit` in
 `.github/workflows/fuzz.yml`. Neither the API nor the fuzz workspace adds
 runtime third-party data, analytics, remote assets, or user-data transmission
-to the shipped static site. The full fuzz decision record is kept locally
+to the shipped static site; the opt-in TMDB metadata path described above is
+the only runtime third-party lookup, is off by default, and is never part of
+the static build. The full fuzz decision record is kept locally
 (gitignored) as ADR 0004 under `docs/decisions/`.
 
 The product codename is Project Shovel. The UI carries an explicit unofficial

@@ -6,6 +6,12 @@ the Rust core in the browser and requires no server. The optional Axum adapter i
 development, tests, or deployment, and the default build makes no network requests with
 user data.
 
+HTTP mode can additionally expose an opt-in TMDB metadata service
+(`POST /api/v1/metadata/enrich`). The metadata service is disabled by default: it
+activates only when the operator sets `API_METADATA_ENABLED=true` and a server-side TMDB
+credential. The default static/WASM build never calls the metadata endpoint and never
+makes TMDB requests.
+
 ## Same-origin topology only
 
 Every page ships a strict CSP with `connect-src 'self'`. HTTP mode is therefore supported
@@ -23,6 +29,14 @@ on another port) is **not supported**: the browser blocks the request under
 exact origin to `API_ALLOWED_ORIGINS`; that is an explicit, out-of-scope deployment choice,
 not a documented example.
 
+Opt-in metadata keeps the same topology. The browser calls only the same-origin
+`POST /api/v1/metadata/enrich`; the API process (not the browser) calls
+`https://api.themoviedb.org/3` over HTTPS. Poster images are the single approved external
+browser origin: all four HTML pages and the test CSP constant carry the uniform policy
+`img-src 'self' data: https://image.tmdb.org`, while `connect-src 'self'`, `worker-src
+'self'`, and every other directive stay byte-identical. No wildcard origin, remote font,
+remote script, or inline style/script is added.
+
 ## Local development
 
 1. Start the API on its default bind address `127.0.0.1:3000` (`API_BIND_ADDR` overrides
@@ -30,7 +44,9 @@ not a documented example.
    artifact; run the API binary only where the Rust toolchain is permitted. Local frontend
    development never requires the API.
 2. Copy `web/.env.http.example` to `web/.env.http.local` (ignored by `*.local`). It sets
-   `VITE_CORE_MODE=http` and keeps `VITE_API_BASE_URL` unset (same-origin).
+   `VITE_CORE_MODE=http` and keeps `VITE_API_BASE_URL` unset (same-origin). The metadata
+   variables documented there are **API process environment variables**; and `web/.env.*`
+   files never carry TMDB tokens or any `VITE_TMDB_*` variables.
 3. Run `npm --prefix web run dev:http` (or build with `VITE_CORE_MODE=http` and run
    `npm --prefix web run preview:http` for a built HTTP-mode bundle). The scripts pass
    `--mode http` to Vite, which loads `.env.http.local`; plain `dev`/`preview` load
@@ -63,6 +79,19 @@ requests need no `API_ALLOWED_ORIGINS` entry.
 | `API_RATE_LIMIT_BURST` | `10` | Rate-limit burst size per client key. |
 | `API_TRUST_PROXY` | `false` | When `true`, rate limiting keys on proxy-forwarded client addresses; enable only behind a trusted reverse proxy. |
 | `API_LOG` | `toolboxd_api=info` | Tracing filter for the API process. |
+| `API_METADATA_ENABLED` | `false` | Enables `POST /api/v1/metadata/enrich` when `true` and a server-side TMDB credential is set. Otherwise metadata endpoints return 503 `METADATA_UNAVAILABLE` and capabilities report `metadata.enabled: false`. |
+| `TMDB_READ_ACCESS_TOKEN` | unset | **Server-only secret.** TMDB API v3 read access token (preferred; sent upstream as `Authorization: Bearer`). Set only in the API process environment; never in `VITE_*`, client code, logs, or committed files. |
+| `TMDB_API_KEY` | unset | **Server-only secret.** Optional TMDB API v3 key fallback when no read access token is set (the API appends it as `api_key` on its outbound request). |
+| `API_METADATA_MAX_FILMS` | `250` | Maximum candidate films per filter-enrichment request before any upstream call; above this returns 422 `METADATA_LIMIT_EXCEEDED`. |
+| `API_METADATA_BATCH_SIZE` | `25` | Default and maximum page size (`limit`) per enrichment response; must not exceed `API_METADATA_MAX_FILMS`. |
+| `API_METADATA_CONCURRENCY` | `4` | Maximum concurrent upstream TMDB requests per enrichment request. |
+| `API_METADATA_UPSTREAM_TIMEOUT_SECONDS` | `4` | Per-upstream-request timeout; mapped to 504 `UPSTREAM_TIMEOUT`. Must be less than `API_REQUEST_TIMEOUT_SECONDS` and greater than zero. |
+
+Metadata configuration is validated at startup: all numeric values must be greater than
+zero, `API_METADATA_BATCH_SIZE` must not exceed `API_METADATA_MAX_FILMS`, and
+`API_METADATA_UPSTREAM_TIMEOUT_SECONDS` must be less than `API_REQUEST_TIMEOUT_SECONDS`.
+`API_METADATA_ENABLED=true` requires either `TMDB_READ_ACCESS_TOKEN` or `TMDB_API_KEY`.
+Configuration errors log the variable name and expected form only, never supplied values.
 
 `HttpCoreClient` applies a 15-second client-side timeout (`DEFAULT_HTTP_TIMEOUT_MS` in
 `web/src/lib/core/http.ts`) and classifies caller aborts as `CANCELLED` and timeouts as
@@ -90,6 +119,18 @@ The adapter reuses the transport-neutral core DTOs and error envelopes:
 * `POST /api/v1/watchlist/count-eligible`
 * `POST /api/v1/random-picker`
 * `POST /api/v1/group-watchlist`
+* `POST /api/v1/metadata/enrich` (opt-in; see "Opt-in TMDB metadata" below)
+
+`POST /api/v1/watchlist/count-eligible` and `POST /api/v1/random-picker` also accept an
+optional `metadata` multipart field: a JSON object keyed by opaque film dedupe keys (at
+most 512 KiB) that the API validates, drops unknown keys from, and passes to core
+metadata-aware filter matching. Malformed or oversized content returns `INVALID_OPTIONS`
+(400); a field larger than 512 KiB returns `REQUEST_TOO_LARGE` (413).
+
+`GET /api/v1/capabilities` includes a `metadata` object with `enabled`, `max_films`,
+`batch_size`, `concurrency`, and `upstream_timeout_seconds`. The static WASM and fake
+adapters omit it, so the metadata opt-ins and Runtime/Genres controls stay hidden in the
+default build.
 
 Request-body, field, and row caps, a concurrency limit, rate limiting, request timeouts,
 `credentials: 'omit'`/`cache: 'no-store'`, and static-allowlist request logging are
@@ -105,8 +146,187 @@ and static-allowlist logging bound resource use and avoid logging user data. The
 decision record is kept locally (gitignored) as ADR 0002 under `docs/decisions/`; this
 summary is the tracked reference.
 
+## Opt-in TMDB metadata
+
+Metadata enrichment is available only in opt-in HTTP mode when the operator enables it.
+The UI exposes two independent per-session checkboxes and never enables either by default:
+
+* **Results opt-in** (Random Movie Picker results): sends only the titles and years of the
+  1-10 picked films (opaque dedupe keys) to `POST /api/v1/metadata/enrich` with
+  `options={"keys":[...]}`. Posters, director, runtime, and a non-empty tagline are shown
+  when the film matches exactly; otherwise the deterministic typographic poster and
+  CSV-only text remain.
+* **Filter opt-in** (Random Movie Picker filters): first applies CSV-native filters
+  (`year_from`, `year_to`, `decades`, and the dormant `title_contains`) server-side, then
+  checks the candidate count against `API_METADATA_MAX_FILMS` and enriches candidates in
+  pages of `API_METADATA_BATCH_SIZE` (or a smaller requested `limit`) with
+  `options={"filters":{...},"offset":0,"limit":25}`. Runtime and genre filters unlock only
+  after the candidate set is enriched; the match summary shows matched, ambiguous, year
+  mismatch, unmatched, and error counts. Enrichment is progressive and cancellable,
+  resumes from the next offset on retry, and clears runtime/genre selections when a
+  failure or narrowing invalidates the candidate metadata.
+
+### Endpoint contract
+
+`POST /api/v1/metadata/enrich` is multipart with:
+
+* `watchlist` - the uploaded CSV file (existing file caps apply).
+* `options` - JSON object with exactly one of:
+  * `keys`: 1-10 opaque dedupe keys (`MetadataMap` keys) for picked films; or
+  * `filters`: `year_from`, `year_to`, `decades`, `title_contains` (runtime and genre
+    filters are rejected here because metadata is not yet available), plus optional
+    `offset` (default `0`) and `limit` (default and cap: `API_METADATA_BATCH_SIZE`).
+
+Supplying both `keys` and `filters`, neither, an empty/invalid key list, a non-positive
+`limit`, or `runtime_from`/`runtime_to`/`genres` inside `filters` returns 400
+`INVALID_OPTIONS`.
+
+The response is:
+
+```json
+{
+  "total_candidates": 5,
+  "offset": 0,
+  "limit": 25,
+  "next_offset": null,
+  "max_films": 250,
+  "films": [
+    {
+      "key": "boxd:aa01",
+      "title": "First Light",
+      "year": 2001,
+      "status": "matched",
+      "metadata": {
+        "tmdb_id": 1,
+        "runtime_minutes": 100,
+        "genres": [{ "id": 28, "name": "Action" }],
+        "director": "Jane Director",
+        "tagline": "First tagline.",
+        "poster_url": "https://image.tmdb.org/t/p/w500/first.jpg",
+        "poster_thumb_url": "https://image.tmdb.org/t/p/w342/first.jpg"
+      }
+    }
+  ],
+  "summary": { "matched": 1, "ambiguous": 0, "year_mismatch": 0, "unmatched": 0, "error": 0 }
+}
+```
+
+`status` is one of `matched`, `unmatched`, `ambiguous`, `year_mismatch`, or `error`;
+`metadata` is non-null only for `matched`, and its numeric/text fields may be null. No
+synopsis/overview and no IMDb/TMDB detail links are returned or rendered.
+
+### Matching, fields, and limits
+
+* Matching is strict: the normalized title must match `title` or `original_title` exactly
+  and the release year must match the CSV year exactly (a missing CSV year requires a
+  unique exact title with no hidden pages). One unique match is re-verified through movie
+  details (`append_to_response=credits`); multiple matches are `ambiguous`, a wrong year
+  is `year_mismatch`, no result is `unmatched`, and a per-item upstream failure is `error`.
+  There is no fuzzy matching, ±1-year tolerance, or popularity tie-break.
+* Returned fields: `tmdb_id`, nullable `runtime_minutes` (1-1440), `genres`, `director`
+  (first credited Director only), nullable `tagline` (trimmed, non-empty, at most 300
+  characters), and server-constructed poster URLs at fixed sizes `w500` (cards) and
+  `w342` (compact/thumb) under `https://image.tmdb.org/t/p/`. Poster paths are validated
+  server-side and re-validated in the browser; invalid or empty paths become `null`.
+* Genres are the 19 official TMDB movie genres (stable IDs, alphabetical UI order).
+  Selecting no genres means all genres; selected genres match films in any chosen genre and
+  combine (AND) with year and runtime. Films missing metadata are excluded only while a
+  metadata constraint (runtime or genre) is active.
+* Limits: at most 10 keys per results request; at most `API_METADATA_MAX_FILMS` (default
+  250) candidates per filter-enrichment request; metadata maps sent to count/pick are at
+  most 512 KiB; the existing per-IP rate limiter, concurrency limit, request timeout, and
+  body cap also apply.
+
+### Error codes
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `INVALID_OPTIONS` | Malformed `options`, both/neither mode, invalid `keys`, runtime/genre filters in enrichment filters, invalid metadata map, non-positive `limit`. |
+| 413 | `REQUEST_TOO_LARGE` | Request body or metadata map exceeds its configured byte cap (metadata map cap: 512 KiB). |
+| 422 | `METADATA_LIMIT_EXCEEDED` | Filter-enrichment candidates exceed `API_METADATA_MAX_FILMS` (details carry `limit=` and `candidates=`); narrow with CSV-native filters first. |
+| 429 | `RATE_LIMITED` | API per-IP rate limit or upstream TMDB 429; `Retry-After` is forwarded when available. |
+| 503 | `METADATA_UNAVAILABLE` | Metadata service disabled or no credential configured, or upstream TMDB auth/connectivity/5xx failure. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream TMDB request exceeded `API_METADATA_UPSTREAM_TIMEOUT_SECONDS`. |
+
+Existing codes (`404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`, `408 REQUEST_TIMEOUT`, `413
+REQUEST_TOO_LARGE`, `500 INTERNAL_ERROR`) also apply. Error envelopes never include film
+titles, keys, or tokens.
+
+### Memory-only, privacy, and logging
+
+* Per-request in-memory dedupe only. There is no server shared cache, no database, no
+  persistent browser cache, and no `localStorage`/`sessionStorage`/IndexedDB/cookies. The
+  browser keeps the metadata map only in memory for the current watchlist and clears it on
+  file change, file removal, or unmount.
+* Titles, years, and dedupe keys travel only in the POST multipart body, never in URLs.
+  The metadata route logs the static label `metadata.enrich` only; outbound TMDB URLs and
+  bodies are not logged at info level and are omitted/redacted at debug. The TMDB credential
+  is applied inside the API process and never appears in logs, errors, client code, or
+  build output.
+* Existing response headers apply to metadata responses: `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+* Poster `<img>` loads go directly from the browser to `https://image.tmdb.org` with
+  `referrerpolicy="no-referrer"`, `alt=""`, `decoding="async"`, and lazy loading except
+  the first card. This exposes the user's IP address and the chosen poster to TMDB's CDN
+  and happens only after explicit opt-in. On image error the deterministic `FilmPoster`
+  fallback renders. Metadata is rendered as escaped text nodes (`dir="auto"`,
+  `overflow-wrap: anywhere`), never HTML.
+
+### Operator guidance (abuse, rate limits, terms)
+
+* Same-origin CORS is not an authentication boundary. If the metadata endpoint is exposed
+  publicly, add reverse-proxy rate limits and access controls (or authentication) in front
+  of `/api/v1/metadata/enrich`, and keep `API_RATE_LIMIT_*`, `API_MAX_CONCURRENCY`,
+  `API_METADATA_MAX_FILMS`, `API_METADATA_BATCH_SIZE`, `API_METADATA_CONCURRENCY`, and
+  body caps conservative. Enable `API_TRUST_PROXY=true` only behind a trusted reverse
+  proxy so rate limiting keys on real client addresses.
+* TMDB rate limits have no SLA (upper range roughly 40 requests/second) and can change at
+  any time. The API honors upstream 429 with `Retry-After`; keep metadata concurrency low
+  and expect the UI to require explicit retry after 429/503/504.
+* The TMDB API is free for non-commercial use only; any commercial use requires a separate
+  written agreement with TMDB before enabling `API_METADATA_ENABLED`. Attribution must keep
+  the TMDB logo and the exact notice (see `web/public/licenses/TMDB.txt`), and caching TMDB
+  content for longer than six months is prohibited (this project keeps none). Re-check the
+  live terms and logo at ship date (see `docs/launch-checklist.md`).
+
+### Manual smoke (no committed tokens)
+
+Run this only with a non-production TMDB credential supplied through the operator shell;
+never write it to a file in the repository.
+
+```powershell
+# API process environment (values stay in this shell only)
+$env:API_METADATA_ENABLED = 'true'
+$env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
+# then start the API binary on 127.0.0.1:3000
+```
+
+1. Copy `web/.env.http.example` to `web/.env.http.local`, then run
+   `npm --prefix web run dev:http` (or build with `VITE_CORE_MODE=http` and run
+   `npm --prefix web run preview:http`).
+2. Upload a representative watchlist CSV; confirm the default flow shows no metadata
+   controls until the checkboxes are enabled.
+3. Tick the results opt-in, pick 1-10 films, and verify posters, director, optional
+   tagline, deterministic fallback for unmatched films and failed images, and no console
+   CSP violations.
+4. Tick the filter opt-in and verify progressive batches, cancel/retry from the next
+   offset, the 250-candidate limit guidance, runtime/genres filters, and match summary.
+5. Confirm the default static build still shows no metadata controls, makes no external
+   requests, and renders no result images.
+
+### `title_contains` status
+
+`title_contains` remains accepted by core, WASM, HTTP, and the enrichment `filters` object
+for backward compatibility with existing callers. The UI no longer emits it and it is
+dormant/deprecated UI-only: it is not shown in the Random Movie Picker filters and new UI
+work should not reintroduce it. Runtime and genre filters are the supported metadata-aware
+filters.
+
 ## Privacy and CSP
 
 HTTP mode is opt-in: only a build configured with `VITE_CORE_MODE=http` sends uploads to
-the configured API. The static WASM default never sends files off the browser, and the
-shipped CSP `connect-src 'self'` stays byte-identical across all four HTML pages.
+the configured API. The static WASM and fake builds never send files off the browser and
+never expose metadata controls. The shipped CSP keeps `connect-src 'self'` and
+`worker-src 'self'` byte-identical across all four HTML pages; the only external origin is
+the uniform `img-src 'self' data: https://image.tmdb.org` allowance for opt-in poster
+images. TMDB tokens and upstream calls stay in the API process.
