@@ -132,6 +132,72 @@ test.describe('Assets, CSP, and self-hosted fonts', () => {
     expectNetworkClean(monitor, { origin, basePath });
   });
 
+  test('keeps TMDB attribution spacing tied to spacing tokens', async ({ page }) => {
+    const readSpacingTokens = () =>
+      page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        const fontSize = parseFloat(root.fontSize);
+        const resolve = (name: string) => {
+          const value = root.getPropertyValue(name).trim();
+          return value.endsWith('rem') ? parseFloat(value) * fontSize : parseFloat(value);
+        };
+        return { space3: resolve('--space-3'), space8: resolve('--space-8') };
+      });
+
+    await page.goto('./');
+    const landingTokens = await readSpacingTokens();
+    expect(landingTokens.space8).toBeGreaterThan(landingTokens.space3);
+    const landing = await page.evaluate(() => {
+      const attribution = document.querySelector<HTMLElement>('.ps-attribution');
+      const grid = document.querySelector<HTMLElement>('.ps-trust-grid');
+      if (!attribution || !grid) throw new Error('landing attribution is missing');
+      return {
+        gap: attribution.getBoundingClientRect().top - grid.getBoundingClientRect().bottom,
+        marginTop: parseFloat(getComputedStyle(attribution).marginTop),
+      };
+    });
+    expect(landing.marginTop).toBe(landingTokens.space8);
+    expect(landing.gap).toBe(landingTokens.space8);
+
+    for (const path of ['random/', 'group/']) {
+      await page.goto(path);
+      await page.waitForSelector('.site-footer .ps-attribution');
+      const footerTokens = await readSpacingTokens();
+      const footer = await page.evaluate(() => {
+        const attribution = document.querySelector<HTMLElement>(
+          '.site-footer .ps-attribution',
+        );
+        if (!attribution?.previousElementSibling) throw new Error('footer attribution is missing');
+        return {
+          gapAbove:
+            attribution.getBoundingClientRect().top -
+            attribution.previousElementSibling.getBoundingClientRect().bottom,
+          marginTop: parseFloat(getComputedStyle(attribution).marginTop),
+        };
+      });
+      expect(footer.marginTop).toBe(footerTokens.space3);
+      expect(footer.gapAbove).toBe(footerTokens.space3 * 2);
+    }
+  });
+
+  test('local-mode footer keeps disclaimer and attribution without repeating privacy copy', async ({
+    page,
+  }) => {
+    await page.goto('random/');
+    await page.waitForSelector('.site-footer .ps-attribution');
+    const footer = page.locator('.site-footer');
+    await expect(footer).toContainText(
+      'not affiliated with, endorsed by, or sponsored by Toolboxd or Letterboxd Limited',
+    );
+    await expect(footer).toContainText(
+      'This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.',
+    );
+    await expect(footer).not.toContainText('Files are processed in your browser and never uploaded');
+    await expect(page.locator('.privacy-strip')).toContainText(
+      'Runs entirely in your browser. Files never leave this tab.',
+    );
+  });
+
   test('404 is zero-JS, CSP-clean, and base-path-correct', async ({ page }) => {
     await installCspMonitor(page);
     const monitor = monitorNetwork(page);
@@ -157,6 +223,7 @@ test.describe('Assets, CSP, and self-hosted fonts', () => {
       .locator('.site-footer a', { hasText: 'Licenses' })
       .getAttribute('href');
     expect(licensesHref).toBe(`${basePath}licenses/FONTS.txt`);
+    await expect(page.locator('.site-footer')).not.toContainText('never uploaded');
 
     await expectNoCspViolations(page);
     expectNetworkClean(monitor, { origin, basePath });
