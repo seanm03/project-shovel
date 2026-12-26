@@ -607,8 +607,10 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
   },
 });
 
-test.describe('Random picker default metadata-free mode', () => {
-  test('default metadata-free flow has no metadata controls, network, or result images', async ({
+const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
+
+test.describe('Random picker default no-key metadata mode', () => {
+  test('default no-key flow makes no TMDB network requests or result images', async ({
     page,
   }) => {
     await installCspMonitor(page);
@@ -619,8 +621,20 @@ test.describe('Random picker default metadata-free mode', () => {
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await expect(page.locator('#metadata-results-opt-in')).toHaveCount(0);
     await expect(page.locator('#metadata-filter-opt-in')).toHaveCount(0);
-    await expect(page.locator('#runtime-min')).toHaveCount(0);
-    await expect(page.locator('#genres-trigger')).toHaveCount(0);
+    if (fakeCoreMode) {
+      await expect(page.locator('#tmdb-key-panel')).toHaveCount(0);
+      await expect(page.locator('#runtime-min')).toHaveCount(0);
+      await expect(page.locator('#genres-trigger')).toHaveCount(0);
+    } else {
+      await expect(page.locator('#tmdb-key-panel')).toBeVisible();
+      await expect(page.locator('#tmdb-key-input')).toHaveAttribute('type', 'password');
+      await expect(page.locator('#tmdb-key-input')).toHaveAttribute('autocomplete', 'off');
+      await expect(page.locator('#runtime-min')).toBeDisabled();
+      await expect(page.locator('#genres-trigger')).toBeDisabled();
+      await expect(page.locator('#metadata-results-prompt')).toContainText(
+        'Add your TMDB token above',
+      );
+    }
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('.results img, .results svg')).toHaveCount(0);
@@ -628,18 +642,18 @@ test.describe('Random picker default metadata-free mode', () => {
     const origin = new URL(page.url()).origin;
     expectNetworkClean(monitor, { origin, basePath });
     await expectNoCspViolations(page);
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
   });
 });
 
-const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
-
-test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
+test.describe('Random picker automatic metadata flow (mocked same-origin HTTP API)', () => {
   test.skip(
     !fakeCoreMode,
     'Mocked metadata flows use the fake-build test seam; CI runs them in the fake-mode e2e step.',
   );
 
-  test('results opt-in enriches picked keys and loads the mocked TMDB poster without CSP violations', async ({
+  test('results enrich automatically after a pick and load the mocked TMDB poster without CSP violations', async ({
     page,
   }) => {
     const state = createState({ metadata: defaultMetadata() });
@@ -650,11 +664,8 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await expectCspMeta(page);
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
-    const resultsOptIn = page.locator('#metadata-results-opt-in');
-    await expect(resultsOptIn).toBeVisible();
-    await expect(resultsOptIn).not.toBeChecked();
+    await expect(page.locator('#tmdb-key-panel')).toHaveCount(0);
     await expect(page.locator('#metadata-results-disclosure')).toContainText('through this site\'s API to TMDB');
-    await resultsOptIn.check();
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#result-heading-0')).toBeFocused();
@@ -711,7 +722,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
       await expectCspMeta(page);
       await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
       await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
-      await page.locator('#metadata-results-opt-in').check();
+      await expect(page.locator('#metadata-results-disclosure')).toBeVisible();
       await page.locator('#pick-button').click();
       await expect(page.locator('.result-card')).toHaveCount(1);
       await expect(
@@ -737,7 +748,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     });
   }
 
-  test('filter opt-in enriches in batches, shows match summary, and applies runtime/genres filtering', async ({
+  test('filter changes lazily enrich candidates in batches, show a match summary, and apply runtime/genres filtering', async ({
     page,
   }) => {
     const state = createState({
@@ -753,11 +764,11 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
-    await expect(page.locator('#runtime-min')).toBeDisabled();
-    const filterOptIn = page.locator('#metadata-filter-opt-in');
-    await expect(filterOptIn).not.toBeChecked();
+    await expect(page.locator('#tmdb-key-panel')).toHaveCount(0);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#metadata-filter-disclosure')).toContainText('Nothing is stored or logged');
-    await filterOptIn.check();
+    expect(state.requests.enrich).toHaveLength(0);
+    await page.locator('#runtime-min').fill('1');
     await expect(page.locator('#metadata-match-summary')).toContainText(/Matched 3 of 5 candidate films/);
     await expect(page.locator('#metadata-match-summary')).toContainText(/year mismatch\s+1/);
     await expect(page.locator('#metadata-match-summary')).toContainText(/unmatched\s+1/);
@@ -790,7 +801,11 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await expect(page.locator('#filter-match-count')).toContainText('1 of 5 film(s) match your filters.');
     const lastCount = state.requests.count[state.requests.count.length - 1];
     expect(lastCount.fieldOrder).toEqual(['watchlist', 'options', 'metadata']);
-    expect(lastCount.filters).toEqual({ runtime_from: 95, runtime_to: 120, genres: [28] });
+    expect(lastCount.filters).toEqual({
+      runtime_from: 95,
+      runtime_to: 120,
+      genres: [28],
+    });
     expect(lastCount.metadataKeys).toEqual(['boxd:aa01', 'boxd:bb02', 'boxd:cc03']);
     await expectSingleStatusRegion(page);
 
@@ -834,7 +849,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
-    await page.locator('#metadata-filter-opt-in').check();
+    await page.locator('#runtime-min').fill('1');
     await expect(page.locator('#metadata-enrich-progress')).toContainText('2 of 5');
     await page.locator('#metadata-enrich-cancel').click();
     await expect(page.locator('#metadata-enrich-notice')).toContainText(/cancelled|could not/i);
@@ -861,7 +876,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
-    await page.locator('#metadata-filter-opt-in').check();
+    await page.locator('#runtime-min').fill('1');
     const notice = page.locator('#metadata-enrich-notice');
     await expect(notice).toContainText('limited to 2 candidate films');
     await expect(notice).toContainText('Narrow your filters');
@@ -924,7 +939,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await page.goto('random/');
     await page.setInputFiles('#random-watchlist-file', csvPayload(csv));
     await expect(page.locator('.stats-summary')).toContainText('Found 2 film(s)');
-    await page.locator('#metadata-results-opt-in').check();
+    await expect(page.locator('#metadata-results-disclosure')).toBeVisible();
     await page.locator('#sample-count').fill('2');
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(2);
@@ -948,7 +963,7 @@ test.describe('Random picker metadata opt-in (mocked same-origin API)', () => {
     await page.goto('random/');
     await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
-    await page.locator('#metadata-results-opt-in').check();
+    await expect(page.locator('#metadata-results-disclosure')).toBeVisible();
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#results-metadata-notice')).toContainText('Retry');

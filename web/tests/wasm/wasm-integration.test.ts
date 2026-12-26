@@ -102,4 +102,169 @@ describe('real WASM integration', () => {
     expect(caps.max_files_group).toBe(10);
     expect(caps.default_threshold).toBe(2);
   });
+
+  it('lists metadata candidates and applies CSV-native filters through WASM', async () => {
+    const client = createClient();
+    const input = { filename: 'watchlist.csv', bytes: bytes(validSmall) };
+    const all = await client.listMetadataCandidates(input);
+    expect(all.total_candidates).toBe(5);
+    expect(all.max_candidates).toBe(250);
+    expect(all.films.map((film) => film.key)).toEqual([
+      'boxd:aa01',
+      'boxd:bb02',
+      'boxd:cc03',
+      'boxd:dd04',
+      'boxd:ee05',
+    ]);
+    expect(all.films[0]).toEqual({ key: 'boxd:aa01', title: 'First Light', year: 2001 });
+
+    const recent = await client.listMetadataCandidates(input, { year_from: 2003, year_to: 2004 });
+    expect(recent.total_candidates).toBe(2);
+    expect(recent.films.map((film) => film.title)).toEqual(['Third Coast', 'Fourth Estate']);
+
+    const none = await client.listMetadataCandidates(input, { year_from: 2030 });
+    expect(none).toEqual({ total_candidates: 0, max_candidates: 250, films: [] });
+  });
+
+  it('counts and picks with metadata-backed runtime and genre filters through WASM', async () => {
+    const client = createClient();
+    const input = { filename: 'watchlist.csv', bytes: bytes(validSmall) };
+    const metadata = {
+      'boxd:aa01': {
+        tmdb_id: 101,
+        runtime_minutes: 100,
+        genres: [{ id: 28, name: 'Action' }],
+        director: 'Jane Director',
+        tagline: 'First tagline.',
+        poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
+        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
+      },
+      'boxd:cc03': {
+        tmdb_id: 103,
+        runtime_minutes: 90,
+        genres: [{ id: 28, name: 'Action' }],
+        director: 'Third Director',
+        tagline: 'Third tagline.',
+        poster_url: 'https://image.tmdb.org/t/p/w500/third.jpg',
+        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/third.jpg',
+      },
+      'boxd:ee05': {
+        tmdb_id: 105,
+        runtime_minutes: 126,
+        genres: [{ id: 18, name: 'Drama' }],
+        director: 'Fifth Director',
+        tagline: 'Fifth tagline.',
+        poster_url: 'https://image.tmdb.org/t/p/w500/fifth.jpg',
+        poster_thumb_url: 'https://image.tmdb.org/t/p/w342/fifth.jpg',
+      },
+    };
+    const filters = { runtime_from: 95, runtime_to: 105, genres: [28] };
+    expect(await client.countEligible(input, filters, undefined, metadata)).toBe(1);
+    expect(
+      await client.countEligible(input, { runtime_from: 90, genres: [28] }, undefined, metadata),
+    ).toBe(2);
+
+    const output = await client.pickRandom(
+      input,
+      { sample_count: 1, seed: '123456789', filters },
+      undefined,
+      metadata,
+    );
+    expect(output.eligible_count).toBe(1);
+    expect(output.results).toHaveLength(1);
+    expect(output.results[0].title).toBe('First Light');
+    expect(output.results[0].year).toBe(2001);
+    expect(output.results[0].metadata).toMatchObject({
+      tmdb_id: 101,
+      runtime_minutes: 100,
+      genres: [{ id: 28, name: 'Action' }],
+      director: 'Jane Director',
+      tagline: 'First tagline.',
+      poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
+      poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
+    });
+  });
+
+  it('decodes TMDb lookup, search, and details helper JSON shapes through WASM', async () => {
+    const client = createClient();
+    const prep = await client.tmdbMatcher.prepareLookup('  First   Light ', 2001);
+    expect(prep.kind).toBe('search');
+    if (prep.kind === 'search') {
+      const url = new URL(prep.url);
+      expect(`${url.origin}${url.pathname}`).toBe('https://api.themoviedb.org/3/search/movie');
+      expect(url.searchParams.get('query')).toBe('first light');
+      expect(url.searchParams.get('include_adult')).toBe('false');
+      expect(url.searchParams.get('language')).toBe('en-US');
+      expect(url.searchParams.get('page')).toBe('1');
+      expect(url.searchParams.get('year')).toBe('2001');
+      expect(url.searchParams.has('api_key')).toBe(false);
+    }
+    expect(await client.tmdbMatcher.prepareLookup('   ', 2001)).toEqual({
+      kind: 'done',
+      status: 'unmatched',
+    });
+
+    const searchJson = JSON.stringify({
+      page: 1,
+      results: [
+        {
+          id: 101,
+          title: 'First Light',
+          original_title: 'First Light',
+          release_date: '2001-01-01',
+        },
+      ],
+      total_results: 1,
+      total_pages: 1,
+    });
+    expect(await client.tmdbMatcher.resolveSearch(searchJson, 'First Light', 2001)).toEqual({
+      kind: 'details',
+      tmdb_id: 101,
+      details_url:
+        'https://api.themoviedb.org/3/movie/101?language=en-US&append_to_response=credits',
+      expected_year: 2001,
+    });
+
+    const retry = await client.tmdbMatcher.resolveSearch(
+      JSON.stringify({ page: 1, results: [], total_results: 0, total_pages: 0 }),
+      'First Light',
+      2001,
+    );
+    expect(retry.kind).toBe('retry_without_year');
+    if (retry.kind === 'retry_without_year') {
+      const retryUrl = new URL(retry.url);
+      expect(retryUrl.searchParams.get('query')).toBe('first light');
+      expect(retryUrl.searchParams.has('year')).toBe(false);
+    }
+
+    const detailsJson = JSON.stringify({
+      id: 101,
+      title: 'First Light',
+      original_title: 'First Light',
+      release_date: '2001-01-01',
+      runtime: 100,
+      genres: [{ id: 28, name: 'Action' }],
+      tagline: 'First tagline.',
+      poster_path: '/first.jpg',
+      credits: {
+        crew: [{ job: 'Director', department: 'Directing', name: 'Jane Director' }],
+      },
+    });
+    const resolution = await client.tmdbMatcher.resolveDetails(
+      detailsJson,
+      101,
+      'First Light',
+      2001,
+    );
+    expect(resolution.status).toBe('matched');
+    expect(resolution.metadata).toMatchObject({
+      tmdb_id: 101,
+      runtime_minutes: 100,
+      genres: [{ id: 28, name: 'Action' }],
+      director: 'Jane Director',
+      tagline: 'First tagline.',
+      poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
+      poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
+    });
+  });
 });
