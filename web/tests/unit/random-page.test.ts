@@ -482,7 +482,7 @@ describe('RandomPage', () => {
     }
     expect(client.pickOptions).toHaveLength(1);
     expect(client.pickOptions[0].filters).toEqual({ year_from: 2003, year_to: 2004 });
-    expect(client.pickOptions[0]).not.toHaveProperty('title_contains');
+    expect(client.pickOptions[0].filters).not.toHaveProperty('title_contains');
   });
 
   it('hides native number spinners sitewide while keeping numeric input semantics', async () => {
