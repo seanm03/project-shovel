@@ -21,8 +21,8 @@ use toolboxd_core::limits::MAX_OPTIONS_BYTES;
 use toolboxd_core::metadata::{FilmMetadata, MetadataMatchStatus};
 use toolboxd_core::model::Filters;
 use toolboxd_core::tmdb::{
-    TmdbItemResolution, TmdbLookupPrep, TmdbSearchDecision, prepare_tmdb_lookup,
-    resolve_tmdb_details, resolve_tmdb_search,
+    MAX_TMDB_RESPONSE_BYTES, TmdbItemResolution, TmdbLookupPrep, TmdbSearchDecision,
+    prepare_tmdb_lookup, resolve_tmdb_details, resolve_tmdb_search,
 };
 use toolboxd_core::{CoreError, Film, MetadataCapabilities, ParsedWatchlist};
 use url::Url;
@@ -59,6 +59,7 @@ pub struct TmdbTransportResponse {
 pub enum TmdbTransportError {
     Timeout,
     Connect,
+    TooLarge,
 }
 
 /// Mockable HTTP transport for the TMDb API.
@@ -140,14 +141,26 @@ impl TmdbTransport for ReqwestTransport {
             if let TmdbCredential::Bearer(token) = &self.credential {
                 builder = builder.header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"));
             }
-            let response = builder.send().await.map_err(map_reqwest_error)?;
+            let mut response = builder.send().await.map_err(map_reqwest_error)?;
             let status = response.status().as_u16();
             let retry_after = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.trim().parse::<u64>().ok());
-            let body = response.bytes().await.map_err(map_reqwest_error)?.to_vec();
+            if response
+                .content_length()
+                .is_some_and(|len| len > MAX_TMDB_RESPONSE_BYTES as u64)
+            {
+                return Err(TmdbTransportError::TooLarge);
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(map_reqwest_error)? {
+                if body.len().saturating_add(chunk.len()) > MAX_TMDB_RESPONSE_BYTES {
+                    return Err(TmdbTransportError::TooLarge);
+                }
+                body.extend_from_slice(&chunk);
+            }
             Ok(TmdbTransportResponse {
                 status,
                 retry_after,
@@ -394,9 +407,13 @@ impl MetadataService {
             Ok(Ok(response)) => response,
             Ok(Err(TmdbTransportError::Timeout)) => return Err(CallError::Timeout),
             Ok(Err(TmdbTransportError::Connect)) => return Err(CallError::Connectivity),
+            Ok(Err(TmdbTransportError::TooLarge)) => return Err(CallError::InvalidBody),
             Err(_) => return Err(CallError::Timeout),
         };
         if (200..300).contains(&response.status) {
+            if response.body.len() > MAX_TMDB_RESPONSE_BYTES {
+                return Err(CallError::InvalidBody);
+            }
             let body = String::from_utf8(response.body).map_err(|_| CallError::InvalidBody)?;
             Ok(UpstreamResponse { body })
         } else {

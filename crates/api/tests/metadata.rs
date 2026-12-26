@@ -20,6 +20,7 @@ use toolboxd_api::metadata::TmdbTransportError;
 use toolboxd_api::metadata::TmdbTransportRequest;
 use toolboxd_api::metadata::TmdbTransportResponse;
 use toolboxd_core::limits::MAX_METADATA_BYTES;
+use toolboxd_core::tmdb::MAX_TMDB_RESPONSE_BYTES;
 use url::Url;
 
 use common::*;
@@ -33,6 +34,10 @@ enum MockOutcome {
         retry_after: Option<u64>,
     },
     Error(TmdbTransportError),
+    RawBody {
+        status: u16,
+        body: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +105,11 @@ impl TmdbTransport for MockTransport {
                     body: b"{}".to_vec(),
                 }),
                 MockOutcome::Error(error) => Err(error),
+                MockOutcome::RawBody { status, body } => Ok(TmdbTransportResponse {
+                    status,
+                    retry_after: None,
+                    body,
+                }),
             };
             self.active.fetch_sub(1, Ordering::SeqCst);
             result
@@ -875,6 +885,44 @@ async fn upstream_timeout_maps_to_504() {
 }
 
 #[tokio::test]
+async fn oversized_upstream_body_is_rejected_before_utf8_conversion() {
+    let search_oversized = MockTransport::new(|_| MockOutcome::RawBody {
+        status: 200,
+        body: vec![b' '; MAX_TMDB_RESPONSE_BYTES + 1],
+    });
+    let request = enrich_request(
+        &fixture("valid_small.csv"),
+        Some(r#"{"keys":["boxd:aa01"]}"#),
+    );
+    let (status, headers, body) = send_with(search_oversized, config(), request).await;
+    assert_error(
+        status,
+        &headers,
+        &body,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "METADATA_UNAVAILABLE",
+    );
+
+    let details_oversized = MockTransport::new(|request| match request.endpoint {
+        TmdbEndpoint::Search => MockOutcome::Json(search_json(
+            vec![search_result(101, "First Light", None, Some("2001-01-01"))],
+            1,
+        )),
+        TmdbEndpoint::Details => MockOutcome::RawBody {
+            status: 200,
+            body: vec![b' '; MAX_TMDB_RESPONSE_BYTES + 1],
+        },
+    });
+    let request = enrich_request(
+        &fixture("valid_small.csv"),
+        Some(r#"{"keys":["boxd:aa01"]}"#),
+    );
+    let (status, _, body) = send_with(details_oversized, config(), request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json_body(&body)["films"][0]["status"], "error");
+}
+
+#[tokio::test]
 async fn metadata_disabled_returns_503() {
     let request = enrich_request(
         &fixture("valid_small.csv"),
@@ -888,6 +936,104 @@ async fn metadata_disabled_returns_503() {
         StatusCode::SERVICE_UNAVAILABLE,
         "METADATA_UNAVAILABLE",
     );
+}
+
+struct CaptureWriter(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for CaptureWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("capture lock").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
+    let captured = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let writer_capture = Arc::clone(&captured);
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new("toolboxd_api=trace"))
+        .with_ansi(false)
+        .with_writer(move || CaptureWriter(Arc::clone(&writer_capture)))
+        .finish();
+    let _ = tracing::subscriber::set_global_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+
+    let success = MockTransport::new(|request| match request.endpoint {
+        TmdbEndpoint::Search => MockOutcome::Json(search_json(
+            vec![search_result(101, "First Light", None, Some("2001-02-03"))],
+            1,
+        )),
+        TmdbEndpoint::Details => MockOutcome::Json(details_json(
+            101,
+            "First Light",
+            "2001-02-03",
+            121,
+            "Optional tagline",
+            Some("/abc.jpg"),
+            &[(28, "Action")],
+            &[("Director", "Directing", "Jane Director")],
+        )),
+    });
+    let request = enrich_request(
+        &fixture("valid_small.csv"),
+        Some(r#"{"keys":["boxd:aa01"]}"#),
+    );
+    let (status, _, _) = send_with(success, config(), request).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let failure = MockTransport::new(|_| MockOutcome::Status {
+        status: 401,
+        retry_after: None,
+    });
+    let request = enrich_request(
+        &fixture("valid_small.csv"),
+        Some(r#"{"keys":["boxd:aa01"]}"#),
+    );
+    let (status, _, _) = send_with(failure, config(), request).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let invalid_transport =
+        MockTransport::new(|_| panic!("invalid options must not reach upstream"));
+    let too_many_keys = json!({
+        "keys": (0..11).map(|index| format!("secret-key-{index}")).collect::<Vec<_>>()
+    })
+    .to_string();
+    let request = enrich_request(&fixture("valid_small.csv"), Some(&too_many_keys));
+    let (status, _, _) = send_with(invalid_transport, config(), request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let request = enrich_request(
+        &fixture("valid_small.csv"),
+        Some(r#"{"keys":["boxd:aa01"]}"#),
+    );
+    let (status, _, _) = call_default(request).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let rendered =
+        String::from_utf8(captured.lock().expect("capture lock").clone()).expect("logs are utf8");
+    assert!(rendered.contains("api.request"), "logs: {rendered}");
+    assert!(
+        rendered.matches("metadata.enrich").count() >= 4,
+        "logs: {rendered}"
+    );
+    for forbidden in [
+        "First Light",
+        "boxd:aa01",
+        "watchlist.csv",
+        "test-token",
+        "api.themoviedb.org",
+        "secret-key-",
+    ] {
+        assert!(
+            !rendered.contains(forbidden),
+            "log leaked {forbidden}: {rendered}"
+        );
+    }
 }
 
 #[tokio::test]
