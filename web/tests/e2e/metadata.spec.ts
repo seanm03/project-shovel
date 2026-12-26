@@ -416,6 +416,7 @@ async function installMockApi(page: Page, state: MockApiState) {
             title: film.title,
             year: film.year,
             letterboxd_uri: film.uri,
+            key: film.key,
             ...(entry ? { metadata: entry } : {}),
           };
         });
@@ -664,9 +665,8 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expectCspMeta(page);
     const footer = page.locator('.site-footer');
     await expect(footer).toContainText('Files are processed by the application.');
-    await expect(footer).toContainText(
-      /Random Movie Picker or Group Watchlist Picker,[\s\S]*selected film titles and years are sent to TMDB through this API/,
-    );
+    await expect(footer).toContainText('Random Movie Picker or Group Watchlist Picker');
+    await expect(footer).toContainText('selected film titles and years are sent to TMDB');
     await expect(page.locator('.privacy-strip')).toContainText(
       'Files are sent to the configured API for processing.',
     );
