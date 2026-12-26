@@ -251,6 +251,10 @@
   margin: 0;
 }
 
+.site-footer .ps-attribution {
+  margin-top: var(--space-3);
+}
+
 .site-footer a {
   display: inline-flex;
   align-items: center;

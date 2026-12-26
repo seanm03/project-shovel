@@ -542,6 +542,10 @@ summary {
   margin: 0;
 }
 
+.ps-section > .ps-attribution {
+  margin-top: var(--space-8);
+}
+
 .ps-attribution__logo {
   flex: none;
   height: var(--attribution-logo-height);
