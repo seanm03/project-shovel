@@ -416,7 +416,13 @@ function scanCommonText(file, lines, findings, rawLines, { markup = false, offse
     }
     if (markup && CSP_META_TAG.test(line)) {
       const sources = cspConnectSources(line);
-      if (sources && sources.join(' ') !== "'self' https://api.themoviedb.org") {
+      if (!sources) {
+        findings.push(
+          makeFinding(file, globalIndex + 1, 'remote-url', {
+            detail: 'missing connect-src',
+          }),
+        );
+      } else if (sources.join(' ') !== "'self' https://api.themoviedb.org") {
         findings.push(
           makeFinding(file, globalIndex + 1, 'remote-url', {
             detail: `connect-src ${sources.join(' ')}`,

@@ -111,7 +111,11 @@ export function runDistCheck({
         for (const part of contentMatch[2].split(';')) {
           const tokens = part.trim().split(/\s+/).filter(Boolean);
           if (tokens.length > 0) {
-            directives.set(tokens[0].toLowerCase(), tokens.slice(1));
+            const name = tokens[0].toLowerCase();
+            // CSP ignores repeated directives after the first occurrence.
+            if (!directives.has(name)) {
+              directives.set(name, tokens.slice(1));
+            }
           }
         }
         const connect = directives.get('connect-src');

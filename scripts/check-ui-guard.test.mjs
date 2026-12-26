@@ -128,6 +128,7 @@ test('allows only the exact TMDB API connect-src literal and scoped BYOK URLs', 
     cspLine.replace('https://api.themoviedb.org', 'https:'),
     cspLine.replace('https://api.themoviedb.org', 'https://api.themoviedb.org https://evil.example'),
     cspLine.replace("connect-src 'self' https://api.themoviedb.org", "connect-src 'self'"),
+    cspLine.replace("connect-src 'self' https://api.themoviedb.org; ", ''),
     cspLine.replace(
       "img-src 'self' data: https://image.tmdb.org",
       "img-src 'self' data: https://image.tmdb.org https://api.themoviedb.org",

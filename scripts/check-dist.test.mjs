@@ -227,6 +227,13 @@ test('requires the exact TMDB API connect-src directive on every built page', ()
     },
     {
       html: VALID_PAGE.replace(
+        `connect-src ${approved}`,
+        `connect-src 'self' https://evil.example; connect-src ${approved}`,
+      ),
+      rule: 'csp-connect-src',
+    },
+    {
+      html: VALID_PAGE.replace(
         "img-src 'self' data: https://image.tmdb.org",
         "img-src 'self' data: https://image.tmdb.org https://api.themoviedb.org",
       ),
