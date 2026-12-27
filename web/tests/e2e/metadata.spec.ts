@@ -28,6 +28,7 @@ interface MockMetadata {
   genres: Array<{ id: number; name: string }>;
   director: string | null;
   tagline: string | null;
+  overview: string | null;
   poster_url: string | null;
   poster_thumb_url: string | null;
 }
@@ -576,6 +577,7 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
     genres: [{ id: 28, name: 'Action' }],
     director: 'Jane Director',
     tagline: 'First tagline.',
+    overview: 'First synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
   },
@@ -585,6 +587,7 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
     genres: [{ id: 18, name: 'Drama' }],
     director: 'Second Director',
     tagline: 'Second tagline.',
+    overview: 'Second synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/second.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/second.jpg',
   },
@@ -594,6 +597,7 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
     genres: [{ id: 28, name: 'Action' }],
     director: null,
     tagline: '   ',
+    overview: '   ',
     poster_url: null,
     poster_thumb_url: null,
   },
@@ -603,6 +607,7 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
     genres: [{ id: 35, name: 'Comedy' }],
     director: 'Fourth Director',
     tagline: 'Fourth tagline.',
+    overview: 'Fourth synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/fourth.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/fourth.jpg',
   },
@@ -680,6 +685,8 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('.result-card__director')).toContainText('Directed by Jane Director');
     await expect(page.locator('.result-card__tagline')).toContainText('Tagline:');
     await expect(page.locator('.result-card__tagline')).toContainText('First tagline.');
+    await expect(page.locator('.result-card__overview')).toContainText('Synopsis:');
+    await expect(page.locator('.result-card__overview')).toContainText('First synopsis.');
     await expect(page.locator('.results script')).toHaveCount(0);
     await expect(page.locator('#result-heading-0')).toBeFocused();
 
@@ -932,6 +939,7 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
           genres: [{ id: 28, name: 'Action' }],
           director: '<svg onload=alert(1)>',
           tagline: '<img src=x onerror=alert(1)>',
+          overview: '<img src=y onerror=alert(2)>',
           poster_url: null,
           poster_thumb_url: null,
         },
@@ -941,6 +949,7 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
           genres: [{ id: 28, name: 'Action' }],
           director: 'Safe Director',
           tagline: 'Safe Tagline',
+          overview: 'Safe Synopsis',
           poster_url: null,
           poster_thumb_url: null,
         },
@@ -957,6 +966,13 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('.results').getByText('<script>window.__xss=1</script>').first()).toBeVisible();
     await expect(page.locator('.results').getByText('<img src=x onerror=alert(1)>').first()).toBeVisible();
     await expect(page.locator('.results').getByText('<svg onload=alert(1)>')).toBeVisible();
+    await expect(page.locator('.result-card__overview')).toHaveCount(2);
+    await expect(
+      page.locator('.result-card__overview').filter({ hasText: '<img src=y onerror=alert(2)>' }),
+    ).toBeVisible();
+    await expect(
+      page.locator('.result-card__overview').filter({ hasText: 'Safe Synopsis' }),
+    ).toBeVisible();
     await expect(page.locator('.results script')).toHaveCount(0);
     await expect(page.locator('.results img')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __xss?: unknown }).__xss)).toBeUndefined();

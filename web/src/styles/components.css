@@ -745,7 +745,8 @@ details[open] > :not(summary) + :not(summary) {
 }
 
 .result-card__director,
-.result-card__tagline {
+.result-card__tagline,
+.result-card__overview {
   margin: 0 0 var(--space-2);
   overflow-wrap: anywhere;
 }
@@ -753,6 +754,10 @@ details[open] > :not(summary) + :not(summary) {
 .result-card__tagline {
   color: var(--color-text-muted);
   font-style: italic;
+}
+
+.result-card__overview {
+  color: var(--color-text-muted);
 }
 
 .result-card__meta {
@@ -867,7 +872,8 @@ tbody td {
 }
 
 .ps-film-cell .result-card__director,
-.ps-film-cell .result-card__tagline {
+.ps-film-cell .result-card__tagline,
+.ps-film-cell .result-card__overview {
   margin: 0;
 }
 

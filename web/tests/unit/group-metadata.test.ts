@@ -29,6 +29,7 @@ function makeMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
     genres: [{ id: 18, name: 'Drama' }],
     director: 'Shared Director',
     tagline: 'A shared tagline.',
+    overview: 'A shared synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/shared.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/shared.jpg',
     ...overrides,
@@ -41,6 +42,7 @@ function movieMetadataByTitle(): Record<string, FilmMetadata> {
       tmdb_id: 301,
       director: 'Charlie Director',
       tagline: 'Charlie tagline.',
+      overview: 'Charlie synopsis.',
       poster_url: 'https://image.tmdb.org/t/p/w500/charlie.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/charlie.jpg',
     }),
@@ -48,6 +50,7 @@ function movieMetadataByTitle(): Record<string, FilmMetadata> {
       tmdb_id: 302,
       director: 'Delta Director',
       tagline: 'Delta tagline.',
+      overview: 'Delta synopsis.',
       poster_url: 'https://image.tmdb.org/t/p/w500/delta.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/delta.jpg',
     }),
@@ -55,6 +58,7 @@ function movieMetadataByTitle(): Record<string, FilmMetadata> {
       tmdb_id: 303,
       director: 'Bravo Director',
       tagline: 'Bravo tagline.',
+      overview: 'Bravo synopsis.',
       poster_url: 'https://image.tmdb.org/t/p/w500/bravo.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/bravo.jpg',
     }),
@@ -317,6 +321,7 @@ describe('GroupPage BYOK metadata', () => {
     expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
     expect(container.querySelector('.results img')).toBeNull();
     expect(container.querySelector('.ps-film-cell .result-card__director')).toBeNull();
+    expect(container.querySelector('.ps-film-cell .result-card__overview')).toBeNull();
   });
 
   it('validates the token, auto-enriches an existing comparison, and clears metadata on Clear key', async () => {
@@ -337,8 +342,13 @@ describe('GroupPage BYOK metadata', () => {
     expect(fetchMock.calls.length).toBeGreaterThan(callsBeforeKey);
     expect(fetchMock.calls[0].url).toBe(TMDB_CONFIGURATION_URL);
     expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
+    expect(container.querySelectorAll('.ps-film-cell .result-card__overview').length).toBe(3);
     expect(container.textContent).toContain('Directed by Charlie Director');
     expect(container.textContent).toContain('Charlie tagline.');
+    expect(container.textContent).toContain('Charlie synopsis.');
+    expect(container.querySelector('.ps-film-cell .result-card__overview')?.textContent).toContain(
+      'Synopsis:',
+    );
     expect(container.querySelectorAll('.results img.film-poster__image').length).toBe(3);
     expect(
       (container.querySelector('#group-metadata-disclosure')?.textContent ?? '').replace(/\s+/g, ' '),
@@ -367,6 +377,7 @@ describe('GroupPage BYOK metadata', () => {
     });
     expect(container.querySelector('#group-metadata-summary')).toBeNull();
     expect(container.querySelector('.ps-film-cell .result-card__director')).toBeNull();
+    expect(container.querySelector('.ps-film-cell .result-card__overview')).toBeNull();
     expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
     expect(container.querySelector('#group-metadata-results-prompt')).not.toBeNull();
     expect(container.querySelector('#export-group-csv')).not.toBeNull();

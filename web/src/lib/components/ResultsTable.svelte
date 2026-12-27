@@ -148,6 +148,11 @@
                     <span class="visually-hidden">Tagline: </span>{metadataForMatch(match)?.tagline?.trim()}
                   </span>
                 {/if}
+                {#if metadataForMatch(match)?.overview?.trim()}
+                  <span class="result-card__overview" dir="auto">
+                    <span class="visually-hidden">Synopsis: </span>{metadataForMatch(match)?.overview?.trim()}
+                  </span>
+                {/if}
               </div>
             </div>
           </td>

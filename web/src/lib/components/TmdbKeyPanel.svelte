@@ -78,12 +78,12 @@
   </div>
   <p class="hint" id="tmdb-key-hint">
     {#if variant === 'group'}
-      To use TMDB posters, director, and tagline for shared films, enter your own TMDB API Read
+      To use TMDB posters, director, tagline, and synopsis for shared films, enter your own TMDB API Read
       Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
       (choose personal use for your own non-commercial watchlists), and copy the API Read Access
       Token.
     {:else}
-      To use TMDB posters, director/tagline, and Runtime/Genres filters, enter your own TMDB API Read
+      To use TMDB posters, director/tagline/synopsis, and Runtime/Genres filters, enter your own TMDB API Read
       Access Token. Sign in at themoviedb.org, open Account settings → API, apply for a developer key
       (choose personal use for your own non-commercial watchlist), and copy the API Read Access Token.
     {/if}

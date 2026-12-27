@@ -9,6 +9,7 @@ export interface MockTmdbMetadata {
   genres: Array<{ id: number; name: string }>;
   director: string | null;
   tagline: string | null;
+  overview: string | null;
   poster_path: string | null;
 }
 
@@ -109,6 +110,7 @@ function metadataFor(film: MockTmdbFilm): MockTmdbMetadata {
       genres: [],
       director: null,
       tagline: null,
+      overview: null,
       poster_path: null,
     }
   );
@@ -140,6 +142,7 @@ export function defaultTmdbFilms(): MockTmdbFilm[] {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Jane Director',
         tagline: 'First tagline.',
+        overview: 'First synopsis.',
         poster_path: '/first.jpg',
       },
     },
@@ -154,6 +157,7 @@ export function defaultTmdbFilms(): MockTmdbFilm[] {
         genres: [{ id: 18, name: 'Drama' }],
         director: 'Second Director',
         tagline: 'Second tagline.',
+        overview: 'Second synopsis.',
         poster_path: '/second.jpg',
       },
     },
@@ -168,6 +172,7 @@ export function defaultTmdbFilms(): MockTmdbFilm[] {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Third Director',
         tagline: 'Third tagline.',
+        overview: 'Third synopsis.',
         poster_path: '/third.jpg',
       },
     },
@@ -182,6 +187,7 @@ export function defaultTmdbFilms(): MockTmdbFilm[] {
         genres: [{ id: 35, name: 'Comedy' }],
         director: 'Fourth Director',
         tagline: 'Fourth tagline.',
+        overview: 'Fourth synopsis.',
         poster_path: '/fourth.jpg',
       },
     },
@@ -196,6 +202,7 @@ export function defaultTmdbFilms(): MockTmdbFilm[] {
         genres: [{ id: 878, name: 'Science Fiction' }],
         director: 'Fifth Director',
         tagline: 'Fifth tagline.',
+        overview: 'Fifth synopsis.',
         poster_path: '/fifth.jpg',
       },
     },
@@ -250,6 +257,7 @@ function buildDetailsBody(film: MockTmdbFilm) {
     runtime: metadata.runtime_minutes ?? 0,
     genres: metadata.genres.map((genre) => ({ id: genre.id, name: genre.name })),
     tagline: metadata.tagline ?? '',
+    overview: metadata.overview ?? '',
     poster_path: metadata.poster_path,
     credits: {
       crew: metadata.director

@@ -1086,7 +1086,7 @@
         keyNotice = null;
         errors = errors.filter((error) => error.id !== 'tmdb-key-input');
         statusMessage =
-          'TMDB token accepted. TMDB posters, director, tagline, and Runtime/Genres filters are now available for this page.';
+          'TMDB token accepted. TMDB posters, director, tagline, synopsis, and Runtime/Genres filters are now available for this page.';
         if (output) {
           void enrichPickedResults();
         }
@@ -1975,14 +1975,14 @@
       <h2 id="results-heading">{output && output.results.length > 1 ? 'Your picks' : 'Your pick'}</h2>
       {#if isByokMetadata && !metadataEnabled}
         <p class="hint" id="metadata-results-prompt">
-          Add your TMDB token above to load posters, director, and tagline for picks.
+          Add your TMDB token above to load posters, director, tagline, and synopsis for picks.
         </p>
       {/if}
       {#if metadataEnabled}
         <div class="field-group" id="metadata-results-status">
           <p class="hint" id="metadata-results-disclosure">
             {#if isByokMetadata}
-              TMDB posters, director, and tagline load automatically for your 1–10 picks using your token.
+              TMDB posters, director, tagline, and synopsis load automatically for your 1–10 picks using your token.
               Only the picked films' titles and years are sent directly from your browser to TMDB; poster
               images load from the TMDB CDN. Project Shovel does not store or log these requests.
             {:else}
@@ -2031,6 +2031,11 @@
                 {#if metadataForResult(result)?.tagline?.trim()}
                   <p class="result-card__tagline" dir="auto">
                     <span class="visually-hidden">Tagline: </span>{metadataForResult(result)?.tagline?.trim()}
+                  </p>
+                {/if}
+                {#if metadataForResult(result)?.overview?.trim()}
+                  <p class="result-card__overview" dir="auto">
+                    <span class="visually-hidden">Synopsis: </span>{metadataForResult(result)?.overview?.trim()}
                   </p>
                 {/if}
                 {#if result.letterboxd_uri}

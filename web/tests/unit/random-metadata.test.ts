@@ -35,6 +35,7 @@ function makeMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
     genres: [{ id: 28, name: 'Action' }],
     director: 'Jane Director',
     tagline: 'A memorable tagline.',
+    overview: 'A memorable synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
     ...overrides,
@@ -478,6 +479,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(container.querySelector('.results img')).toBeNull();
     expect(container.querySelector('.result-card__director')).toBeNull();
     expect(container.querySelector('.result-card__tagline')).toBeNull();
+    expect(container.querySelector('.result-card__overview')).toBeNull();
     expect(
       container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
     ).not.toBeNull();
@@ -553,6 +555,15 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
         'Directed by Jane Director',
       );
     });
+    const overview = container.querySelector('.result-card__overview');
+    const tagline = container.querySelector('.result-card__tagline');
+    expect(overview?.textContent).toContain('Synopsis:');
+    expect(overview?.textContent).toContain('A memorable synopsis.');
+    expect(overview).not.toBeNull();
+    expect(tagline).not.toBeNull();
+    expect(
+      tagline!.compareDocumentPosition(overview!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(keyInput.value).toBe('');
     expect(container.textContent).not.toContain(TOKEN);
     expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
@@ -589,6 +600,43 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     expect(document.cookie).toBe('');
+  });
+
+  it('omits the synopsis when the overview is blank while keeping other metadata', async () => {
+    const client = new RecordingByokClient();
+    const entries = allEntries(
+      Object.fromEntries(
+        Object.keys(allMovieMetadata()).map((title, index) => [
+          title,
+          {
+            status: 'matched' as const,
+            metadata: makeMetadata({
+              tmdb_id: index + 1,
+              tagline: 'Still a tagline.',
+              overview: '   ',
+            }),
+          },
+        ]),
+      ),
+    );
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    await activateByokKey(container);
+    await waitFor(() => {
+      expect(container.querySelector('.result-card__director')?.textContent).toContain(
+        'Directed by Jane Director',
+      );
+    });
+    expect(container.querySelector('.result-card__tagline')?.textContent).toContain(
+      'Still a tagline.',
+    );
+    expect(container.querySelector('.result-card__overview')).toBeNull();
   });
 
   it('ignores stale results metadata after roll again changes the pick', async () => {
@@ -1026,6 +1074,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(container.querySelector('.results img')).toBeNull();
     expect(container.querySelector('.result-card__director')).toBeNull();
     expect(container.querySelector('.result-card__tagline')).toBeNull();
+    expect(container.querySelector('.result-card__overview')).toBeNull();
     expect(
       container.querySelector('.result-card .film-poster[data-poster-placeholder="true"]'),
     ).not.toBeNull();
@@ -1161,6 +1210,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
             tmdb_id: index + 1,
             director: '<script>window.__metadataXss=1</script>',
             tagline: '<img src=x onerror=alert(1)>',
+            overview: '<img src=y onerror=alert(2)>',
             poster_url: null,
             poster_thumb_url: null,
           }),
@@ -1181,6 +1231,9 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     });
     expect(container.querySelector('.result-card__tagline')?.textContent).toContain(
       '<img src=x onerror=alert(1)>',
+    );
+    expect(container.querySelector('.result-card__overview')?.textContent).toContain(
+      '<img src=y onerror=alert(2)>',
     );
     expect(container.querySelector('.results script')).toBeNull();
     expect(container.querySelector('.results img')).toBeNull();

@@ -200,6 +200,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#result-heading-0')).toBeFocused();
     await expect(page.locator('.result-card__director')).toHaveCount(5);
     await expect(page.locator('.result-card__tagline')).toHaveCount(5);
+    await expect(page.locator('.result-card__overview')).toHaveCount(5);
     await expect(page.locator('.result-card img.film-poster__image')).toHaveCount(5);
     for (const text of [
       'Directed by Jane Director',
@@ -212,6 +213,11 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       'Third tagline.',
       'Fourth tagline.',
       'Fifth tagline.',
+      'First synopsis.',
+      'Second synopsis.',
+      'Third synopsis.',
+      'Fourth synopsis.',
+      'Fifth synopsis.',
     ]) {
       await expect(page.locator('.results').getByText(text).first()).toBeVisible();
     }
@@ -348,6 +354,8 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#result-heading-0')).toContainText('First Light');
     await expect(page.locator('.result-card__director')).toContainText(FIRST_DIRECTOR);
     await expect(page.locator('.result-card__tagline')).toContainText('First tagline.');
+    await expect(page.locator('.result-card__overview')).toContainText('Synopsis:');
+    await expect(page.locator('.result-card__overview')).toContainText('First synopsis.');
     await expect(page.locator('.result-card img.film-poster__image')).toHaveAttribute(
       'src',
       FIRST_POSTER,
@@ -422,6 +430,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#result-heading-0')).toContainText('First Light');
     await expect(page.locator('.result-card__director')).toContainText(FIRST_DIRECTOR);
     await expect(page.locator('.result-card__tagline')).toContainText('First tagline.');
+    await expect(page.locator('.result-card__overview')).toContainText('First synopsis.');
     await expect(page.locator('.result-card img.film-poster__image')).toHaveAttribute(
       'src',
       FIRST_POSTER,
@@ -1162,6 +1171,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
           ],
           director: '<svg onload=alert(1)>',
           tagline: '<img src=x onerror=alert(1)>',
+          overview: '<img src=y onerror=alert(2)>',
           poster_path: null,
         },
       },
@@ -1176,6 +1186,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
           genres: [{ id: 28, name: 'Action' }],
           director: 'Safe Director',
           tagline: 'Safe Tagline',
+          overview: 'Safe Synopsis',
           poster_path: null,
         },
       },
@@ -1208,6 +1219,9 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expect(page.locator('.results').getByText(maliciousTitleB).first()).toBeVisible();
     await expect(page.locator('.result-card__director').filter({ hasText: '<svg onload=alert(1)>' })).toBeVisible();
     await expect(page.locator('.result-card__tagline').filter({ hasText: maliciousTitleB })).toBeVisible();
+    await expect(page.locator('.result-card__overview')).toHaveCount(2);
+    await expect(page.locator('.result-card__overview').filter({ hasText: '<img src=y onerror=alert(2)>' })).toBeVisible();
+    await expect(page.locator('.result-card__overview').filter({ hasText: 'Safe Synopsis' })).toBeVisible();
     await expect(page.locator('.results script')).toHaveCount(0);
     await expect(page.locator('.results img')).toHaveCount(0);
     await expect(page.locator('.results [onerror], .results [onload], .results svg')).toHaveCount(0);
@@ -1233,6 +1247,42 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expectNoCspViolations(page);
     await expectSingleStatusRegion(page);
     await expectNoErrorEcho(page);
+  });
+
+  test('omits the synopsis for blank overview text while keeping other metadata', async ({
+    page,
+  }) => {
+    const films: MockTmdbFilm[] = [
+      {
+        key: 'boxd:bl01',
+        title: 'Blank Synopsis Film',
+        year: 2000,
+        tmdbId: 41,
+        status: 'matched',
+        metadata: {
+          runtime_minutes: 100,
+          genres: [{ id: 28, name: 'Action' }],
+          director: 'Blank Director',
+          tagline: 'Blank Tagline',
+          overview: '   ',
+          poster_path: null,
+        },
+      },
+    ];
+    const mock = await createTmdbMock(page, { films });
+    await page.goto('random/');
+    await enterActiveToken(page);
+    const csv =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-01,Blank Synopsis Film,2000,https://boxd.it/bl01\n';
+    await page.locator('#random-watchlist-file').setInputFiles(csvPayload(csv));
+    await expect(page.locator('.stats-summary')).toContainText('Found 1 film(s)');
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(1);
+    await expect(page.locator('.result-card__director')).toHaveCount(1);
+    await expect(page.locator('.result-card__tagline')).toHaveCount(1);
+    await expect(page.locator('.result-card__overview')).toHaveCount(0);
+    mock.expectClean();
   });
 
   test('key panel, error, candidate, and results states are axe-clean with valid descriptions, focus management, and no overflow', async ({

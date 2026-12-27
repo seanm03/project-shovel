@@ -608,7 +608,7 @@
         keyNotice = null;
         errors = errors.filter((error) => error.id !== 'tmdb-key-input');
         statusMessage =
-          'TMDB token accepted. TMDB posters, director, and tagline are now available for shared films on this page.';
+          'TMDB token accepted. TMDB posters, director, tagline, and synopsis are now available for shared films on this page.';
         if (output && output.match_count > 0) {
           startGroupEnrichment(output);
         }
@@ -1367,14 +1367,14 @@
       {#if output.match_count > 0}
         {#if isByokMetadata && !metadataEnabled}
           <p class="hint" id="group-metadata-results-prompt">
-            Add your TMDB token above to load posters, director, and tagline for shared films.
+            Add your TMDB token above to load posters, director, tagline, and synopsis for shared films.
           </p>
         {/if}
         {#if metadataEnabled}
           <div class="field-group" id="group-metadata-status">
             <p class="hint" id="group-metadata-disclosure">
               {#if isByokMetadata}
-                TMDB posters, director, and tagline load automatically for up to {metadataMaxFilms} matched
+                TMDB posters, director, tagline, and synopsis load automatically for up to {metadataMaxFilms} matched
                 shared films using your token. Only those shared film titles and years are sent directly
                 from your browser to TMDB; poster images load from the TMDB CDN. Your watchlist files stay
                 in your browser, and Project Shovel does not store or log these requests.
