@@ -95,6 +95,7 @@ test.describe('Visual interaction states', () => {
     );
     expect(await focusRing(enabledStepper)).toEqual(expectedFocusRing);
 
+    await page.mouse.move(0, 0);
     const detailsBorder = await page
       .locator('details')
       .evaluate((element) => getComputedStyle(element).borderTopColor);
