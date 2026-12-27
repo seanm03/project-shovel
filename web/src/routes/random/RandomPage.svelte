@@ -45,6 +45,10 @@
   import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
   import { GENRE_OPTIONS } from '../../lib/metadata/genres';
   import {
+    isMetadataFeatureEnabled,
+    METADATA_DISABLED_NOTICE,
+  } from '../../lib/metadata/availability';
+  import {
     retryAfterSeconds,
     retryDeadline,
     retryRemaining,
@@ -119,6 +123,7 @@
   const metadataMode = $derived(metadataRuntime.mode);
   const isByokMetadata = $derived(metadataMode === 'byok');
   const isServerMetadata = $derived(metadataMode === 'server');
+  const metadataBuildDisabled = !isMetadataFeatureEnabled();
 
   onMount(() => {
     let cancelled = false;
@@ -185,7 +190,7 @@
     Math.max(1, metadataCapability?.batch_size ?? METADATA_BATCH_SIZE),
   );
   const metadataUnavailableNotice = $derived(
-    metadataCapabilityLoaded && metadataMode === 'none' && !client.runsLocally,
+    metadataCapabilityLoaded && metadataMode === 'none' && (metadataBuildDisabled || !client.runsLocally),
   );
   const hasCandidateMetadata = $derived(Object.keys(candidateMetadata).length > 0);
   const candidateReady = $derived(
@@ -1636,6 +1641,13 @@
         />
       {/if}
 
+      {#if metadataBuildDisabled}
+        <p class="hint" id="metadata-disabled-notice">
+          {METADATA_DISABLED_NOTICE} Picking, year filters, and CSV export still work without it; Runtime and
+          genre filters are disabled.
+        </p>
+      {/if}
+
       {#if status === 'ready' && stats}
         {#if !hasFilms}
           <p class="empty-state">
@@ -1870,8 +1882,12 @@
             {/if}
           {:else if metadataUnavailableNotice}
             <p class="hint" id="metadata-unavailable-notice">
-              Runtime and genre filters require the optional metadata service, which is not enabled on
-              this server.
+              {#if metadataBuildDisabled}
+                {METADATA_DISABLED_NOTICE} Runtime and genre filters are disabled.
+              {:else}
+                Runtime and genre filters require the optional metadata service, which is not enabled on
+                this server.
+              {/if}
             </p>
           {/if}
 

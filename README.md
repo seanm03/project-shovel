@@ -90,6 +90,12 @@ v3 API Key is rejected); see
   metadata (including the BYOK key panels and HTTP `API_METADATA_ENABLED`). TMDB
   terms also prohibit derivatives, ML/AI use, sublicensing, and caching content
   beyond six months; this project keeps no cache.
+* **Metadata kill switch.** Build with `VITE_METADATA_ENABLED=false` (also `0`,
+  `off`, or `no`) to disable TMDB metadata at build time for both the BYOK and
+  HTTP paths: the key panel, metadata controls, and metadata requests are
+  skipped and the pages show a "TMDB metadata is currently unavailable." notice
+  while picking, comparing, sorting, and CSV export keep working. HTTP mode also
+  has the server-side `API_METADATA_ENABLED=false` switch.
 * **Exact CSP.** All four pages allow connections only to the same origin and
   `https://api.themoviedb.org` (`connect-src 'self' https://api.themoviedb.org`)
   and images only from the same origin, `data:`, and

@@ -1,3 +1,4 @@
+import { isMetadataFeatureEnabled } from '../metadata/availability';
 import type { Capabilities, CoreClient, MetadataCapabilities } from './client';
 import { FakeCoreClient } from './fake';
 import { HttpCoreClient } from './http';
@@ -15,6 +16,9 @@ export function createMetadataRuntime(
   client: CoreClient,
   capabilities?: Capabilities,
 ): MetadataRuntime {
+  if (!isMetadataFeatureEnabled()) {
+    return { mode: 'none', capabilities: undefined };
+  }
   if (!client.runsLocally && client.enrichMetadata && capabilities?.metadata?.enabled === true) {
     return { mode: 'server', capabilities: capabilities.metadata };
   }

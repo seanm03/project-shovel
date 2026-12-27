@@ -44,6 +44,10 @@
   } from '../../lib/core';
   import { buildGroupCsv, downloadCsv, GROUP_EXPORT_FILENAME } from '../../lib/export/csv';
   import {
+    isMetadataFeatureEnabled,
+    METADATA_DISABLED_NOTICE,
+  } from '../../lib/metadata/availability';
+  import {
     retryAfterSeconds,
     retryDeadline,
     retryRemaining,
@@ -160,6 +164,7 @@
   const metadataMode = $derived(metadataRuntime.mode);
   const isByokMetadata = $derived(metadataMode === 'byok');
   const isServerMetadata = $derived(metadataMode === 'server');
+  const metadataBuildDisabled = !isMetadataFeatureEnabled();
   const metadataCapability = $derived<MetadataCapabilities | undefined>(
     metadataMode === 'byok'
       ? byokMetadataCapabilities(keyState === 'active')
@@ -171,7 +176,7 @@
     Math.max(1, metadataCapability?.batch_size ?? METADATA_BATCH_SIZE),
   );
   const metadataUnavailableNotice = $derived(
-    metadataCapabilityLoaded && metadataMode === 'none' && !client.runsLocally,
+    metadataCapabilityLoaded && metadataMode === 'none' && (metadataBuildDisabled || !client.runsLocally),
   );
 
   const heroSubtitle = $derived(
@@ -1288,6 +1293,13 @@
       />
     {/if}
 
+    {#if metadataBuildDisabled}
+      <p class="hint" id="group-metadata-disabled-notice">
+        {METADATA_DISABLED_NOTICE} Comparing, sorting, and CSV export still work without it; shared films
+        keep placeholder posters.
+      </p>
+    {/if}
+
     <div class="ps-threshold">
       <div class="ps-threshold__row">
         <div class="field-group">
@@ -1411,7 +1423,11 @@
           </div>
         {:else if metadataUnavailableNotice}
           <p class="hint" id="group-metadata-unavailable">
-            TMDB metadata is not enabled on this server; shared films keep placeholder posters.
+            {#if metadataBuildDisabled}
+              {METADATA_DISABLED_NOTICE} Shared films keep placeholder posters.
+            {:else}
+              TMDB metadata is not enabled on this server; shared films keep placeholder posters.
+            {/if}
           </p>
         {/if}
       {/if}

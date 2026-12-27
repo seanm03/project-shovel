@@ -80,6 +80,7 @@ requests need no `API_ALLOWED_ORIGINS` entry.
 |----------|---------|-------|
 | `VITE_CORE_MODE` | `wasm` | `http` selects `HttpCoreClient`; `fake` is the local test adapter. |
 | `VITE_API_BASE_URL` | empty (same origin) | Leave unset; a cross-origin value is blocked by CSP. |
+| `VITE_METADATA_ENABLED` | enabled (`true` when unset) | Build-time metadata kill switch for both BYOK and HTTP paths. Set `false` (also `0`/`off`/`no`) to hide the key panel, skip metadata requests, and show a "TMDB metadata is currently unavailable." notice. |
 | `SHOVEL_API_PROXY_TARGET` | `http://127.0.0.1:3000` | Dev/preview Vite proxy target only. |
 | `API_BIND_ADDR` | `127.0.0.1:3000` | API listen address. |
 | `API_ALLOWED_ORIGINS` | empty | Exact-origin CORS allowlist for deliberate cross-origin deployments only; not needed for same-origin requests. |

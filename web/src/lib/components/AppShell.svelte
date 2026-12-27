@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { CoreClient } from '../core/client';
+  import { isMetadataFeatureEnabled, METADATA_DISABLED_NOTICE } from '../metadata/availability';
 
   let {
     client,
@@ -12,6 +13,7 @@
     current?: '' | 'home' | 'random' | 'group';
   } = $props();
 
+  const metadataFeatureEnabled = isMetadataFeatureEnabled();
   const base = import.meta.env.BASE_URL;
   const homeHref = base;
   const randomHref = `${base}random/`;
@@ -38,17 +40,29 @@
   <div class="privacy-strip">
     <div class="ps-shell">
       {#if client.runsLocally}
-        <p>
-          Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata uses your
-          own token and sends selected titles and years (plus up to 250 candidates for Runtime/Genres,
-          or matched group films) directly to TMDB; poster images load from the TMDB CDN.
-        </p>
+        {#if metadataFeatureEnabled}
+          <p>
+            Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata uses your
+            own token and sends selected titles and years (plus up to 250 candidates for Runtime/Genres,
+            or matched group films) directly to TMDB; poster images load from the TMDB CDN.
+          </p>
+        {:else}
+          <p>
+            Runs entirely in your browser. Files never leave this tab. {METADATA_DISABLED_NOTICE}
+          </p>
+        {/if}
       {:else}
-        <p>
-          Files are sent to the configured API for processing. TMDB metadata on the Random Movie
-          Picker and Group Watchlist Picker uses this server's metadata service and sends selected
-          film titles and years to TMDB.
-        </p>
+        {#if metadataFeatureEnabled}
+          <p>
+            Files are sent to the configured API for processing. TMDB metadata on the Random Movie
+            Picker and Group Watchlist Picker uses this server's metadata service and sends selected
+            film titles and years to TMDB.
+          </p>
+        {:else}
+          <p>
+            Files are sent to the configured API for processing. {METADATA_DISABLED_NOTICE}
+          </p>
+        {/if}
       {/if}
     </div>
   </div>
@@ -63,19 +77,27 @@
       Limited.
     </p>
     {#if client.runsLocally}
-      <p>
-        Your watchlist CSV files never leave this browser tab. TMDB metadata is optional: when you
-        enter your own memory-only API Read Access Token, selected film titles and years (up to 250
-        Runtime/Genres candidates, or matched group films) are sent directly to TMDB and posters load
-        from the TMDB CDN. Project Shovel holds no TMDB credential and does not store or log these
-        requests.
-      </p>
+      {#if metadataFeatureEnabled}
+        <p>
+          Your watchlist CSV files never leave this browser tab. TMDB metadata is optional: when you
+          enter your own memory-only API Read Access Token, selected film titles and years (up to 250
+          Runtime/Genres candidates, or matched group films) are sent directly to TMDB and posters load
+          from the TMDB CDN. Project Shovel holds no TMDB credential and does not store or log these
+          requests.
+        </p>
+      {:else}
+        <p>Your watchlist CSV files never leave this browser tab. {METADATA_DISABLED_NOTICE}</p>
+      {/if}
     {:else}
-      <p>
-        Files are processed by the application. If metadata enrichment is enabled on this server and
-        you use the Random Movie Picker or Group Watchlist Picker, selected film titles and years are
-        sent to TMDB through this API and poster images load from the TMDB CDN.
-      </p>
+      {#if metadataFeatureEnabled}
+        <p>
+          Files are processed by the application. If metadata enrichment is enabled on this server and
+          you use the Random Movie Picker or Group Watchlist Picker, selected film titles and years are
+          sent to TMDB through this API and poster images load from the TMDB CDN.
+        </p>
+      {:else}
+        <p>Files are processed by the application. {METADATA_DISABLED_NOTICE}</p>
+      {/if}
     {/if}
     <p class="ps-attribution">
       <img class="ps-attribution__logo" src={`${base}assets/tmdb-logo.svg`} alt="TMDB" />
