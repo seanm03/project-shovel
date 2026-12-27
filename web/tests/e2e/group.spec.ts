@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { expectAxeClean } from '../helpers/a11y';
 import { generateCsv } from '../helpers/csv';
@@ -37,6 +38,72 @@ test.describe('Group picker', () => {
     await expect(page.getByRole('heading', { name: /at least 3 of the 3 watchlists/ })).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(2);
 
+    await expectAxeClean(page);
+  });
+
+  test('filters matched rows by year, exports the filtered table, and resets from the zero state', async ({
+    page,
+  }) => {
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+
+    const filters = page.locator('#filters-section');
+    await expect(filters).toBeVisible();
+    await expect(filters).not.toHaveAttribute('open', '');
+    await expect(page.locator('#runtime-min')).toHaveCount(0);
+    await expect(page.locator('#genres-trigger')).toHaveCount(0);
+    await filters.locator('summary').click();
+
+    await page.locator('#year-from').fill('2003');
+    await page.locator('#year-to').fill('2003');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr').first()).toContainText('Charlie Meridian');
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '1 of 3 matched film(s) match your filters.',
+    );
+    await expect(page.getByRole('status')).toContainText(
+      '1 of 3 matched film(s) match your filters.',
+    );
+    await expect(page.locator('#reset-filters-button')).toBeEnabled();
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#export-group-csv').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('project-shovel-group-common-films.csv');
+    const csv = readFileSync((await download.path()) as string, 'utf8');
+    const lines = csv.split('\r\n').filter((line) => line !== '');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe('Title,Year,Letterboxd URI,Overlap Count,Participants');
+    expect(lines[1]).toContain('"Charlie Meridian"');
+    expect(lines[1]).not.toContain('Delta Orchard');
+    await expect(page.getByRole('status')).toContainText(
+      'Exported 1 film(s) to project-shovel-group-common-films.csv.',
+    );
+
+    await page.locator('#year-from').fill('2010');
+    await page.locator('#year-to').fill('2010');
+    await expect(page.locator('#group-zero-filter-state')).toContainText(
+      'No matched films match these filters.',
+    );
+    await expect(page.locator('table')).toHaveCount(0);
+    await expect(page.locator('#export-group-csv')).toHaveCount(0);
+    await expect(page.getByRole('status')).toContainText(
+      'No matched films match these filters.',
+    );
+    await expectAxeClean(page);
+
+    await page.locator('#group-clear-filters-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await expect(page.locator('#year-from')).toHaveValue('');
+    await expect(page.locator('#reset-filters-button')).toBeDisabled();
+    await expect(page.getByRole('status')).toContainText('Filters cleared.');
     await expectAxeClean(page);
   });
 

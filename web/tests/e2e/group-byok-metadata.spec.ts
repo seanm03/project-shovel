@@ -3,10 +3,12 @@ import {
   expectAxeClean,
   expectCspMeta,
   expectNoCspViolations,
+  expectNoHorizontalOverflow,
   expectSingleStatusRegion,
   installCspMonitor,
 } from '../helpers/a11y';
-import { watchlistPayload } from '../helpers/fixtures';
+import { generateCsv } from '../helpers/csv';
+import { csvPayload, watchlistPayload } from '../helpers/fixtures';
 import { createTmdbMock, FAKE_TMDB_TOKEN } from '../helpers/tmdb-mock';
 
 const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
@@ -121,7 +123,9 @@ test.describe('Group Watchlist Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('tbody tr').first()).toContainText('Directed by');
     await expect(page.locator('tbody tr').first()).toContainText('Tagline:');
     await expect(page.locator('tbody tr').first()).toContainText('Synopsis:');
-    await expect(page.locator('tbody tr').first()).toContainText('Charlie synopsis.');
+    await expect(page.locator('tbody tr').filter({ hasText: 'Charlie Meridian' })).toContainText(
+      'Charlie synopsis.',
+    );
     await expect(
       page.locator('.results .film-poster[data-poster-placeholder="true"]'),
     ).toHaveCount(0);
@@ -155,5 +159,114 @@ test.describe('Group Watchlist Picker TMDB BYOK metadata (mocked TMDb)', () => {
       sessionStorageKeys: 0,
       cookie: '',
     });
+  });
+
+  test('filters enriched shared rows by runtime and genre without new requests and clears on Clear key', async ({
+    page,
+  }) => {
+    const mock = await createTmdbMock(page, { films: GROUP_FILMS });
+    await installCspMonitor(page);
+    await page.goto('group/');
+    await expectCspMeta(page);
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+
+    await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+    await page.locator('#tmdb-key-submit').click();
+    await expect(page.locator('#group-metadata-summary')).toContainText(
+      'Matched 3 of 3 matched films',
+    );
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#genres-trigger')).toBeEnabled();
+    const requestsAfterEnrichment = mock.requests.length;
+
+    await page.locator('#filters-section summary').click();
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText(
+      'no new TMDb requests',
+    );
+    await page.locator('#runtime-min').fill('100');
+    await page.locator('#runtime-max').fill('120');
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('tbody tr').nth(0)).toContainText('Charlie Meridian');
+    await expect(page.locator('tbody tr').nth(1)).toContainText('Delta Orchard');
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '2 of 3 matched film(s) match your filters.',
+    );
+    await expect(page.getByRole('status')).toContainText(
+      '2 of 3 matched film(s) match your filters.',
+    );
+    expect(mock.requests.length).toBe(requestsAfterEnrichment);
+
+    await page.locator('#runtime-min').fill('');
+    await page.locator('#runtime-max').fill('');
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await page.locator('#genres-trigger').click();
+    await page.locator('#genre-35').check();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr').first()).toContainText('Bravo Junction');
+    expect(mock.requests.length).toBe(requestsAfterEnrichment);
+    await expectSingleStatusRegion(page);
+    await expectNoCspViolations(page);
+    await expectAxeClean(page);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expectNoHorizontalOverflow(page);
+
+    await page.locator('#tmdb-key-clear').click();
+    await expect(page.locator('#runtime-min')).toBeDisabled();
+    await expect(page.locator('#genres-trigger')).toBeDisabled();
+    await expect(page.locator('#genre-35')).not.toBeChecked();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await expect(page.getByRole('status')).toContainText('TMDB token cleared from this page.');
+    mock.expectClean();
+  });
+
+  test('shows limit guidance with disabled runtime and genre filters and zero TMDb calls above 250 matches', async ({
+    page,
+  }) => {
+    const mock = await createTmdbMock(page, { films: [] });
+    await installCspMonitor(page);
+    await page.goto('group/');
+    await expectCspMeta(page);
+    await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+    await page.locator('#tmdb-key-submit').click();
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    const requestsAfterKey = mock.requests.length;
+
+    const csv = generateCsv(251);
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(csv, 'watchlist-a.csv'),
+      csvPayload(csv, 'watchlist-b.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled({ timeout: 30_000 });
+    await page.locator('#compare-button').click();
+    await expect(page.locator('#group-metadata-limit')).toBeVisible();
+    await expect(page.locator('#runtime-min')).toBeDisabled();
+    await expect(page.locator('#genres-trigger')).toBeDisabled();
+    await expect(page.locator('#metadata-filter-unavailable')).toContainText(
+      'unavailable above the 250-matched-film metadata limit',
+    );
+    expect(mock.requests.length).toBe(requestsAfterKey);
+
+    await page.locator('#filters-section summary').click();
+    await page.locator('#year-from').fill('1950');
+    await page.locator('#year-to').fill('1950');
+    await expect(page.locator('tbody tr')).toHaveCount(4);
+    await expect(page.locator('tbody tr').first()).toContainText('Synthetic Film 0');
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '4 of 251 matched film(s) match your filters.',
+    );
+    expect(mock.requests.length).toBe(requestsAfterKey);
+    await expectSingleStatusRegion(page);
+    await expectNoCspViolations(page);
+    await expectAxeClean(page);
+    mock.expectClean();
   });
 });

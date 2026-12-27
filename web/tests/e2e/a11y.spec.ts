@@ -236,6 +236,18 @@ test.describe('Accessibility across pages and states', () => {
     await page.getByRole('button', { name: /^Film/ }).click();
     await expectAxeClean(page);
 
+    await page.locator('#filters-section summary').click();
+    await expect(page.locator('#year-from')).toBeVisible();
+    await expectAxeClean(page);
+    await page.locator('#year-from').fill('2010');
+    await expect(page.locator('#group-zero-filter-state')).toBeVisible();
+    await expect(page.locator('#export-group-csv')).toHaveCount(0);
+    await expectAxeClean(page);
+    await page.locator('#group-clear-filters-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await expect(page.locator('#year-from')).toHaveValue('');
+    await expectAxeClean(page);
+
     await page.locator('#overlap-threshold').fill('3');
     await page.locator('#overlap-threshold').blur();
     await expect(page.locator('tbody tr')).toHaveCount(2);
@@ -288,6 +300,11 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('#compare-button')).toBeEnabled();
     await page.locator('#compare-button').click();
     await expect(page.locator('table')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.locator('#filters-section summary').click();
+    await page.locator('#year-from').fill('2003');
+    await page.locator('#year-to').fill('2003');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
     await expectNoHorizontalOverflow(page);
 
     const applyTextSpacing = async () => {
