@@ -1140,4 +1140,235 @@ describe('GroupPage', () => {
       }
     }
   });
+
+  async function compareAliceBob(
+    container: HTMLElement,
+    rowFileInput: (id: number) => HTMLInputElement,
+    compareButton: () => HTMLButtonElement,
+  ) {
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => {
+      expect(compareButton().disabled).toBe(false);
+    });
+    await fireEvent.click(compareButton());
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+  }
+
+  it('shows year filters only in fake mode, filters inclusively, validates inline, and resets', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    await compareAliceBob(container, rowFileInput, compareButton);
+
+    const filters = byId<HTMLDetailsElement>(container, 'filters-section');
+    expect(filters.open).toBe(false);
+    expect(filters.closest('.results')).not.toBeNull();
+    expect(container.querySelector('#runtime-min')).toBeNull();
+    expect(container.querySelector('#genres-trigger')).toBeNull();
+    expect(container.querySelector('#metadata-filter-disclosure')).toBeNull();
+
+    const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+    const reset = () => byId<HTMLButtonElement>(container, 'reset-filters-button');
+    expect(rows()).toHaveLength(3);
+    expect(reset().disabled).toBe(true);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2003');
+    await waitFor(() => {
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent).toContain('Charlie Meridian');
+    });
+    expect(byId<HTMLElement>(container, 'filter-match-count').textContent).toContain(
+      '1 of 3 matched film(s) match your filters.',
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        '1 of 3 matched film(s) match your filters.',
+      );
+    });
+    expect(reset().disabled).toBe(false);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2004');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2003');
+    await waitFor(() => {
+      expect(byId<HTMLElement>(container, 'year-from-error').textContent).toContain(
+        'must not be after',
+      );
+    });
+    expect(byId<HTMLInputElement>(container, 'year-from').getAttribute('aria-invalid')).toBe('true');
+    expect(container.querySelector('.error-summary')).toBeNull();
+    expect(rows()).toHaveLength(3);
+    expect(byId<HTMLElement>(container, 'filter-match-count').textContent).toContain(
+      '3 of 3 matched film(s) match your filters.',
+    );
+
+    await fireEvent.click(reset());
+    await waitFor(() => {
+      expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+      expect(rows()).toHaveLength(3);
+    });
+    expect(screen.getByRole('status').textContent).toBe('Filters cleared.');
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2002');
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'start-over-button'));
+    await waitFor(() => expect(container.querySelector('#filters-section')).toBeNull());
+    const fileInputs = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[id^="participant-file-"]'),
+    );
+    await selectFiles(fileInputs[0], [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(fileInputs[1], [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => expect(compareButton().disabled).toBe(false));
+    await fireEvent.click(compareButton());
+    await waitFor(() => expect(container.querySelector('table')).not.toBeNull());
+    expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('supports the known-year toggle, the zero-filter state, and reset from it', async () => {
+    const { container, rowFileInput, compareButton } = renderPage();
+    const csv =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-01,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+      '2024-01-02,No Year Film,,https://boxd.it/nn02\n';
+    await selectFiles(rowFileInput(1), [textFile('watchlist-alice.csv', csv)]);
+    await selectFiles(rowFileInput(2), [textFile('watchlist-bob.csv', csv)]);
+    await waitFor(() => expect(compareButton().disabled).toBe(false));
+    await fireEvent.click(compareButton());
+    await waitFor(() => expect(container.querySelector('table')).not.toBeNull());
+    const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+    expect(rows()).toHaveLength(2);
+
+    const known = byId<HTMLInputElement>(container, 'require-known-year');
+    await fireEvent.click(known);
+    await waitFor(() => {
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].textContent).toContain('Bravo Junction');
+    });
+    expect(byId<HTMLElement>(container, 'filter-match-count').textContent).toContain(
+      '1 of 2 matched film(s) match your filters.',
+    );
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2010');
+    await waitFor(() => {
+      expect(container.querySelector('#group-zero-filter-state')?.textContent).toContain(
+        'No matched films match these filters.',
+      );
+    });
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('#export-group-csv')).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        'No matched films match these filters.',
+      );
+    });
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'group-clear-filters-button'));
+    await waitFor(() => {
+      expect(rows()).toHaveLength(2);
+      expect(container.querySelector('#export-group-csv')).not.toBeNull();
+    });
+    expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+    await waitFor(() => expect(known.checked).toBe(false));
+    expect(screen.getByRole('status').textContent).toBe('Filters cleared.');
+  });
+
+  it('exports filtered rows in the current sort order and hides export when none match', async () => {
+    const blobs: Blob[] = [];
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: (blob: Blob) => {
+        blobs.push(blob);
+        return 'blob:group-export';
+      },
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const { container, rowFileInput, compareButton } = renderPage();
+      await compareAliceBob(container, rowFileInput, compareButton);
+      await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2002');
+      await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2003');
+      await waitFor(() => {
+        expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+      });
+      await fireEvent.click(byId<HTMLButtonElement>(container, 'export-group-csv'));
+      const lines = (await blobs[0].text()).split('\r\n').filter((line) => line !== '');
+      expect(lines).toHaveLength(3);
+      expect(lines[1]).toContain('"Bravo Junction"');
+      expect(lines[2]).toContain('"Charlie Meridian"');
+      expect(lines.join('\n')).not.toContain('Delta Orchard');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Exported 2 film(s) to project-shovel-group-common-films.csv.',
+      );
+
+      await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2010');
+      await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2010');
+      await waitFor(() => {
+        expect(container.querySelector('#export-group-csv')).toBeNull();
+      });
+      expect(blobs).toHaveLength(1);
+    } finally {
+      clickSpy.mockRestore();
+      if (createDescriptor) {
+        Object.defineProperty(URL, 'createObjectURL', createDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).createObjectURL;
+      }
+      if (revokeDescriptor) {
+        Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
+      } else {
+        delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
+  });
+
+  class MixedYearLargeClient extends FakeCoreClient {
+    override async compareWatchlists(
+      participants: ParticipantFileInput[],
+      options: GroupRequestOptions,
+      signal?: AbortSignal,
+    ): Promise<GroupWatchlistOutput> {
+      const output = await super.compareWatchlists(participants, options, signal);
+      const total = 1203;
+      const matches = Array.from({ length: total }, (_, index) => ({
+        title: `Film ${String(index + 1).padStart(4, '0')}`,
+        year: index % 12 === 0 ? 2001 : 2000,
+        letterboxd_uri: null,
+        overlap_count: 2,
+        participants: participants.map((participant) => participant.label.trim()),
+      }));
+      return { ...output, match_count: total, unique_film_count: total, matches };
+    }
+  }
+
+  it('composes filter notices with pagination page-reset announcements', async () => {
+    const { container, rowFileInput, compareButton } = renderPage(new MixedYearLargeClient());
+    await selectFiles(rowFileInput(1), [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(rowFileInput(2), [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    await waitFor(() => expect(compareButton().disabled).toBe(false));
+    await fireEvent.click(compareButton());
+    await waitFor(() => expect(container.querySelector('table')).not.toBeNull());
+    const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'results-next-page'));
+    await waitFor(() => {
+      expect(rows()[0].textContent).toContain('Film 0501');
+    });
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2000');
+    await waitFor(() => {
+      expect(rows()).toHaveLength(500);
+      expect(rows()[0].textContent).toContain('Film 0002');
+    });
+    const expected =
+      '1102 of 1203 matched film(s) match your filters. Page reset. Showing films 1 to 500 of 1102 (page 1 of 3).';
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(expected);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    expect(screen.getByRole('status').textContent).toBe(expected);
+  });
 });

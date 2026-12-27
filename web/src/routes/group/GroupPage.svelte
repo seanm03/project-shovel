@@ -4,6 +4,7 @@
   import AppShell from '../../lib/components/AppShell.svelte';
   import ErrorSummary from '../../lib/components/ErrorSummary.svelte';
   import ExportGuidance from '../../lib/components/ExportGuidance.svelte';
+  import FilterPanel from '../../lib/components/FilterPanel.svelte';
   import Hero from '../../lib/components/Hero.svelte';
   import ParticipantCard from '../../lib/components/ParticipantCard.svelte';
   import ResultsTable from '../../lib/components/ResultsTable.svelte';
@@ -47,6 +48,7 @@
     isMetadataFeatureEnabled,
     METADATA_DISABLED_NOTICE,
   } from '../../lib/metadata/availability';
+  import { matchesMetadataFilters, parseMetadataFilters } from '../../lib/metadata/filters';
   import {
     retryAfterSeconds,
     retryDeadline,
@@ -81,6 +83,10 @@
       controller.abort();
     }
     parseControllers.clear();
+    if (filterNoticeTimer) {
+      clearTimeout(filterNoticeTimer);
+      filterNoticeTimer = null;
+    }
     compareController?.abort();
     keyToken += 1;
     keyController?.abort();
@@ -137,6 +143,15 @@
   let statusMessage = $state('');
   let sortKey = $state<SortKey>('overlap');
   let sortDir = $state<SortDirection>('descending');
+  let yearFrom = $state<string | number | null>('');
+  let yearTo = $state<string | number | null>('');
+  let requireKnownYear = $state(false);
+  let runtimeMin = $state<string | number | null>('');
+  let runtimeMax = $state<string | number | null>('');
+  let selectedGenres = $state<number[]>([]);
+  let genresOpen = $state(false);
+  let pendingFilterNotice = $state<string | null>(null);
+  let filterNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   let serverCapabilities = $state<Capabilities | undefined>(undefined);
   let metadataCapabilityLoaded = $state(false);
@@ -250,6 +265,92 @@
       return a.originalIndex - b.originalIndex;
     });
     return entries;
+  });
+
+  const parsedFilters = $derived(
+    parseMetadataFilters({
+      yearFrom,
+      yearTo,
+      requireKnownYear,
+      runtimeMin,
+      runtimeMax,
+      genres: selectedGenres,
+    }),
+  );
+  const hasGroupMetadata = $derived(Object.keys(groupMetadata).length > 0);
+  const runtimeGenreReady = $derived(
+    metadataEnabled && groupMetadataStatus === 'complete' && hasGroupMetadata,
+  );
+  const hasActiveGroupFilters = $derived(parsedFilters.hasActive);
+  const filteredSortedMatches = $derived.by(() => {
+    if (!output) {
+      return [] as Array<GroupMatch & { originalIndex: number }>;
+    }
+    if (!hasActiveGroupFilters) {
+      return sortedMatches;
+    }
+    return sortedMatches.filter((match) =>
+      matchesMetadataFilters(
+        match,
+        match.key ? groupMetadata[match.key] : undefined,
+        parsedFilters,
+        { applyMetadataConstraints: runtimeGenreReady },
+      ),
+    );
+  });
+  const filteredMatchCount = $derived(filteredSortedMatches.length);
+  const groupYearRange = $derived.by(() => {
+    let min: number | null = null;
+    let max: number | null = null;
+    if (output) {
+      for (const match of output.matches) {
+        if (match.year === null) {
+          continue;
+        }
+        if (min === null || match.year < min) {
+          min = match.year;
+        }
+        if (max === null || match.year > max) {
+          max = match.year;
+        }
+      }
+    }
+    return { min, max };
+  });
+  const groupFilterDisclosure = $derived(
+    metadataEnabled
+      ? 'Runtime and genre filters use TMDB metadata already loaded for the matched shared films; changing filters makes no new TMDb requests.'
+      : null,
+  );
+  const groupFilterUnavailable = $derived.by(() => {
+    if (runtimeGenreReady) {
+      return null;
+    }
+    if (!metadataEnabled) {
+      if (isByokMetadata && keyState === 'validating') {
+        return 'Verifying your TMDB token before runtime and genre filters become available.';
+      }
+      return isByokMetadata
+        ? 'Enter your TMDB API Read Access Token to use runtime and genre filters.'
+        : 'Runtime and genre filters require TMDB metadata.';
+    }
+    if (groupMetadataStatus === 'idle' || groupMetadataStatus === 'loading') {
+      return 'Runtime and genre filters will become available when TMDB metadata loading completes.';
+    }
+    if (
+      groupMetadataStatus === 'partial' ||
+      groupMetadataStatus === 'error' ||
+      groupMetadataStatus === 'cancelled'
+    ) {
+      return 'Runtime and genre filters are disabled until TMDB metadata loading completes; retry to load the remaining film details.';
+    }
+    if (groupMetadataStatus === 'limit') {
+      return `Runtime and genre filters are unavailable above the ${metadataMaxFilms}-matched-film metadata limit.`;
+    }
+    if (groupMetadataStatus === 'complete' && !hasGroupMetadata) {
+      return 'No matched films have TMDB metadata; runtime and genre filters are unavailable.';
+    }
+    return 'Runtime and genre filters require TMDB metadata.';
   });
 
   function updateRow(id: number, patch: Partial<ParticipantRow>) {
@@ -420,6 +521,9 @@
       groupMetadataStatus = 'complete';
       groupMetadataNotice = null;
       groupMetadataController = null;
+      if (groupMetadataSummary.matched === 0) {
+        clearRuntimeGenreSelection();
+      }
     } catch (error) {
       if (token !== groupMetadataToken) {
         return;
@@ -501,6 +605,9 @@
       groupMetadataStatus = 'complete';
       groupMetadataNotice = null;
       groupMetadataController = null;
+      if (groupMetadataSummary.matched === 0) {
+        clearRuntimeGenreSelection();
+      }
     } catch (error) {
       if (token !== groupMetadataToken) {
         return;
@@ -573,6 +680,7 @@
     keyController?.abort();
     keyController = null;
     metadataTransport?.clearToken();
+    clearRuntimeGenreSelection();
     clearGroupMetadata();
     keyState = 'invalid';
     keyError = TMDB_AUTH_FAILED_MESSAGE;
@@ -657,6 +765,7 @@
     keyController?.abort();
     const controller = new AbortController();
     keyController = controller;
+    clearRuntimeGenreSelection();
     clearGroupMetadata();
     keyError = null;
     keyNotice = null;
@@ -698,6 +807,7 @@
     keyController?.abort();
     const controller = new AbortController();
     keyController = controller;
+    clearRuntimeGenreSelection();
     keyNotice = null;
     keyError = null;
     keyState = 'validating';
@@ -713,6 +823,7 @@
     keyController?.abort();
     keyController = null;
     metadataTransport?.clearToken();
+    clearRuntimeGenreSelection();
     clearGroupMetadata();
     keyState = 'idle';
     keyError = null;
@@ -729,9 +840,80 @@
     return cleared || resultsInvalidated ? `${message} ${CLEARED_NOTICE}` : message;
   }
 
+  function clearFilterNoticeTimer() {
+    if (filterNoticeTimer) {
+      clearTimeout(filterNoticeTimer);
+      filterNoticeTimer = null;
+    }
+  }
+
+  function clearRuntimeGenreSelection() {
+    runtimeMin = '';
+    runtimeMax = '';
+    selectedGenres = [];
+    genresOpen = false;
+    clearFilterNoticeTimer();
+    pendingFilterNotice = null;
+  }
+
+  function filterNoticeMessage(): string | null {
+    if (!output) {
+      return null;
+    }
+    return filteredMatchCount === 0
+      ? 'No matched films match these filters.'
+      : `${filteredMatchCount} of ${output.match_count} matched film(s) match your filters.`;
+  }
+
+  function handleFilterChange(source?: 'year' | 'runtime' | 'genre') {
+    clearFilterNoticeTimer();
+    if (!output || parsedFilters.errors.length > 0) {
+      pendingFilterNotice = null;
+      return;
+    }
+    const message = filterNoticeMessage();
+    if (!message) {
+      pendingFilterNotice = null;
+      return;
+    }
+    pendingFilterNotice = message;
+    if (source !== 'year' && source !== 'runtime') {
+      statusMessage = message;
+      filterNoticeTimer = setTimeout(() => {
+        filterNoticeTimer = null;
+        if (pendingFilterNotice === message) {
+          pendingFilterNotice = null;
+        }
+      }, 0);
+      return;
+    }
+    filterNoticeTimer = setTimeout(() => {
+      filterNoticeTimer = null;
+      if (pendingFilterNotice === null) {
+        return;
+      }
+      pendingFilterNotice = null;
+      statusMessage = message;
+    }, 150);
+  }
+
+  function clearGroupFilters() {
+    clearFilterNoticeTimer();
+    yearFrom = '';
+    yearTo = '';
+    requireKnownYear = false;
+    runtimeMin = '';
+    runtimeMax = '';
+    selectedGenres = [];
+    genresOpen = false;
+    pendingFilterNotice = null;
+    statusMessage = 'Filters cleared.';
+  }
+
   function invalidateResults(): boolean {
     const hadOutput = output !== null;
     const wasComparing = comparing || compareController !== null;
+    clearRuntimeGenreSelection();
     clearGroupMetadata();
     if (compareController) {
       compareController.abort();
@@ -1112,6 +1294,8 @@
       return;
     }
     errors = [];
+    clearFilterNoticeTimer();
+    pendingFilterNotice = null;
     clearGroupMetadata();
     compareController?.abort();
     const controller = new AbortController();
@@ -1182,11 +1366,11 @@
   }
 
   function exportResults() {
-    if (!output || output.match_count === 0) {
+    if (!output || output.match_count === 0 || filteredMatchCount === 0) {
       return;
     }
-    downloadCsv(GROUP_EXPORT_FILENAME, buildGroupCsv(sortedMatches));
-    statusMessage = `Exported ${sortedMatches.length} film(s) to ${GROUP_EXPORT_FILENAME}.`;
+    downloadCsv(GROUP_EXPORT_FILENAME, buildGroupCsv(filteredSortedMatches));
+    statusMessage = `Exported ${filteredMatchCount} film(s) to ${GROUP_EXPORT_FILENAME}.`;
   }
 
   async function startOver() {
@@ -1197,7 +1381,13 @@
     parseTokens.clear();
     compareController?.abort();
     compareController = null;
+    clearRuntimeGenreSelection();
+    clearFilterNoticeTimer();
     clearGroupMetadata();
+    yearFrom = '';
+    yearTo = '';
+    requireKnownYear = false;
+    pendingFilterNotice = null;
     rows = [makeRow(), makeRow()];
     threshold = DEFAULT_THRESHOLD;
     output = null;
@@ -1433,6 +1623,36 @@
       {/if}
 
       {#if output.match_count > 0}
+        <FilterPanel
+          bind:yearFrom
+          bind:yearTo
+          bind:requireKnownYear
+          bind:runtimeMin
+          bind:runtimeMax
+          bind:selectedGenres
+          bind:genresOpen
+          yearMin={groupYearRange.min}
+          yearMax={groupYearRange.max}
+          yearHint="Uses CSV release years from the matched films; films with an unknown year are excluded while a year filter is active."
+          runtimeEnabled={runtimeGenreReady}
+          metadataControls={isByokMetadata || isServerMetadata}
+          metadataDisclosureText={groupFilterDisclosure}
+          metadataUnavailableMessage={groupFilterUnavailable}
+          metadataComplete={groupMetadataStatus === 'complete'}
+          metadataMatchSummary={groupMetadataSummary}
+          metadataMatchLabel="matched"
+          metadataMatchTotal={output.match_count}
+          filterErrors={parsedFilters.errors}
+          hasActiveFilters={hasActiveGroupFilters}
+          filteredCount={filteredMatchCount}
+          totalCount={output.match_count}
+          countLabel="matched film(s)"
+          onchange={handleFilterChange}
+          onclear={clearGroupFilters}
+        />
+      {/if}
+
+      {#if output.match_count > 0 && filteredMatchCount > 0}
         <div class="actions">
           <button
             type="button"
@@ -1442,7 +1662,7 @@
             onclick={exportResults}>Export results (.csv)</button
           >
           <p id="export-group-hint" class="hint">
-            Exports all matching films in the current sort order. Formula-leading cells are
+            Exports the films shown after filters in the current sort order. Formula-leading cells are
             prefixed for safety.
           </p>
         </div>
@@ -1457,9 +1677,19 @@
             <p>Try lowering the threshold or adding watchlists that share more films.</p>
           {/if}
         </div>
+      {:else if filteredMatchCount === 0}
+        <div class="empty-state" id="group-zero-filter-state">
+          <p>No matched films match these filters.</p>
+          <button
+            type="button"
+            class="secondary"
+            id="group-clear-filters-button"
+            onclick={clearGroupFilters}>Reset filters</button
+          >
+        </div>
       {:else}
         <ResultsTable
-          matches={sortedMatches}
+          matches={filteredSortedMatches}
           threshold={output.threshold}
           participantCount={output.participant_count}
           {sortKey}
@@ -1467,7 +1697,9 @@
           metadata={groupMetadata}
           ontoggle={toggleSort}
           onpagechange={(message) => {
-            statusMessage = message;
+            const prefix = pendingFilterNotice;
+            pendingFilterNotice = null;
+            statusMessage = prefix ? `${prefix} ${message}` : message;
           }}
         />
       {/if}
