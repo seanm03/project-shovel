@@ -751,13 +751,13 @@ details[open] > :not(summary) + :not(summary) {
   overflow-wrap: anywhere;
 }
 
-.result-card__tagline {
-  color: var(--color-text-muted);
-  font-style: italic;
-}
-
+.result-card__tagline,
 .result-card__overview {
   color: var(--color-text-muted);
+}
+
+.result-card__tagline {
+  font-style: italic;
 }
 
 .result-card__meta {
