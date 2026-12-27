@@ -426,6 +426,30 @@ describe('RandomPage', () => {
     });
   });
 
+  it('resets active year filters from the Filters section', async () => {
+    const { input, container } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+
+    const reset = byId<HTMLButtonElement>(container, 'reset-filters-button');
+    expect(reset.disabled).toBe(true);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
+    const known = byId<HTMLInputElement>(container, 'require-known-year');
+    await fireEvent.click(known);
+    expect(reset.disabled).toBe(false);
+
+    await fireEvent.click(reset);
+    expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
+    expect(byId<HTMLInputElement>(container, 'year-to').value).toBe('');
+    expect(known.checked).toBe(false);
+    expect(reset.disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Filters cleared.');
+  });
+
   it('removes the Title contains field and never sends title_contains', async () => {
     class RecordingClient extends FakeCoreClient {
       filterRequests: Array<Filters | undefined> = [];

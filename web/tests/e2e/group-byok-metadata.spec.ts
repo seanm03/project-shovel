@@ -70,6 +70,23 @@ test.describe('Group Watchlist Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await page.goto('group/');
     await expectCspMeta(page);
     await expect(page.locator('#tmdb-key-panel')).toBeVisible();
+    const submitBox = await page.locator('#tmdb-key-submit').boundingBox();
+    const infoBox = await page.locator('#tmdb-key-info-toggle').boundingBox();
+    expect(submitBox && infoBox).toBeTruthy();
+    expect(Math.abs((submitBox?.y ?? 0) - (infoBox?.y ?? 0))).toBeLessThanOrEqual(2);
+    expect(infoBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(infoBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(page.locator('#tmdb-key-info-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#tmdb-key-disclosure')).toBeHidden();
+    await page.locator('#tmdb-key-info-toggle').click();
+    await expect(page.locator('#tmdb-key-info-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#tmdb-key-disclosure')).toBeVisible();
+    await expect(page.locator('#tmdb-key-input')).toHaveAttribute(
+      'aria-describedby',
+      'tmdb-key-hint tmdb-key-disclosure tmdb-key-error',
+    );
+    await page.locator('#tmdb-key-info-toggle').click();
+    await expect(page.locator('#tmdb-key-disclosure')).toBeHidden();
 
     await page.setInputFiles('#group-multi-files', [
       watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),

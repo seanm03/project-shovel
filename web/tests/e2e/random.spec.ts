@@ -98,6 +98,35 @@ test.describe('Random picker', () => {
     `);
   });
 
+  test('keeps the collapsed Filters bar compact and pairs range inputs in rows', async ({ page }) => {
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+
+    const collapsed = await page.locator('#filters-section').boundingBox();
+    expect(collapsed?.height ?? Infinity).toBeLessThanOrEqual(50);
+
+    await page.locator('#filters-section summary').click();
+    await expect(page.locator('#filters-section')).toHaveAttribute('open', '');
+    const yearFrom = await page.locator('#year-from').boundingBox();
+    const yearTo = await page.locator('#year-to').boundingBox();
+    expect(yearFrom && yearTo).toBeTruthy();
+    expect(Math.abs((yearFrom?.y ?? 0) - (yearTo?.y ?? 0))).toBeLessThanOrEqual(2);
+    expect(yearFrom?.x ?? 0).toBeLessThan(yearTo?.x ?? 0);
+
+    const reset = page.locator('#reset-filters-button');
+    await expect(reset).toBeDisabled();
+    await page.locator('#year-from').fill('2003');
+    await page.locator('#year-to').fill('2004');
+    await expect(reset).toBeEnabled();
+    await reset.click();
+    await expect(page.locator('#year-from')).toHaveValue('');
+    await expect(page.locator('#year-to')).toHaveValue('');
+    await expect(reset).toBeDisabled();
+    await expect(page.getByRole('status')).toContainText('Filters cleared.');
+    await expectNoHorizontalOverflow(page);
+  });
+
   test('reflows picked results without horizontal overflow at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('random/');

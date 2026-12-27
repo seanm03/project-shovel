@@ -1308,6 +1308,11 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     });
     expect(filtersAboveKeyPanel).toBe(true);
     await openFilters(page);
+    const runtimeFrom = await page.locator('#runtime-min').boundingBox();
+    const runtimeTo = await page.locator('#runtime-max').boundingBox();
+    expect(runtimeFrom && runtimeTo).toBeTruthy();
+    expect(Math.abs((runtimeFrom?.y ?? 0) - (runtimeTo?.y ?? 0))).toBeLessThanOrEqual(2);
+    expect(runtimeFrom?.x ?? 0).toBeLessThan(runtimeTo?.x ?? 0);
     await page.locator('#runtime-min').fill('1');
     await expect(page.locator('#metadata-match-summary')).toContainText(
       'Matched 5 of 5 candidate films',

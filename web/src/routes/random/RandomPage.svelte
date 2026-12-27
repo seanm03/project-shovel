@@ -222,6 +222,14 @@
         ? '1 genre selected'
         : `${selectedGenres.length} genres selected`,
   );
+  const hasActiveFilters = $derived(
+    String(yearFrom ?? '').trim() !== '' ||
+      String(yearTo ?? '').trim() !== '' ||
+      requireKnownYear ||
+      String(runtimeMin ?? '').trim() !== '' ||
+      String(runtimeMax ?? '').trim() !== '' ||
+      selectedGenres.length > 0,
+  );
   const csvFilterKey = $derived(
     JSON.stringify({
       yearFrom,
@@ -1877,6 +1885,16 @@
               {/if}
             </p>
           {/if}
+
+          <div class="actions">
+            <button
+              type="button"
+              class="secondary"
+              id="reset-filters-button"
+              disabled={!hasActiveFilters}
+              onclick={clearFilters}>Reset filters</button
+            >
+          </div>
 
           <p class="hint" id="filter-match-count" hidden={filteredCount === null}>
             {filteredCount !== null
