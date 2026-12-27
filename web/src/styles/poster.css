@@ -97,7 +97,7 @@
 
 .film-poster__frame {
   position: absolute;
-  inset: var(--poster-frame-inset);
+  inset: var(--poster-frame-inset-block) var(--poster-frame-inset-inline);
   border: var(--border-width) solid var(--color-poster-frame);
   border-radius: var(--radius-sm);
   pointer-events: none;
@@ -110,16 +110,10 @@
   flex-direction: column;
   justify-content: flex-end;
   gap: var(--poster-content-gap);
-  padding: var(--space-poster);
-}
-
-.film-poster__kicker {
-  font-family: var(--font-mono);
-  font-size: var(--text-poster-kicker);
-  font-weight: 600;
-  line-height: var(--leading-snug);
-  letter-spacing: var(--tracking-poster-kicker);
-  text-transform: uppercase;
+  padding:
+    var(--poster-frame-inset-block)
+    var(--poster-content-padding-inline)
+    var(--poster-content-padding-block-end);
 }
 
 .film-poster__title {
@@ -183,7 +177,6 @@
 }
 
 @container (max-width: 120px) {
-  .film-poster__kicker,
   .film-poster__year {
     display: none;
   }

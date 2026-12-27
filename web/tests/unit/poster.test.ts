@@ -65,6 +65,8 @@ describe('FilmPoster', () => {
     expect(poster?.getAttribute('data-poster-placeholder')).toBe('true');
     expect(poster?.textContent).toContain('Amélie');
     expect(poster?.textContent).toContain('2001');
+    expect(poster?.querySelector('.film-poster__kicker')).toBeNull();
+    expect(poster?.textContent).not.toContain('Watchlist');
     expect(poster?.querySelector('img, svg')).toBeNull();
     expect(container.querySelector('[style]')).toBeNull();
   });

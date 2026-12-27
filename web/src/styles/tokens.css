@@ -148,7 +148,6 @@
   --tracking-kicker: 0.14em;
   --tracking-table-head: 0.1em;
   --tracking-poster: -0.01em;
-  --tracking-poster-kicker: 0.14em;
   --tracking-poster-year: 0.08em;
   --tracking-none: 0;
   --leading-display: 1;
@@ -180,7 +179,6 @@
   --space-chip-y: 0.1rem;
   --space-chip-x: 0.5rem;
   --space-badge-x: 0.45rem;
-  --space-poster: clamp(12px, 6cqw, 22px);
   --space-none: 0;
 
   /* Radii, borders, shadows */
@@ -263,7 +261,15 @@
   --poster-rule-start: 10%;
   --poster-rule-width: 3px;
   --poster-rule-opacity: 0.8;
-  --poster-frame-inset: 9%;
+  --poster-frame-inset-inline: 9cqw;
+  --poster-frame-inset-block: 13.5cqw;
+  --poster-content-inset: 2px;
+  --poster-content-padding-inline: calc(
+    var(--poster-rule-start) + var(--poster-rule-width) + var(--poster-content-inset)
+  );
+  --poster-content-padding-block-end: calc(
+    var(--poster-frame-inset-block) + var(--poster-content-inset)
+  );
   --poster-content-gap: 6px;
   --poster-thumb-gap: 2px;
   --poster-thumb-padding: 8px;

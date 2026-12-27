@@ -57,7 +57,6 @@
     <span class="film-poster__rule"></span>
     <span class="film-poster__frame"></span>
     <div class="film-poster__content">
-      <span class="film-poster__kicker">Watchlist</span>
       <span class="film-poster__title" dir="auto">{displayTitle}</span>
       <span class="film-poster__year">{displayYear}</span>
     </div>
