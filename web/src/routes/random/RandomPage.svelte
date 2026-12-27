@@ -6,6 +6,7 @@
   import ExportGuidance from '../../lib/components/ExportGuidance.svelte';
   import FileCard from '../../lib/components/FileCard.svelte';
   import FilmPoster from '../../lib/components/FilmPoster.svelte';
+  import FilterPanel from '../../lib/components/FilterPanel.svelte';
   import Hero from '../../lib/components/Hero.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
   import TmdbKeyPanel from '../../lib/components/TmdbKeyPanel.svelte';
@@ -43,7 +44,7 @@
     type WatchlistStats,
   } from '../../lib/core';
   import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
-  import { GENRE_OPTIONS } from '../../lib/metadata/genres';
+  import { parseRuntimeField, parseYearField } from '../../lib/metadata/filters';
   import {
     isMetadataFeatureEnabled,
     METADATA_DISABLED_NOTICE,
@@ -70,7 +71,6 @@
   let runtimeMax = $state<string | number | null>('');
   let selectedGenres = $state<number[]>([]);
   let genresOpen = $state(false);
-  let genresTrigger: HTMLButtonElement | undefined = $state();
   let sampleCount = $state<number | undefined>(1);
   let picking = $state(false);
   let output = $state<RandomPickerOutput | null>(null);
@@ -215,12 +215,40 @@
       filteredCount !== 0 &&
       !(metadataSelectionPending && !candidateReady),
   );
-  const genreSummary = $derived(
-    selectedGenres.length === 0
-      ? 'All genres'
-      : selectedGenres.length === 1
-        ? '1 genre selected'
-        : `${selectedGenres.length} genres selected`,
+  const metadataFilterDisclosure = $derived(
+    isByokMetadata
+      ? `Using Runtime or Genres automatically loads TMDB metadata for up to ${metadataMaxFilms} candidate films (after your year filters) directly from your browser to TMDB using your token. Project Shovel does not store or log these requests. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
+      : `Applies your year filters, then sends those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.`,
+  );
+  const metadataFilterUnavailable = $derived.by(() => {
+    if (runtimeControlsEnabled) {
+      return null;
+    }
+    if (!metadataEnabled) {
+      return keyState === 'validating'
+        ? 'Verifying your TMDB token before runtime and genre filters become available.'
+        : 'Enter your TMDB API Read Access Token to use runtime and genre filters.';
+    }
+    if (candidateLoading) {
+      return 'Runtime and genre filters will apply when TMDB metadata loading completes.';
+    }
+    if (candidateStatus === 'partial' || candidateStatus === 'error') {
+      return 'Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.';
+    }
+    if (candidateStatus === 'complete' && !hasCandidateMetadata) {
+      return 'No candidate films matched metadata; runtime and genre filters are unavailable.';
+    }
+    return 'Runtime and genre filters require TMDB metadata.';
+  });
+  const metadataFilterFallbackNotice = $derived(
+    metadataUnavailableNotice
+      ? metadataBuildDisabled
+        ? `${METADATA_DISABLED_NOTICE} Runtime and genre filters are disabled.`
+        : 'Runtime and genre filters require the optional metadata service, which is not enabled on this server.'
+      : null,
+  );
+  const metadataLoadingText = $derived(
+    `Enriching metadata… ${candidateProcessed} of ${candidateTotal > 0 ? candidateTotal : '…'} candidate films.`,
   );
   const hasActiveFilters = $derived(
     String(yearFrom ?? '').trim() !== '' ||
@@ -868,16 +896,6 @@
     }
   }
 
-  function updateRuntimeMin(event: Event) {
-    runtimeMin = (event.currentTarget as HTMLInputElement).value;
-    handleRuntimeGenreChange();
-  }
-
-  function updateRuntimeMax(event: Event) {
-    runtimeMax = (event.currentTarget as HTMLInputElement).value;
-    handleRuntimeGenreChange();
-  }
-
   $effect(() => {
     const key = csvFilterKey;
     const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
@@ -1319,42 +1337,6 @@
     void tick().then(() => focusElement('random-watchlist-file'));
   }
 
-  function parseYearField(raw: string | number | null | undefined): number | null | 'invalid' {
-    if (raw === null || raw === undefined) {
-      return null;
-    }
-    const trimmed = String(raw).trim();
-    if (trimmed === '') {
-      return null;
-    }
-    if (!/^\d+$/.test(trimmed)) {
-      return 'invalid';
-    }
-    const value = Number(trimmed);
-    if (!Number.isInteger(value) || value < 0 || value > 9999) {
-      return 'invalid';
-    }
-    return value;
-  }
-
-  function parseRuntimeField(raw: string | number | null): number | null | 'invalid' {
-    if (raw === null || raw === undefined) {
-      return null;
-    }
-    const trimmed = String(raw).trim();
-    if (trimmed === '') {
-      return null;
-    }
-    if (!/^\d+$/.test(trimmed)) {
-      return 'invalid';
-    }
-    const value = Number(trimmed);
-    if (!Number.isInteger(value) || value < 1 || value > 1440) {
-      return 'invalid';
-    }
-    return value;
-  }
-
   function buildCsvFilters(): { filters: Filters; validation: SummaryError[] } {
     const validation: SummaryError[] = [];
     const from = parseYearField(yearFrom);
@@ -1423,39 +1405,6 @@
       }
     }
     return { filters, validation };
-  }
-
-  function toggleGenres() {
-    if (!runtimeControlsEnabled) {
-      return;
-    }
-    genresOpen = !genresOpen;
-  }
-
-  function toggleGenre(id: number, checked: boolean) {
-    if (checked) {
-      if (!selectedGenres.includes(id)) {
-        selectedGenres = [...selectedGenres, id];
-      }
-    } else {
-      selectedGenres = selectedGenres.filter((genreId) => genreId !== id);
-    }
-  }
-
-  function clearGenres() {
-    if (selectedGenres.length === 0) {
-      return;
-    }
-    selectedGenres = [];
-    handleRuntimeGenreChange();
-  }
-
-  function handleGenresEscape(event: KeyboardEvent) {
-    if (event.key === 'Escape' && genresOpen) {
-      event.preventDefault();
-      genresOpen = false;
-      genresTrigger?.focus();
-    }
   }
 
   function buildOptions(): { options: RandomRequestOptions | null; validation: SummaryError[] } {
@@ -1655,253 +1604,43 @@
           </div>
         {/if}
 
-        <details id="filters-section">
-          <summary>Filters</summary>
-          <fieldset class="field-group">
-            <legend>Release Year</legend>
-            <div class="ps-range">
-              <div class="field-group">
-                <label class="visually-hidden" for="year-from">Release year from</label>
-                <input
-                  id="year-from"
-                  type="number"
-                  inputmode="numeric"
-                  min="0"
-                  max="9999"
-                  placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
-                  bind:value={yearFrom}
-                  aria-invalid={fieldError('year-from') ? 'true' : undefined}
-                  aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
-                />
-                {#if fieldError('year-from')}
-                  <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
-                {/if}
-              </div>
-              <span class="ps-range__sep" aria-hidden="true">–</span>
-              <div class="field-group">
-                <label class="visually-hidden" for="year-to">Release year to</label>
-                <input
-                  id="year-to"
-                  type="number"
-                  inputmode="numeric"
-                  min="0"
-                  max="9999"
-                  placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
-                  bind:value={yearTo}
-                  aria-invalid={fieldError('year-to') ? 'true' : undefined}
-                  aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
-                />
-                {#if fieldError('year-to')}
-                  <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
-                {/if}
-              </div>
-            </div>
-          </fieldset>
-          <div class="field-group">
-            <label for="require-known-year" class="ps-check">
-              <input id="require-known-year" type="checkbox" bind:checked={requireKnownYear} />
-              <span>Only films with a known year</span>
-            </label>
-          </div>
-          <p class="hint">
-            Watchlist years run from {stats.year_min ?? 'unknown'} to {stats.year_max ?? 'unknown'} and
-            options apply when you pick.
-          </p>
-
-          {#if isByokMetadata || isServerMetadata}
-            {#if metadataEnabled}
-              <p class="hint" id="metadata-filter-disclosure">
-                {#if isByokMetadata}
-                  Using Runtime or Genres automatically loads TMDB metadata for up to
-                  {metadataMaxFilms} candidate films (after your year filters) directly from your browser to
-                  TMDB using your token. Project Shovel does not store or log these requests. If more than
-                  {metadataMaxFilms} candidates match, no request is sent until you narrow your filters.
-                {:else}
-                  Applies your year filters, then sends those candidate film titles and years (up to
-                  {metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.
-                {/if}
-              </p>
-            {/if}
-            {#if candidateLoading}
-              <p class="hint" id="metadata-enrich-progress">
-                Enriching metadata… {candidateProcessed} of {candidateTotal > 0 ? candidateTotal : '…'} candidate films.
-              </p>
-              <div class="actions">
-                <button
-                  type="button"
-                  class="secondary"
-                  id="metadata-enrich-cancel"
-                  onclick={cancelCandidateEnrichment}>Cancel</button
-                >
-              </div>
-            {/if}
-            {#if candidateNotice}
-              <div class="empty-state" id="metadata-enrich-notice">
-                <p>{candidateNotice}</p>
-                <button
-                  type="button"
-                  class="secondary"
-                  id="metadata-enrich-retry"
-                  onclick={retryCandidateEnrichment}>Retry</button
-                >
-              </div>
-            {/if}
-
-            <fieldset class="field-group" disabled={!runtimeControlsEnabled}>
-              <legend>Runtime (minutes)</legend>
-              <div class="ps-range">
-                <div class="field-group">
-                  <label class="visually-hidden" for="runtime-min">Minimum runtime</label>
-                  <input
-                    id="runtime-min"
-                    type="number"
-                    inputmode="numeric"
-                    min="1"
-                    max="1440"
-                    placeholder="Any"
-                    value={runtimeMin ?? ''}
-                    oninput={updateRuntimeMin}
-                    disabled={!runtimeControlsEnabled}
-                    aria-invalid={fieldError('runtime-min') ? 'true' : undefined}
-                    aria-describedby={fieldError('runtime-min') ? 'runtime-hint runtime-min-error' : 'runtime-hint'}
-                  />
-                  {#if fieldError('runtime-min')}
-                    <p id="runtime-min-error" class="field-error">{fieldError('runtime-min')}</p>
-                  {/if}
-                </div>
-                <span class="ps-range__sep" aria-hidden="true">–</span>
-                <div class="field-group">
-                  <label class="visually-hidden" for="runtime-max">Maximum runtime</label>
-                  <input
-                    id="runtime-max"
-                    type="number"
-                    inputmode="numeric"
-                    min="1"
-                    max="1440"
-                    placeholder="Any"
-                    value={runtimeMax ?? ''}
-                    oninput={updateRuntimeMax}
-                    disabled={!runtimeControlsEnabled}
-                    aria-invalid={fieldError('runtime-max') ? 'true' : undefined}
-                    aria-describedby={fieldError('runtime-max') ? 'runtime-hint runtime-max-error' : 'runtime-hint'}
-                  />
-                  {#if fieldError('runtime-max')}
-                    <p id="runtime-max-error" class="field-error">{fieldError('runtime-max')}</p>
-                  {/if}
-                </div>
-              </div>
-              <p class="hint" id="runtime-hint">
-                Blank = no limit; films missing runtime are excluded while active.
-              </p>
-            </fieldset>
-
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="field-group" onkeydown={handleGenresEscape}>
-              <button
-                type="button"
-                id="genres-trigger"
-                class="secondary"
-                aria-expanded={genresOpen ? 'true' : 'false'}
-                aria-controls="genres-panel"
-                aria-describedby="genres-hint"
-                disabled={!runtimeControlsEnabled}
-                bind:this={genresTrigger}
-                onclick={toggleGenres}
-                onkeydown={handleGenresEscape}
-              >Genres: {genreSummary}</button>
-              <div id="genres-panel" class="genre-panel" hidden={!genresOpen}>
-                <fieldset disabled={!runtimeControlsEnabled}>
-                  <legend class="visually-hidden">Filter by genres</legend>
-                  <ul class="genre-list">
-                    {#each GENRE_OPTIONS as genre (genre.id)}
-                      <li>
-                        <label class="ps-check">
-                          <input
-                            type="checkbox"
-                            id={`genre-${genre.id}`}
-                            checked={selectedGenres.includes(genre.id)}
-                            disabled={!runtimeControlsEnabled}
-                            onchange={(event) => {
-                              toggleGenre(genre.id, event.currentTarget.checked);
-                              handleRuntimeGenreChange();
-                            }}
-                          />
-                          <span dir="auto">{genre.name}</span>
-                        </label>
-                      </li>
-                    {/each}
-                  </ul>
-                  <button
-                    type="button"
-                    class="secondary"
-                    id="clear-genres-button"
-                    disabled={!runtimeControlsEnabled}
-                    aria-disabled={selectedGenres.length === 0 ? 'true' : undefined}
-                    onclick={clearGenres}>Clear genres</button
-                  >
-                </fieldset>
-              </div>
-              <p class="hint" id="genres-hint">
-                All genres when none are selected. Selected genres match films in any chosen genre,
-                combined with year and runtime; films missing genre data are excluded while active.
-              </p>
-            </div>
-
-            {#if !runtimeControlsEnabled}
-              <p class="hint" id="metadata-filter-unavailable">
-                {#if !metadataEnabled}
-                  {keyState === 'validating'
-                    ? 'Verifying your TMDB token before runtime and genre filters become available.'
-                    : 'Enter your TMDB API Read Access Token to use runtime and genre filters.'}
-                {:else if candidateLoading}
-                  Runtime and genre filters will apply when TMDB metadata loading completes.
-                {:else if candidateStatus === 'partial' || candidateStatus === 'error'}
-                  Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.
-                {:else if candidateStatus === 'complete' && !hasCandidateMetadata}
-                  No candidate films matched metadata; runtime and genre filters are unavailable.
-                {:else}
-                  Runtime and genre filters require TMDB metadata.
-                {/if}
-              </p>
-            {/if}
-            {#if candidateStatus === 'complete'}
-              <p class="hint" id="metadata-match-summary">
-                Matched {candidateSummary.matched} of {candidateTotal} candidate films; ambiguous
-                {candidateSummary.ambiguous}, year mismatch {candidateSummary.year_mismatch}, unmatched
-                {candidateSummary.unmatched}, errors {candidateSummary.error}.
-              </p>
-              <p class="hint" id="metadata-match-hint">
-                Films missing runtime or genre metadata are excluded only while that constraint is
-                active.
-              </p>
-            {/if}
-          {:else if metadataUnavailableNotice}
-            <p class="hint" id="metadata-unavailable-notice">
-              {#if metadataBuildDisabled}
-                {METADATA_DISABLED_NOTICE} Runtime and genre filters are disabled.
-              {:else}
-                Runtime and genre filters require the optional metadata service, which is not enabled on
-                this server.
-              {/if}
-            </p>
-          {/if}
-
-          <div class="actions">
-            <button
-              type="button"
-              class="secondary"
-              id="reset-filters-button"
-              disabled={!hasActiveFilters}
-              onclick={clearFilters}>Reset filters</button
-            >
-          </div>
-
-          <p class="hint" id="filter-match-count" hidden={filteredCount === null}>
-            {filteredCount !== null
-              ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
-              : ''}
-          </p>
-        </details>
+        <FilterPanel
+          bind:yearFrom
+          bind:yearTo
+          bind:requireKnownYear
+          bind:runtimeMin
+          bind:runtimeMax
+          bind:selectedGenres
+          bind:genresOpen
+          yearMin={stats.year_min}
+          yearMax={stats.year_max}
+          yearHint={`Watchlist years run from ${stats.year_min ?? 'unknown'} to ${stats.year_max ?? 'unknown'} and options apply when you pick.`}
+          runtimeEnabled={runtimeControlsEnabled}
+          metadataControls={isByokMetadata || isServerMetadata}
+          metadataDisclosureText={metadataEnabled ? metadataFilterDisclosure : null}
+          metadataLoading={candidateLoading}
+          metadataLoadingText={metadataLoadingText}
+          onmetadataCancel={cancelCandidateEnrichment}
+          metadataNotice={candidateNotice}
+          onmetadataRetry={retryCandidateEnrichment}
+          metadataUnavailableMessage={metadataFilterUnavailable}
+          metadataComplete={candidateStatus === 'complete'}
+          metadataMatchSummary={candidateSummary}
+          metadataMatchLabel="candidate"
+          metadataMatchTotal={candidateTotal}
+          fallbackUnavailableNotice={metadataFilterFallbackNotice}
+          filterErrors={errors}
+          hasActiveFilters={hasActiveFilters}
+          filteredCount={filteredCount}
+          totalCount={stats.unique_film_count}
+          countLabel="film(s)"
+          onchange={(source) => {
+            if (source !== 'year') {
+              handleRuntimeGenreChange();
+            }
+          }}
+          onclear={clearFilters}
+        />
       {/if}
 
       {#if isByokMetadata}
