@@ -296,6 +296,7 @@ describe('WasmCoreClient', () => {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Jane Director',
         tagline: 'A tagline.',
+        overview: 'An overview.',
         poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
         poster_thumb_url: 'https://image.tmdb.org/t/p/w342/a.jpg',
       },
@@ -342,6 +343,7 @@ describe('WasmCoreClient', () => {
         payload && 'metadataJson' in payload ? payload.metadataJson : '';
       expect(metadataJson).toContain('"boxd:aa01"');
       expect(metadataJson).toContain('"runtime_minutes":100');
+      expect(metadataJson).toContain('"overview":"An overview."');
     }
     expect(factoryCalls).toBe(1);
 
@@ -415,6 +417,7 @@ describe('WasmCoreClient', () => {
         genres: [{ id: 28, name: 'Action' }],
         director: null,
         tagline: null,
+        overview: null,
         poster_url: null,
         poster_thumb_url: null,
       },
@@ -454,6 +457,7 @@ describe('WasmCoreClient', () => {
       genres: [{ id: 28, name: 'Action' }],
       director: 'Jane Director',
       tagline: 'A tagline.',
+      overview: 'A resolution overview.',
       poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/a.jpg',
     };

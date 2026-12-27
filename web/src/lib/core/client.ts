@@ -18,6 +18,7 @@ export interface FilmMetadata {
   genres?: GenreRef[];
   director?: string | null;
   tagline?: string | null;
+  overview?: string | null;
   poster_url?: string | null;
   poster_thumb_url?: string | null;
 }

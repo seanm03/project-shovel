@@ -208,6 +208,7 @@ fn details_json(
     release_date: &str,
     runtime: u32,
     tagline: &str,
+    overview: &str,
     poster_path: Option<&str>,
     genres: &[(u16, &str)],
     crew: &[(&str, &str, &str)],
@@ -230,6 +231,7 @@ fn details_json(
         "runtime": runtime,
         "genres": genres,
         "tagline": tagline,
+        "overview": overview,
         "poster_path": poster_path,
         "credits": { "crew": crew }
     })
@@ -256,7 +258,8 @@ fn valid_metadata_map() -> String {
         "boxd:aa01": {
             "tmdb_id": 101,
             "runtime_minutes": 121,
-            "genres": [{"id": 28, "name": "Action"}]
+            "genres": [{"id": 28, "name": "Action"}],
+            "overview": "  Overview A  "
         },
         "boxd:bb02": {
             "tmdb_id": 102,
@@ -285,6 +288,7 @@ async fn enrich_exact_match_extracts_metadata() {
             "2001-02-03",
             121,
             "  Optional tagline  ",
+            "  Optional overview  ",
             Some("/abc.jpg"),
             &[(878, "Science Fiction"), (28, "Action")],
             &[
@@ -330,6 +334,7 @@ async fn enrich_exact_match_extracts_metadata() {
     );
     assert_eq!(metadata["director"], "Jane Director");
     assert_eq!(metadata["tagline"], "Optional tagline");
+    assert_eq!(metadata["overview"], "Optional overview");
     assert_eq!(
         metadata["poster_url"],
         "https://image.tmdb.org/t/p/w500/abc.jpg"
@@ -339,7 +344,6 @@ async fn enrich_exact_match_extracts_metadata() {
         "https://image.tmdb.org/t/p/w342/abc.jpg"
     );
     assert!(metadata.get("synopsis").is_none());
-    assert!(metadata.get("overview").is_none());
 
     let calls = transport.calls();
     assert_eq!(calls.len(), 2);
@@ -379,6 +383,7 @@ async fn enrich_keeps_nullable_optional_fields_and_ignores_invalid_poster() {
             "2001-02-03",
             0,
             "   ",
+            "   ",
             Some("/../bad.jpg"),
             &[],
             &[],
@@ -398,6 +403,7 @@ async fn enrich_keeps_nullable_optional_fields_and_ignores_invalid_poster() {
     assert_eq!(metadata["genres"], json!([]));
     assert_eq!(metadata["director"], Value::Null);
     assert_eq!(metadata["tagline"], Value::Null);
+    assert_eq!(metadata["overview"], Value::Null);
     assert_eq!(metadata["poster_url"], Value::Null);
     assert_eq!(metadata["poster_thumb_url"], Value::Null);
 }
@@ -489,6 +495,7 @@ async fn remake_retry_without_year_selects_unique_exact_year() {
                 "2021-09-15",
                 155,
                 "",
+                "",
                 Some("/dune.jpg"),
                 &[(878, "Science Fiction")],
                 &[("Director", "Directing", "Denis Villeneuve")],
@@ -518,6 +525,7 @@ async fn missing_year_requires_unique_exact_title_and_no_hidden_pages() {
             "Remake Title",
             "1984-01-01",
             95,
+            "",
             "",
             None,
             &[(18, "Drama")],
@@ -601,6 +609,7 @@ async fn localized_original_title_matches_but_punctuation_differences_do_not() {
                 "2019-05-30",
                 132,
                 "",
+                "",
                 None,
                 &[(35, "Comedy"), (18, "Drama")],
                 &[("Director", "Directing", "Bong Joon-ho")],
@@ -655,6 +664,7 @@ async fn details_reverification_downgrades_title_and_year_mismatches() {
                     "2002-01-01",
                     90,
                     "",
+                    "",
                     None,
                     &[],
                     &[],
@@ -665,6 +675,7 @@ async fn details_reverification_downgrades_title_and_year_mismatches() {
                     "Different Film",
                     "2002-01-01",
                     90,
+                    "",
                     "",
                     None,
                     &[],
@@ -717,6 +728,7 @@ async fn details_item_failure_yields_error_status_while_rest_complete() {
                     "2002-01-01",
                     100,
                     "",
+                    "",
                     None,
                     &[(35, "Comedy")],
                     &[],
@@ -747,7 +759,7 @@ async fn details_timeout_is_per_item_error() {
         )),
         TmdbEndpoint::Details => MockOutcome::Delayed(
             Duration::from_millis(300),
-            details_json(101, "First Light", "2001-01-01", 90, "", None, &[], &[]),
+            details_json(101, "First Light", "2001-01-01", 90, "", "", None, &[], &[]),
         ),
     });
     let mut fast_timeout = config();
@@ -974,6 +986,7 @@ async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
             "2001-02-03",
             121,
             "Optional tagline",
+            "Optional overview",
             Some("/abc.jpg"),
             &[(28, "Action")],
             &[("Director", "Directing", "Jane Director")],
@@ -1040,6 +1053,7 @@ async fn enrich_logs_only_static_fields_and_never_titles_keys_tokens_or_urls() {
         "secret-key-",
         "Group Secret Title",
         "boxd:groupsecret",
+        "Optional overview",
     ] {
         assert!(
             !rendered.contains(forbidden),
@@ -1342,6 +1356,7 @@ async fn enrich_dedupes_identical_title_year_lookups_per_request() {
             "2001-01-01",
             100,
             "  Tag  ",
+            "  Overview  ",
             None,
             &[(18, "Drama")],
             &[],
@@ -1531,7 +1546,10 @@ async fn random_picker_attaches_metadata_only_to_mapped_results() {
     assert_eq!(results.len(), 3);
     for result in results {
         match result["title"].as_str().unwrap_or_default() {
-            "First Light" => assert_eq!(result["metadata"]["tmdb_id"], 101),
+            "First Light" => {
+                assert_eq!(result["metadata"]["tmdb_id"], 101);
+                assert_eq!(result["metadata"]["overview"], "Overview A");
+            }
             "Second Wind" => assert_eq!(result["metadata"]["tmdb_id"], 102),
             "Fourth Estate" => assert!(result.get("metadata").is_none()),
             other => panic!("unexpected result title {other}"),

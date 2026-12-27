@@ -10,6 +10,7 @@ export function serializeMetadataMap(metadata: MetadataMap): string {
       genres: (entry.genres ?? []).map((genre) => ({ id: genre.id, name: genre.name })),
       director: entry.director ?? null,
       tagline: entry.tagline ?? null,
+      overview: entry.overview ?? null,
       poster_url: entry.poster_url ?? null,
       poster_thumb_url: entry.poster_thumb_url ?? null,
     };

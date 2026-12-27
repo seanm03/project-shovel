@@ -27,6 +27,7 @@ function metadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
     genres: [{ id: 28, name: 'Action' }],
     director: 'Jane Director',
     tagline: 'A tagline.',
+    overview: 'A synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/poster.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/poster.jpg',
     ...overrides,

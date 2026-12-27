@@ -19,6 +19,7 @@ function sampleMetadata(overrides: Partial<FilmMetadata> = {}): FilmMetadata {
     genres: [{ id: 28, name: 'Action' }],
     director: 'Jane Director',
     tagline: 'A tagline.',
+    overview: 'A synopsis.',
     poster_url: 'https://image.tmdb.org/t/p/w500/abc.jpg',
     poster_thumb_url: 'https://image.tmdb.org/t/p/w342/abc.jpg',
     ...overrides,

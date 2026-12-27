@@ -26,6 +26,7 @@ const METADATA_MAP: &str = r#"{
         "genres": [{"id": 28, "name": "Action"}],
         "director": "Director A",
         "tagline": "Tagline A",
+        "overview": "Overview A",
         "poster_url": "https://image.tmdb.org/t/p/w500/aa01.jpg",
         "poster_thumb_url": "https://image.tmdb.org/t/p/w342/aa01.jpg"
     },
@@ -557,6 +558,7 @@ fn metadata_pick_preserves_seeded_selection_and_attaches_metadata() {
     assert_eq!(value["results"][0]["metadata"]["tmdb_id"], 102);
     assert_eq!(value["results"][0]["metadata"]["runtime_minutes"], 95);
     assert_eq!(value["results"][0]["metadata"]["genres"][0]["id"], 35);
+    assert_eq!(value["results"][0]["metadata"]["overview"], Value::Null);
     assert_eq!(value["results"][1]["title"], "Fifth Element");
     assert_eq!(
         value["results"][1]["title"],
@@ -599,6 +601,9 @@ fn metadata_pick_filters_by_runtime_and_genres_before_sampling() {
             "unexpected picked title: {title}"
         );
         assert!(result["metadata"].is_object());
+        if title == "First Light" {
+            assert_eq!(result["metadata"]["overview"], "Overview A");
+        }
     }
 
     let runtime = parse_json(&pick_random_with_metadata(
@@ -789,6 +794,7 @@ fn tmdb_helpers_sequence_lookup_to_matched_metadata() {
         "runtime": 155,
         "genres": [{"id": 878}, {"id": 18}, {"id": 999}],
         "tagline": "Long live the fighters.",
+        "overview": "Long live the fighters.",
         "poster_path": "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
         "credits": {"crew": [
             {"job": "Producer", "department": "Production", "name": "Producer Person"},
@@ -808,6 +814,7 @@ fn tmdb_helpers_sequence_lookup_to_matched_metadata() {
     assert_eq!(genres[1]["name"], "Science Fiction");
     assert_eq!(metadata["director"], "Denis Villeneuve");
     assert_eq!(metadata["tagline"], "Long live the fighters.");
+    assert_eq!(metadata["overview"], "Long live the fighters.");
     assert_eq!(
         metadata["poster_url"],
         "https://image.tmdb.org/t/p/w500/d5NXSklXo0qyIYkgV94XAgMIckC.jpg"
@@ -816,6 +823,16 @@ fn tmdb_helpers_sequence_lookup_to_matched_metadata() {
         metadata["poster_thumb_url"],
         "https://image.tmdb.org/t/p/w342/d5NXSklXo0qyIYkgV94XAgMIckC.jpg"
     );
+
+    let blank_overview = r#"{"id": 438631, "title": "Dune", "release_date": "2021-09-15", "runtime": 155, "overview": "   "}"#;
+    let resolution = parse_json(&tmdb_resolve_details(
+        blank_overview,
+        438631,
+        "Dune",
+        Some(2021),
+    ));
+    assert_eq!(resolution["status"], "matched");
+    assert_eq!(resolution["metadata"]["overview"], Value::Null);
 }
 
 #[wasm_bindgen_test]

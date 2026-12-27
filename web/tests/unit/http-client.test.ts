@@ -279,6 +279,7 @@ describe('HttpCoreClient', () => {
             genres: [{ id: 28, name: 'Action' }],
             director: 'Jane Director',
             tagline: null,
+            overview: 'A synopsis.',
             poster_url: 'https://image.tmdb.org/t/p/w500/a.jpg',
             poster_thumb_url: null,
           },
@@ -369,6 +370,7 @@ describe('HttpCoreClient', () => {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Director Z',
         tagline: null,
+        overview: null,
         poster_url: 'https://image.tmdb.org/t/p/w500/z.jpg',
         poster_thumb_url: 'https://image.tmdb.org/t/p/w342/z.jpg',
       },
@@ -378,6 +380,7 @@ describe('HttpCoreClient', () => {
         genres: [],
         director: null,
         tagline: 'A tagline',
+        overview: 'A synopsis',
         poster_url: null,
         poster_thumb_url: null,
       },
@@ -391,8 +394,8 @@ describe('HttpCoreClient', () => {
     const countForm = calls[0].init.body as FormData;
     expect([...countForm.keys()]).toEqual(['watchlist', 'options', 'metadata']);
     expect(String(countForm.get('metadata'))).toBe(
-      '{"boxd:aa01":{"tmdb_id":1,"runtime_minutes":null,"genres":[],"director":null,"tagline":"A tagline","poster_url":null,"poster_thumb_url":null},' +
-        '"boxd:zz99":{"tmdb_id":9,"runtime_minutes":90,"genres":[{"id":28,"name":"Action"}],"director":"Director Z","tagline":null,"poster_url":"https://image.tmdb.org/t/p/w500/z.jpg","poster_thumb_url":"https://image.tmdb.org/t/p/w342/z.jpg"}}',
+      '{"boxd:aa01":{"tmdb_id":1,"runtime_minutes":null,"genres":[],"director":null,"tagline":"A tagline","overview":"A synopsis","poster_url":null,"poster_thumb_url":null},' +
+        '"boxd:zz99":{"tmdb_id":9,"runtime_minutes":90,"genres":[{"id":28,"name":"Action"}],"director":"Director Z","tagline":null,"overview":null,"poster_url":"https://image.tmdb.org/t/p/w500/z.jpg","poster_thumb_url":"https://image.tmdb.org/t/p/w342/z.jpg"}}',
     );
 
     const pickFetch = createFetch({});

@@ -140,6 +140,7 @@ describe('real WASM integration', () => {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Jane Director',
         tagline: 'First tagline.',
+        overview: 'First synopsis.',
         poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
         poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
       },
@@ -149,6 +150,7 @@ describe('real WASM integration', () => {
         genres: [{ id: 28, name: 'Action' }],
         director: 'Third Director',
         tagline: 'Third tagline.',
+        overview: 'Third synopsis.',
         poster_url: 'https://image.tmdb.org/t/p/w500/third.jpg',
         poster_thumb_url: 'https://image.tmdb.org/t/p/w342/third.jpg',
       },
@@ -158,6 +160,7 @@ describe('real WASM integration', () => {
         genres: [{ id: 18, name: 'Drama' }],
         director: 'Fifth Director',
         tagline: 'Fifth tagline.',
+        overview: 'Fifth synopsis.',
         poster_url: 'https://image.tmdb.org/t/p/w500/fifth.jpg',
         poster_thumb_url: 'https://image.tmdb.org/t/p/w342/fifth.jpg',
       },
@@ -184,6 +187,7 @@ describe('real WASM integration', () => {
       genres: [{ id: 28, name: 'Action' }],
       director: 'Jane Director',
       tagline: 'First tagline.',
+      overview: 'First synopsis.',
       poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
     });
@@ -249,6 +253,7 @@ describe('real WASM integration', () => {
       runtime: 100,
       genres: [{ id: 28, name: 'Action' }],
       tagline: 'First tagline.',
+      overview: 'First synopsis.',
       poster_path: '/first.jpg',
       credits: {
         crew: [{ job: 'Director', department: 'Directing', name: 'Jane Director' }],
@@ -267,6 +272,7 @@ describe('real WASM integration', () => {
       genres: [{ id: 28, name: 'Action' }],
       director: 'Jane Director',
       tagline: 'First tagline.',
+      overview: 'First synopsis.',
       poster_url: 'https://image.tmdb.org/t/p/w500/first.jpg',
       poster_thumb_url: 'https://image.tmdb.org/t/p/w342/first.jpg',
     });
