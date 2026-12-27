@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { expectAxeClean } from '../helpers/a11y';
 import { generateCsv } from '../helpers/csv';
 import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
+import { expectPosterTextInset } from '../helpers/poster';
 
 test.describe('Group picker', () => {
   test('compares three watchlists, sorts the table, and reruns on threshold change', async ({ page }) => {
@@ -37,6 +38,21 @@ test.describe('Group picker', () => {
     await expect(page.locator('tbody tr')).toHaveCount(2);
 
     await expectAxeClean(page);
+  });
+
+  test('keeps thumbnail title inset inside the inner frame', async ({ page }) => {
+    await page.goto('group/');
+    await page.setInputFiles('#group-multi-files', [
+      watchlistPayload('group_alice.csv', 'watchlist-alice.csv'),
+      watchlistPayload('group_bob.csv', 'watchlist-bob.csv'),
+      watchlistPayload('group_carol.csv', 'watchlist-carol.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('table')).toBeVisible();
+    await expectPosterTextInset(
+      page.locator('table .film-poster[data-poster-variant="thumb"]').first(),
+    );
   });
 
   test('supports adding and removing participants and gates renamed files', async ({ page }) => {

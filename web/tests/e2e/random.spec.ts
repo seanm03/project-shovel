@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { expectAxeClean, expectNoHorizontalOverflow } from '../helpers/a11y';
+import { expectPosterTextInset } from '../helpers/poster';
 import {
   cleanupLargeFixtures,
   fixturePath,
@@ -136,6 +137,19 @@ test.describe('Random picker', () => {
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(3);
     await expectNoHorizontalOverflow(page);
+  });
+
+  test('keeps poster text inset inside the inner frame for 1 and 5 picks', async ({ page }) => {
+    for (const count of [1, 5]) {
+      await page.goto('random/');
+      await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+      await expect(page.locator('#pick-button')).toBeEnabled();
+      await page.locator('#sample-count').fill(String(count));
+      await page.locator('#sample-count').blur();
+      await page.locator('#pick-button').click();
+      await expect(page.locator('.result-card')).toHaveCount(count);
+      await expectPosterTextInset(page.locator('.result-card .film-poster').first());
+    }
   });
 
   test('handles a large ten-thousand-row watchlist', async ({ page }) => {
