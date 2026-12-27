@@ -5,6 +5,8 @@ import { generateCsv } from '../helpers/csv';
 import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
 import { expectPosterTextInset } from '../helpers/poster';
 
+const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
+
 test.describe('Group picker', () => {
   test('compares three watchlists, sorts the table, and reruns on threshold change', async ({ page }) => {
     await page.goto('group/');
@@ -57,8 +59,13 @@ test.describe('Group picker', () => {
     const filters = page.locator('#filters-section');
     await expect(filters).toBeVisible();
     await expect(filters).not.toHaveAttribute('open', '');
-    await expect(page.locator('#runtime-min')).toHaveCount(0);
-    await expect(page.locator('#genres-trigger')).toHaveCount(0);
+    if (fakeCoreMode) {
+      await expect(page.locator('#runtime-min')).toHaveCount(0);
+      await expect(page.locator('#genres-trigger')).toHaveCount(0);
+    } else {
+      await expect(page.locator('#runtime-min')).toBeDisabled();
+      await expect(page.locator('#genres-trigger')).toBeDisabled();
+    }
     await filters.locator('summary').click();
 
     await page.locator('#year-from').fill('2003');
