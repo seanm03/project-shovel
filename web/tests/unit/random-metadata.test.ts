@@ -485,6 +485,28 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(keyInput.value).toBe('');
   });
 
+  it('orders Filters above the TMDB key panel after upload and pairs range inputs in rows', async () => {
+    const client = new RecordingByokClient();
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries() }).fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+
+    const filters = byId<HTMLElement>(container, 'filters-section');
+    const keyPanel = byId<HTMLElement>(container, 'tmdb-key-panel');
+    expect(
+      filters.compareDocumentPosition(keyPanel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const yearRow = byId<HTMLElement>(container, 'year-from').closest('.ps-range');
+    expect(yearRow).not.toBeNull();
+    expect(yearRow?.contains(byId<HTMLElement>(container, 'year-to'))).toBe(true);
+
+    await openFilters(container);
+    const runtimeRow = byId<HTMLElement>(container, 'runtime-min').closest('.ps-range');
+    expect(runtimeRow).not.toBeNull();
+    expect(runtimeRow?.contains(byId<HTMLElement>(container, 'runtime-max'))).toBe(true);
+  });
+
   it('rejects malformed tokens locally without requests or token echo', async () => {
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({ entries: allEntries() });

@@ -1630,24 +1630,6 @@
         </div>
       {/if}
 
-      {#if isByokMetadata}
-        <TmdbKeyPanel
-          keyState={keyState}
-          error={keyError}
-          notice={keyNotice}
-          onSubmit={handleKeySubmit}
-          onClear={handleKeyClear}
-          onRetry={handleKeyRetry}
-        />
-      {/if}
-
-      {#if metadataBuildDisabled}
-        <p class="hint" id="metadata-disabled-notice">
-          {METADATA_DISABLED_NOTICE} Picking, year filters, and CSV export still work without it; Runtime and
-          genre filters are disabled.
-        </p>
-      {/if}
-
       {#if status === 'ready' && stats}
         {#if !hasFilms}
           <p class="empty-state">
@@ -1667,42 +1649,46 @@
 
         <details id="filters-section">
           <summary>Filters</summary>
-          <div class="inline-controls">
-            <div class="field-group">
-              <label for="year-from">Released from</label>
-              <input
-                id="year-from"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                max="9999"
-                placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
-                bind:value={yearFrom}
-                aria-invalid={fieldError('year-from') ? 'true' : undefined}
-                aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
-              />
-              {#if fieldError('year-from')}
-                <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
-              {/if}
+          <fieldset class="field-group">
+            <legend>Release Year</legend>
+            <div class="ps-range">
+              <div class="field-group">
+                <label class="visually-hidden" for="year-from">Release year from</label>
+                <input
+                  id="year-from"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="9999"
+                  placeholder={stats.year_min !== null ? String(stats.year_min) : 'any'}
+                  bind:value={yearFrom}
+                  aria-invalid={fieldError('year-from') ? 'true' : undefined}
+                  aria-describedby={fieldError('year-from') ? 'year-from-error' : undefined}
+                />
+                {#if fieldError('year-from')}
+                  <p id="year-from-error" class="field-error">{fieldError('year-from')}</p>
+                {/if}
+              </div>
+              <span class="ps-range__sep" aria-hidden="true">–</span>
+              <div class="field-group">
+                <label class="visually-hidden" for="year-to">Release year to</label>
+                <input
+                  id="year-to"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="9999"
+                  placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
+                  bind:value={yearTo}
+                  aria-invalid={fieldError('year-to') ? 'true' : undefined}
+                  aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
+                />
+                {#if fieldError('year-to')}
+                  <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
+                {/if}
+              </div>
             </div>
-            <div class="field-group">
-              <label for="year-to">Released to</label>
-              <input
-                id="year-to"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                max="9999"
-                placeholder={stats.year_max !== null ? String(stats.year_max) : 'any'}
-                bind:value={yearTo}
-                aria-invalid={fieldError('year-to') ? 'true' : undefined}
-                aria-describedby={fieldError('year-to') ? 'year-to-error' : undefined}
-              />
-              {#if fieldError('year-to')}
-                <p id="year-to-error" class="field-error">{fieldError('year-to')}</p>
-              {/if}
-            </div>
-          </div>
+          </fieldset>
           <div class="field-group">
             <label for="require-known-year" class="ps-check">
               <input id="require-known-year" type="checkbox" bind:checked={requireKnownYear} />
@@ -1755,9 +1741,9 @@
 
             <fieldset class="field-group" disabled={!runtimeControlsEnabled}>
               <legend>Runtime (minutes)</legend>
-              <div class="inline-controls">
+              <div class="ps-range">
                 <div class="field-group">
-                  <label for="runtime-min">From</label>
+                  <label class="visually-hidden" for="runtime-min">Minimum runtime</label>
                   <input
                     id="runtime-min"
                     type="number"
@@ -1775,8 +1761,9 @@
                     <p id="runtime-min-error" class="field-error">{fieldError('runtime-min')}</p>
                   {/if}
                 </div>
+                <span class="ps-range__sep" aria-hidden="true">–</span>
                 <div class="field-group">
-                  <label for="runtime-max">To</label>
+                  <label class="visually-hidden" for="runtime-max">Maximum runtime</label>
                   <input
                     id="runtime-max"
                     type="number"
@@ -1891,13 +1878,33 @@
             </p>
           {/if}
 
-          <p class="hint" id="filter-match-count">
+          <p class="hint" id="filter-match-count" hidden={filteredCount === null}>
             {filteredCount !== null
               ? `${filteredCount} of ${stats.unique_film_count} film(s) match your filters.`
               : ''}
           </p>
         </details>
+      {/if}
 
+      {#if isByokMetadata}
+        <TmdbKeyPanel
+          keyState={keyState}
+          error={keyError}
+          notice={keyNotice}
+          onSubmit={handleKeySubmit}
+          onClear={handleKeyClear}
+          onRetry={handleKeyRetry}
+        />
+      {/if}
+
+      {#if metadataBuildDisabled}
+        <p class="hint" id="metadata-disabled-notice">
+          {METADATA_DISABLED_NOTICE} Picking, year filters, and CSV export still work without it; Runtime and
+          genre filters are disabled.
+        </p>
+      {/if}
+
+      {#if status === 'ready' && stats}
         <div class="field-group">
           <label for="sample-count">How many films? (1–{MAX_SAMPLE_COUNT})</label>
           <div class="ps-stepper">

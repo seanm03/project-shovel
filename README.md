@@ -48,7 +48,9 @@ v3 API Key is rejected); see
   exported, or placed in a URL. It is sent only to `https://api.themoviedb.org`
   as an `Authorization: Bearer` header (never an `api_key` query parameter).
   The input clears on submit, and **Clear key** wipes the token and metadata
-  state. Project Shovel provides no TMDB credential; the token is tied to your
+  state. The full storage and transmission disclosure is available from the
+  **?** button beside **Use TMDB token**. Project Shovel provides no TMDB
+  credential; the token is tied to your
   own TMDB account and rate limit. Any script running on the page (for example
   through an XSS flaw) could read a token held in memory while it is active, so
   use your own token and clear it when finished.

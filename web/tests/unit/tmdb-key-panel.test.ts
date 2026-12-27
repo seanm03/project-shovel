@@ -28,9 +28,7 @@ describe('TmdbKeyPanel', () => {
     expect(input.getAttribute('autocapitalize')).toBe('off');
     expect(input.getAttribute('autocorrect')).toBe('off');
     expect(input.getAttribute('spellcheck')).toBe('false');
-    expect(input.getAttribute('aria-describedby')).toBe(
-      'tmdb-key-hint tmdb-key-disclosure tmdb-key-error',
-    );
+    expect(input.getAttribute('aria-describedby')).toBe('tmdb-key-hint tmdb-key-error');
     expect(input.value).toBe('');
     expect(container.querySelector('label[for="tmdb-key-input"]')?.textContent).toContain(
       'TMDB API Read Access Token',
@@ -50,11 +48,50 @@ describe('TmdbKeyPanel', () => {
     expect(disclosureText).toContain('XSS');
     expect(disclosureText).toContain('250');
     expect(disclosureText).toContain('Project Shovel does not store or log');
+    expect(disclosure.hidden).toBe(true);
+    const infoToggle = byId<HTMLButtonElement>(container, 'tmdb-key-info-toggle');
+    expect(infoToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(infoToggle.getAttribute('aria-controls')).toBe('tmdb-key-disclosure');
+    expect(infoToggle.getAttribute('aria-label')).toBe(
+      'More information about TMDB token handling',
+    );
     expect(byId<HTMLButtonElement>(container, 'tmdb-key-submit').disabled).toBe(true);
     expect(container.querySelector('#tmdb-key-clear')).toBeNull();
     expect(container.querySelector('#tmdb-key-retry')).toBeNull();
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('reveals the token-handling disclosure from the more information toggle', async () => {
+    const { container } = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'idle',
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+    const input = byId<HTMLInputElement>(container, 'tmdb-key-input');
+    const toggle = byId<HTMLButtonElement>(container, 'tmdb-key-info-toggle');
+    const disclosure = byId<HTMLElement>(container, 'tmdb-key-disclosure');
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(disclosure.hidden).toBe(true);
+    expect(input.getAttribute('aria-describedby')).toBe('tmdb-key-hint tmdb-key-error');
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(disclosure.hidden).toBe(false);
+    expect(input.getAttribute('aria-describedby')).toBe(
+      'tmdb-key-hint tmdb-key-disclosure tmdb-key-error',
+    );
+
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(disclosure.hidden).toBe(true);
+    expect(input.getAttribute('aria-describedby')).toBe('tmdb-key-hint tmdb-key-error');
   });
 
   it('clears the draft immediately, submits via click or Enter, and never renders the token', async () => {

@@ -1254,7 +1254,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     );
     await expect(page.locator('#tmdb-key-input')).toHaveAttribute(
       'aria-describedby',
-      'tmdb-key-hint tmdb-key-disclosure tmdb-key-error',
+      'tmdb-key-hint tmdb-key-error',
     );
     const descriptionState = await page.evaluate(() =>
       ['tmdb-key-heading', 'tmdb-key-hint', 'tmdb-key-disclosure', 'tmdb-key-error'].map((id) => ({
@@ -1263,10 +1263,26 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
       })),
     );
     expect(descriptionState.every((entry) => entry.exists)).toBe(true);
+    await expect(page.locator('#tmdb-key-info-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#tmdb-key-disclosure')).toBeHidden();
+    await page.locator('#tmdb-key-info-toggle').click();
+    await expect(page.locator('#tmdb-key-info-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#tmdb-key-disclosure')).toBeVisible();
+    await expect(page.locator('#tmdb-key-input')).toHaveAttribute(
+      'aria-describedby',
+      'tmdb-key-hint tmdb-key-disclosure tmdb-key-error',
+    );
     await expectAxeClean(page);
     await expectNoHorizontalOverflow(page);
     await expectSingleStatusRegion(page);
     await expectNoErrorEcho(page);
+    await page.locator('#tmdb-key-info-toggle').click();
+    await expect(page.locator('#tmdb-key-info-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#tmdb-key-disclosure')).toBeHidden();
+    await expect(page.locator('#tmdb-key-input')).toHaveAttribute(
+      'aria-describedby',
+      'tmdb-key-hint tmdb-key-error',
+    );
 
     await page.locator('#tmdb-key-input').fill('x'.repeat(1_025));
     await page.locator('#tmdb-key-submit').click();
@@ -1281,6 +1297,16 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
 
     await enterActiveToken(page);
     await uploadValidSmall(page);
+    const filtersAboveKeyPanel = await page.evaluate(() => {
+      const filters = document.getElementById('filters-section');
+      const keyPanel = document.getElementById('tmdb-key-panel');
+      return Boolean(
+        filters &&
+          keyPanel &&
+          filters.compareDocumentPosition(keyPanel) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    });
+    expect(filtersAboveKeyPanel).toBe(true);
     await openFilters(page);
     await page.locator('#runtime-min').fill('1');
     await expect(page.locator('#metadata-match-summary')).toContainText(
@@ -1331,6 +1357,8 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
       'TMDB token is active for this page session.',
     );
     await expect(page.locator('#tmdb-key-input')).toHaveValue('');
+    await page.locator('#tmdb-key-info-toggle').click();
+    await expect(page.locator('#tmdb-key-disclosure')).toBeVisible();
     await expect(page.locator('#tmdb-key-disclosure')).toContainText('memory only');
     await expect(page.locator('#tmdb-key-disclosure')).toContainText('Authorization header');
     await expectNoTokenPersistence(page, FAKE_TMDB_TOKEN);

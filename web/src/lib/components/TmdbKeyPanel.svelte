@@ -24,6 +24,7 @@
   } = $props();
 
   let draft = $state('');
+  let infoOpen = $state(false);
   const canSubmit = $derived(draft.trim().length > 0 && keyState !== 'validating');
   const showClear = $derived(keyState !== 'idle');
 
@@ -39,6 +40,10 @@
   function clear() {
     draft = '';
     onClear();
+  }
+
+  function toggleInfo() {
+    infoOpen = !infoOpen;
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -64,7 +69,9 @@
       autocorrect="off"
       spellcheck="false"
       aria-invalid={error ? 'true' : undefined}
-      aria-describedby="tmdb-key-hint tmdb-key-disclosure tmdb-key-error"
+      aria-describedby={infoOpen
+        ? 'tmdb-key-hint tmdb-key-disclosure tmdb-key-error'
+        : 'tmdb-key-hint tmdb-key-error'}
       bind:value={draft}
       onkeydown={handleKeydown}
     />
@@ -90,6 +97,17 @@
     <button type="button" class="primary" id="tmdb-key-submit" disabled={!canSubmit} onclick={submit}>
       Use TMDB token
     </button>
+    <button
+      type="button"
+      class="secondary tmdb-key-panel__info-toggle"
+      id="tmdb-key-info-toggle"
+      aria-expanded={infoOpen ? 'true' : 'false'}
+      aria-controls="tmdb-key-disclosure"
+      aria-label="More information about TMDB token handling"
+      onclick={toggleInfo}
+    >
+      <span aria-hidden="true">?</span>
+    </button>
     {#if keyState === 'transient'}
       <button type="button" class="secondary" id="tmdb-key-retry" onclick={onRetry}>
         Retry validation
@@ -107,7 +125,7 @@
     <p class="hint" id="tmdb-key-notice">{notice}</p>
   {/if}
   <p id="tmdb-key-error" class="field-error" hidden={!error}>{error ?? ''}</p>
-  <p class="hint" id="tmdb-key-disclosure">
+  <p class="hint" id="tmdb-key-disclosure" hidden={!infoOpen}>
     Your TMDB API Read Access Token stays in this page's memory only. It is sent only to
     api.themoviedb.org in an Authorization header — never saved, logged, or added to the URL. Any
     script running on this page (for example through an XSS flaw) could read a token held in memory,
@@ -132,5 +150,15 @@
     font-size: var(--text-h3);
     line-height: var(--leading-snug);
     letter-spacing: var(--tracking-h3);
+  }
+
+  .tmdb-key-panel__info-toggle {
+    width: var(--target-min);
+    min-width: var(--target-min);
+    padding: 0;
+    border-radius: var(--radius-circle);
+    font-family: var(--font-body);
+    font-size: var(--text-body);
+    letter-spacing: var(--tracking-none);
   }
 </style>
