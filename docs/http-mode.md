@@ -172,8 +172,9 @@ mode. When metadata is active:
 * **Automatic results enrichment** (Random Movie Picker results): picking 1-10 films
   automatically sends only those picked titles and years (opaque dedupe keys) to
   `POST /api/v1/metadata/enrich` with `options={"keys":[...]}`. Posters, director,
-  runtime, and a non-empty tagline are shown on exact matches; otherwise the
-  deterministic typographic poster and CSV-only text remain.
+  runtime, non-empty tagline, and non-empty synopsis are shown on exact
+  matches; otherwise the deterministic typographic poster and CSV-only text
+  remain.
 * **Lazy filter enrichment** (Random Movie Picker filters): Runtime and genre controls
   are available when metadata is enabled; the first valid Runtime/Genres change applies
   CSV-native filters (`year_from`, `year_to`, and `decades`)
@@ -194,7 +195,7 @@ mode. When metadata is active:
   `POST /api/v1/metadata/enrich` without re-uploading any watchlist CSV. Matches are
   paged in batches of `API_METADATA_BATCH_SIZE` (25 by default); above 250 matches no
   request is sent and the UI asks the user to raise the threshold or use fewer
-  watchlists. Posters (thumbnail size), director, and tagline render on shared rows
+  watchlists. Posters (thumbnail size), director, tagline, and synopsis render on shared rows
   while thresholds, sorting, pagination, monograms, and the five-column export stay
   unchanged. The UI supports cancel, retry, partial/error notices, and 429 Retry-After
   throttling with no automatic request storms.
@@ -243,6 +244,7 @@ The response is:
         "genres": [{ "id": 28, "name": "Action" }],
         "director": "Jane Director",
         "tagline": "First tagline.",
+        "overview": "First synopsis.",
         "poster_url": "https://image.tmdb.org/t/p/w500/first.jpg",
         "poster_thumb_url": "https://image.tmdb.org/t/p/w342/first.jpg"
       }
@@ -253,8 +255,10 @@ The response is:
 ```
 
 `status` is one of `matched`, `unmatched`, `ambiguous`, `year_mismatch`, or `error`;
-`metadata` is non-null only for `matched`, and its numeric/text fields may be null. No
-synopsis/overview and no IMDb/TMDB detail links are returned or rendered.
+`metadata` is non-null only for `matched`, and its numeric/text fields may be null. The
+nullable `overview` synopsis is trimmed, non-empty, and capped at 600 characters; it
+reuses the existing movie details response, so no additional TMDb request is made. No
+IMDb/TMDB detail links are returned or rendered.
 
 ### Matching, fields, and limits
 
@@ -266,6 +270,7 @@ synopsis/overview and no IMDb/TMDB detail links are returned or rendered.
   There is no fuzzy matching, ±1-year tolerance, or popularity tie-break.
 * Returned fields: `tmdb_id`, nullable `runtime_minutes` (1-1440), `genres`, `director`
   (first credited Director only), nullable `tagline` (trimmed, non-empty, at most 300
+  characters), nullable `overview` (synopsis, trimmed, non-empty, at most 600
   characters), and server-constructed poster URLs at fixed sizes `w500` (cards) and
   `w342` (compact/thumb) under `https://image.tmdb.org/t/p/`. Poster paths are validated
   server-side and re-validated in the browser; invalid or empty paths become `null`.
@@ -358,16 +363,17 @@ $env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
    opt-in checkbox in HTTP mode, and that metadata is active automatically once
    capabilities report it enabled.
 3. Pick 1-10 films and verify automatic posters, director, optional tagline,
-   deterministic fallback for unmatched films and failed images, and no console CSP
-   violations.
+   optional synopsis, deterministic fallback for unmatched films and failed images,
+   and no console CSP violations.
 4. Change Runtime or Genres and verify automatic lazy enrichment in progressive batches,
    cancel/retry from the next offset, the 250-candidate limit guidance, runtime/genres
    filters, match summary, and the same-origin `/api/v1/metadata/enrich` multipart
    requests (no direct browser TMDb calls).
 5. Open Group Watchlist Picker, compare 2-10 CSVs, and verify automatic matched-film
    enrichment through the options-only `items` mode of `/api/v1/metadata/enrich` (no
-   watchlist re-upload), poster thumbnails/director/tagline in the table, partial/cancel/
-   retry behavior, and 250-match limit guidance with no upstream requests above the cap.
+   watchlist re-upload), poster thumbnails/director/tagline/synopsis in the table,
+   partial/cancel/retry behavior, and 250-match limit guidance with no upstream requests
+   above the cap.
 6. Confirm the default static GitHub Pages/WASM build shows the BYOK key panel, makes no
    external requests without a key, and renders no result images; with a visitor key it
    uses only the allowlisted direct TMDb endpoints. Complete the manual BYOK smoke in

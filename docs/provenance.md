@@ -82,10 +82,12 @@ Both metadata paths share strict matching and bounded fields:
   is shared in `crates/core` (strict exact normalized title plus exact release
   year; no fuzzy or ±1-year match) and returns only `tmdb_id`, runtime, genres
   (19 official TMDB movie genre IDs), first credited director, optional tagline,
-  and poster URLs. No synopsis, ratings, IMDb/TMDB detail links, or metadata CSV
-  export columns are added; Group thresholds, sorting, pagination, monogram
-  thresholds, and the five-column export remain unchanged, with placeholder
-  posters when metadata is absent or disabled. In HTTP mode Group matches use
+  optional synopsis (`overview`, trimmed, non-empty, at most 600 characters),
+  and poster URLs. The synopsis is read from the existing movie details
+  response, so no additional TMDb request is made. No ratings, IMDb/TMDB detail
+  links, or metadata CSV export columns are added; Group thresholds, sorting,
+  pagination, monogram thresholds, and the five-column export remain unchanged,
+  with placeholder posters when metadata is absent or disabled. In HTTP mode Group matches use
   the same-origin `POST /api/v1/metadata/enrich` items mode without re-uploading
   the CSVs.
 * **Memory-only.** Metadata is kept only in memory for the current request and
@@ -106,9 +108,10 @@ Both metadata paths share strict matching and bounded fields:
   no direct browser TMDb calls); `worker-src 'self'` and all other directives are
   unchanged. On image error, missing poster, unmatched film, or inactive
   metadata, the original deterministic poster renders.
-* **Untrusted metadata and token disclosure.** Metadata text is rendered as
-  escaped text nodes (`dir="auto"`, `overflow-wrap: anywhere`), never `{@html}`
-  or inline scripts/styles. The key panel uses `type="password"` with
+* **Untrusted metadata and token disclosure.** Metadata text (director, tagline,
+  synopsis, genre names, and CSV titles) is rendered as escaped text nodes
+  (`dir="auto"`, `overflow-wrap: anywhere`), never `{@html}` or inline
+  scripts/styles. The key panel uses `type="password"` with
   autocomplete/spellcheck disabled, clears its draft on submit, never echoes or
   renders the token, and discloses that a script running on the page (for
   example via an XSS flaw) could read a token held in memory.

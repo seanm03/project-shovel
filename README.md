@@ -5,12 +5,13 @@ own film list. It contains two static pages:
 
 * **Random Movie Picker** - choose one to ten films at random from a single CSV
   file, with optional year filters. TMDB posters, director, optional tagline,
-  and runtime/genre filters are available in the default build when you enter
-  your own TMDB API Read Access Token (memory-only), or in opt-in HTTP mode when
-  an operator enables the server-side metadata service.
+  optional synopsis, and runtime/genre filters are available in the default
+  build when you enter your own TMDB API Read Access Token (memory-only), or in
+  opt-in HTTP mode when an operator enables the server-side metadata service.
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
   which films appear in at least a chosen number of them, with the same
-  optional TMDB posters, director, and tagline for matched shared films.
+  optional TMDB posters, director, tagline, and synopsis for matched shared
+  films.
 
 Project Shovel is an independent, unofficial project inspired by Toolboxd. It
 is not affiliated with, endorsed by, or sponsored by Toolboxd, its author, or
@@ -34,8 +35,8 @@ remain fully usable.
 
 ### Optional TMDB metadata (BYOK on default GitHub Pages)
 
-TMDB posters, director, optional tagline, and Runtime/Genres filters are
-optional. In the default GitHub Pages/WASM build they work only after you paste
+TMDB posters, director, optional tagline, optional synopsis, and Runtime/Genres
+filters are optional. In the default GitHub Pages/WASM build they work only after you paste
 your own TMDB **API Read Access Token** into the Random Movie Picker or Group
 Watchlist Picker password field. To get one, sign in at themoviedb.org, open
 Account settings → API, agree to the TMDB terms, apply for a developer key
@@ -57,9 +58,11 @@ v3 API Key is rejected); see
 * **Automatic picked-film enrichment.** Once a token is accepted, picking 1-10
   films automatically sends only those picked titles and years directly from
   your browser to TMDb, then loads posters from the TMDB CDN
-  (`https://image.tmdb.org`). Posters, director, and non-empty taglines render
+  (`https://image.tmdb.org`). Posters, director, non-empty taglines, and
+  non-empty synopses (`overview`, trimmed and capped at 600 characters) render
   on matches; unmatched films, invalid posters, and failed image loads keep the
-  deterministic typographic `FilmPoster`.
+  deterministic typographic `FilmPoster`. The synopsis reuses the existing
+  movie details response, so no extra TMDb request is made.
 * **Lazy Runtime/Genres enrichment.** Runtime and genre controls stay disabled
   until a token is active. The first valid Runtime or Genres change lists CSV
   candidates locally after your CSV-native filters (such as year), then sends
@@ -72,9 +75,9 @@ v3 API Key is rejected); see
   with an active token - or an active token entered after comparing -
   automatically sends only the titles and years of matched shared films (up to
   250; above 250, no request is sent and the UI asks you to raise the threshold
-  or use fewer watchlists) directly to TMDb. Posters, director, and non-empty
-  taglines render on shared rows while thresholds, sorting, pagination,
-  monograms, and the five-column CSV export stay unchanged.
+  or use fewer watchlists) directly to TMDb. Posters, director, non-empty
+  taglines, and non-empty synopses render on shared rows while thresholds,
+  sorting, pagination, monograms, and the five-column CSV export stay unchanged.
 * **Memory-only and no logging.** Metadata lives only in memory for the current
   page/watchlist and is cleared on file change, Clear key, or unmount. There is
   no shared cache, database, or persistent storage, and Project Shovel does not
