@@ -86,10 +86,16 @@ Both metadata paths share strict matching and bounded fields:
   and poster URLs. The synopsis is read from the existing movie details
   response, so no additional TMDb request is made. No ratings, IMDb/TMDB detail
   links, or metadata CSV export columns are added; Group thresholds, sorting,
-  pagination, monogram thresholds, and the five-column export remain unchanged,
-  with placeholder posters when metadata is absent or disabled. In HTTP mode Group matches use
-  the same-origin `POST /api/v1/metadata/enrich` items mode without re-uploading
-  the CSVs.
+  pagination, monogram thresholds, and the five-column CSV export schema remain
+  unchanged, with placeholder posters when metadata is absent or disabled. Group
+  filtering runs in memory over the matched rows: year range/known-year come
+  from the CSV, while runtime and genre constraints use the already-enriched
+  metadata and make no additional TMDb requests. Missing metadata is excluded
+  only while a runtime/genre constraint is active; runtime/genre controls are
+  disabled above the 250-matched-film limit or until metadata loading completes.
+  The Group export contains the filtered rows in the current sort order. In HTTP
+  mode Group matches use the same-origin `POST /api/v1/metadata/enrich` items
+  mode without re-uploading the CSVs.
 * **Memory-only.** Metadata is kept only in memory for the current request and
   the current browser watchlist (cleared on file change/remove/unmount/Clear
   key). There is no server shared cache, database, service-worker cache, or

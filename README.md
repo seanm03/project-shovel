@@ -9,9 +9,12 @@ own film list. It contains two static pages:
   build when you enter your own TMDB API Read Access Token (memory-only), or in
   opt-in HTTP mode when an operator enables the server-side metadata service.
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
-  which films appear in at least a chosen number of them, with the same
-  optional TMDB posters, director, tagline, and synopsis for matched shared
-  films.
+  which films appear in at least a chosen number of them, with optional year
+  filters and, for matched shared films, the same optional TMDB posters,
+  director, tagline, synopsis, runtime, and genres. Runtime and genre filters
+  run in your browser over the metadata already loaded for matched films and
+  make no new TMDb requests; aspect-ratio and release-availability filters are
+  not included.
 
 Project Shovel is an independent, unofficial project inspired by Toolboxd. It
 is not affiliated with, endorsed by, or sponsored by Toolboxd, its author, or
@@ -77,7 +80,14 @@ v3 API Key is rejected); see
   250; above 250, no request is sent and the UI asks you to raise the threshold
   or use fewer watchlists) directly to TMDb. Posters, director, non-empty
   taglines, and non-empty synopses render on shared rows while thresholds,
-  sorting, pagination, monograms, and the five-column CSV export stay unchanged.
+  sorting, pagination, and the five-column CSV export columns stay unchanged.
+  After enrichment, the Group page filters matched rows client-side by CSV year
+  range/known-year and, when metadata is complete, by inclusive runtime range
+  and selected genres (OR within genres, AND across categories); changing
+  filters makes no new TMDb requests, missing metadata is excluded only while a
+  constraint is active, and runtime/genre filters are unavailable above the
+  250-matched-film limit or until loading completes. The CSV export reflects the
+  filtered rows in the current sort order.
 * **Memory-only and no logging.** Metadata lives only in memory for the current
   page/watchlist and is cleared on file change, Clear key, or unmount. There is
   no shared cache, database, or persistent storage, and Project Shovel does not
@@ -118,7 +128,9 @@ v3 API Key is rejected); see
   UI uses the same automatic behavior, without a key panel. Picked films'
   titles/years are sent through the same-origin `POST /api/v1/metadata/enrich`
   to TMDb; Runtime/Genres lazily enrich up to 250 candidates, and Group matches
-  use the endpoint's bounded items mode. The browser holds no TMDB token in HTTP mode, and calls remain
+  use the endpoint's bounded items mode. Group year and runtime/genre filters
+  are applied client-side over the returned matched-film metadata with no API
+  contract change and no extra requests. The browser holds no TMDB token in HTTP mode, and calls remain
   same-origin (the shipped CSP permits the extra TMDb API origin only for the
   default BYOK transport). Nothing is stored or logged and no shared cache is
   kept. See [docs/http-mode.md](docs/http-mode.md) for the endpoint contract,

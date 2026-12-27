@@ -196,8 +196,15 @@ mode. When metadata is active:
   paged in batches of `API_METADATA_BATCH_SIZE` (25 by default); above 250 matches no
   request is sent and the UI asks the user to raise the threshold or use fewer
   watchlists. Posters (thumbnail size), director, tagline, and synopsis render on shared rows
-  while thresholds, sorting, pagination, monograms, and the five-column export stay
-  unchanged. The UI supports cancel, retry, partial/error notices, and 429 Retry-After
+  while thresholds, sorting, pagination, monograms, and the five-column export schema stay
+  unchanged. After enrichment, the Group page filters matched rows client-side by CSV year
+  range/known-year and, once metadata completes, by inclusive runtime range and selected
+  genres (OR within genres, AND across categories). Filter edits make no API or TMDb
+  requests, missing metadata is excluded only while a constraint is active, runtime/genre
+  controls are disabled above the 250-match limit or while loading/partial/error/cancelled,
+  and the export contains the filtered rows in the current sort order. This adds no API
+  contract change; aspect-ratio and release-availability filters (WI-21 Phase 2) remain
+  tabled. The UI supports cancel, retry, partial/error notices, and 429 Retry-After
   throttling with no automatic request storms.
 
 ### Endpoint contract
