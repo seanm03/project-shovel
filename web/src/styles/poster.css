@@ -148,7 +148,6 @@
 
 .film-poster[data-poster-variant='thumb'] .film-poster__content {
   gap: var(--poster-thumb-gap);
-  padding: var(--poster-thumb-padding);
 }
 
 .film-poster[data-poster-variant='thumb'] .film-poster__title {
