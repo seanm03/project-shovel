@@ -2,15 +2,15 @@
 //! parsing/validation shared by the core, API, and web layers.
 //!
 //! Metadata is opt-in and supplied from the API adapter as a map keyed by
-//! opaque `FilmKey.dedupe_key` values. Only matched films carry metadata; no
-//! synopsis/overview field is part of the contract.
+//! opaque `FilmKey.dedupe_key` values. Only matched films carry metadata,
+//! including a bounded optional synopsis (`overview`).
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
-use crate::limits::{MAX_METADATA_BYTES, MAX_METADATA_TEXT_CHARS};
+use crate::limits::{MAX_METADATA_BYTES, MAX_METADATA_OVERVIEW_CHARS, MAX_METADATA_TEXT_CHARS};
 
 /// Stable TMDB movie image CDN base for poster URLs.
 pub const POSTER_BASE_URL: &str = "https://image.tmdb.org/t/p/";
@@ -41,6 +41,8 @@ pub struct FilmMetadata {
     pub director: Option<String>,
     #[serde(default)]
     pub tagline: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
     #[serde(default)]
     pub poster_url: Option<String>,
     #[serde(default)]
@@ -275,12 +277,20 @@ pub fn is_valid_poster_url(raw: &str) -> bool {
     is_safe_poster_path(&format!("/{path}"))
 }
 
-fn normalize_display_text(value: Option<&str>) -> Option<String> {
+fn normalize_text_capped(value: Option<&str>, cap: usize) -> Option<String> {
     let trimmed = value?.trim();
     if trimmed.is_empty() {
         return None;
     }
-    Some(trimmed.chars().take(MAX_METADATA_TEXT_CHARS).collect())
+    Some(trimmed.chars().take(cap).collect())
+}
+
+fn normalize_display_text(value: Option<&str>) -> Option<String> {
+    normalize_text_capped(value, MAX_METADATA_TEXT_CHARS)
+}
+
+fn normalize_overview_text(value: Option<&str>) -> Option<String> {
+    normalize_text_capped(value, MAX_METADATA_OVERVIEW_CHARS)
 }
 
 fn normalize_optional_poster_url(value: Option<&str>) -> Result<Option<String>, CoreError> {
@@ -303,7 +313,8 @@ fn normalize_optional_poster_url(value: Option<&str>) -> Result<Option<String>, 
 
 /// Validate and normalize a single film metadata entry: rejects unknown genre
 /// IDs/names, invalid poster URLs, and zero runtime; trims and caps director
-/// and tagline; deduplicates and sorts genres.
+/// and tagline to `MAX_METADATA_TEXT_CHARS` and synopsis to
+/// `MAX_METADATA_OVERVIEW_CHARS`; deduplicates and sorts genres.
 pub fn normalize_film_metadata(mut metadata: FilmMetadata) -> Result<FilmMetadata, CoreError> {
     if metadata.runtime_minutes == Some(0) {
         return Err(CoreError::InvalidOptions(
@@ -313,6 +324,7 @@ pub fn normalize_film_metadata(mut metadata: FilmMetadata) -> Result<FilmMetadat
     metadata.genres = normalize_genres(&metadata.genres)?;
     metadata.director = normalize_display_text(metadata.director.as_deref());
     metadata.tagline = normalize_display_text(metadata.tagline.as_deref());
+    metadata.overview = normalize_overview_text(metadata.overview.as_deref());
     metadata.poster_url = normalize_optional_poster_url(metadata.poster_url.as_deref())?;
     metadata.poster_thumb_url =
         normalize_optional_poster_url(metadata.poster_thumb_url.as_deref())?;
@@ -469,22 +481,41 @@ mod tests {
                 ..FilmMetadata::default()
             }
         );
+        assert_eq!(meta.overview, None);
+        let null_overview: FilmMetadata =
+            serde_json::from_str(r#"{"tmdb_id":12345,"overview":null}"#).unwrap();
+        assert_eq!(null_overview.overview, None);
         let meta = FilmMetadata {
             tmdb_id: 7,
             runtime_minutes: Some(121),
             genres: vec![genre(28, "Action")],
             director: Some("Jane Director".to_owned()),
             tagline: Some("Optional tagline".to_owned()),
+            overview: Some("Optional synopsis".to_owned()),
             poster_url: Some("https://image.tmdb.org/t/p/w500/abc.jpg".to_owned()),
             poster_thumb_url: Some("https://image.tmdb.org/t/p/w342/abc.jpg".to_owned()),
         };
         let json = serde_json::to_value(&meta).unwrap();
         assert_eq!(json["tmdb_id"], 7);
         assert_eq!(json["genres"][0]["id"], 28);
-        assert!(json.get("synopsis").is_none());
-        assert!(json.get("overview").is_none());
+        assert_eq!(json["overview"], "Optional synopsis");
+        let serialized = serde_json::to_string(&meta).unwrap();
+        let tagline_at = serialized.find("\"tagline\"").unwrap();
+        let overview_at = serialized.find("\"overview\"").unwrap();
+        let poster_at = serialized.find("\"poster_url\"").unwrap();
+        assert!(tagline_at < overview_at && overview_at < poster_at);
         let back: FilmMetadata = serde_json::from_value(json).unwrap();
         assert_eq!(back, meta);
+        let none_json = serde_json::to_value(FilmMetadata {
+            tmdb_id: 8,
+            ..FilmMetadata::default()
+        })
+        .unwrap();
+        assert!(
+            none_json
+                .get("overview")
+                .is_some_and(serde_json::Value::is_null)
+        );
     }
 
     #[test]
@@ -549,16 +580,19 @@ mod tests {
                 "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 28, "name": "Action"}],
                 "director": "  Jane Director  ",
                 "tagline": "   ",
+                "overview": "  A bounded synopsis.  ",
                 "poster_url": "https://image.tmdb.org/t/p/w500/abc.jpg",
                 "poster_thumb_url": "https://image.tmdb.org/t/p/w342/abc.jpg"
             },
-            "unknown:key": {"tmdb_id": 7}
+            "unknown:key": {"tmdb_id": 7, "overview": "   "}
         }"#;
         let map = parse_metadata_map_json(raw).unwrap();
         assert_eq!(map.len(), 2);
         let first = &map["boxd:aa01"];
         assert_eq!(first.director.as_deref(), Some("Jane Director"));
         assert_eq!(first.tagline, None);
+        assert_eq!(first.overview.as_deref(), Some("A bounded synopsis."));
+        assert_eq!(map["unknown:key"].overview, None);
         assert_eq!(
             first.genres,
             vec![genre(28, "Action"), genre(878, "Science Fiction")]
@@ -632,6 +666,27 @@ mod tests {
         .unwrap();
         assert_eq!(blank.director, None);
         assert_eq!(blank.tagline, None);
+
+        let overview = normalize_film_metadata(FilmMetadata {
+            tmdb_id: 1,
+            overview: Some(format!(
+                "  {}  ",
+                "x".repeat(MAX_METADATA_OVERVIEW_CHARS + 25)
+            )),
+            ..FilmMetadata::default()
+        })
+        .unwrap();
+        assert_eq!(
+            overview.overview.as_deref().map(|s| s.chars().count()),
+            Some(MAX_METADATA_OVERVIEW_CHARS)
+        );
+        let blank_overview = normalize_film_metadata(FilmMetadata {
+            tmdb_id: 1,
+            overview: Some(" \n ".to_owned()),
+            ..FilmMetadata::default()
+        })
+        .unwrap();
+        assert_eq!(blank_overview.overview, None);
 
         let empty_poster = normalize_film_metadata(FilmMetadata {
             tmdb_id: 1,

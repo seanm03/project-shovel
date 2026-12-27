@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::error::CoreError;
 use crate::film_key::normalize_title;
-use crate::limits::MAX_METADATA_TEXT_CHARS;
+use crate::limits::{MAX_METADATA_OVERVIEW_CHARS, MAX_METADATA_TEXT_CHARS};
 use crate::metadata::{
     FilmMetadata, GenreRef, MetadataMatchStatus, POSTER_SIZE_CARD, POSTER_SIZE_THUMB,
     build_poster_url, canonical_genre_name, is_safe_poster_path, normalize_film_metadata,
@@ -66,6 +66,8 @@ pub struct TmdbMovieDetails {
     pub genres: Option<Vec<TmdbGenreWire>>,
     #[serde(default)]
     pub tagline: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
     #[serde(default)]
     pub poster_path: Option<String>,
     #[serde(default)]
@@ -379,6 +381,8 @@ fn build_metadata(requested_id: u64, details: TmdbMovieDetails) -> Result<FilmMe
             .unwrap_or(&[]),
     );
     let tagline = normalize_optional_text(details.tagline.as_deref());
+    let overview =
+        normalize_optional_text_capped(details.overview.as_deref(), MAX_METADATA_OVERVIEW_CHARS);
     let (poster_url, poster_thumb_url) = match details.poster_path.as_deref() {
         Some(path) if is_safe_poster_path(path) => (
             build_poster_url(path, POSTER_SIZE_CARD),
@@ -392,6 +396,7 @@ fn build_metadata(requested_id: u64, details: TmdbMovieDetails) -> Result<FilmMe
         genres,
         director,
         tagline,
+        overview,
         poster_url,
         poster_thumb_url,
     };
@@ -424,12 +429,16 @@ fn pick_director(crew: &[TmdbCrewWire]) -> Option<String> {
     fallback
 }
 
-fn normalize_optional_text(value: Option<&str>) -> Option<String> {
+fn normalize_optional_text_capped(value: Option<&str>, cap: usize) -> Option<String> {
     let trimmed = value?.trim();
     if trimmed.is_empty() {
         return None;
     }
-    Some(trimmed.chars().take(MAX_METADATA_TEXT_CHARS).collect())
+    Some(trimmed.chars().take(cap).collect())
+}
+
+fn normalize_optional_text(value: Option<&str>) -> Option<String> {
+    normalize_optional_text_capped(value, MAX_METADATA_TEXT_CHARS)
 }
 
 #[cfg(test)]
@@ -956,6 +965,7 @@ mod tests {
             "runtime": 0,
             "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 28, "name": "Action"}, {"id": 9999, "name": "Unknown"}],
             "tagline": "   ",
+            "overview": "  First light synopsis.  ",
             "poster_path": "/abc.jpg",
             "credits": {"crew": [{"job": "Director", "department": "Directing", "name": " Jane Director "}]}
         }))
@@ -978,6 +988,7 @@ mod tests {
         );
         assert_eq!(metadata.director.as_deref(), Some("Jane Director"));
         assert_eq!(metadata.tagline, None);
+        assert_eq!(metadata.overview.as_deref(), Some("First light synopsis."));
         assert_eq!(
             metadata.poster_url.as_deref(),
             Some("https://image.tmdb.org/t/p/w500/abc.jpg")
@@ -993,6 +1004,7 @@ mod tests {
             "runtime": 95,
             "poster_path": "/../evil.jpg",
             "tagline": "Optional tagline",
+            "overview": "   ",
             "genres": []
         }))
         .expect("details parse");
@@ -1001,6 +1013,7 @@ mod tests {
         assert_eq!(metadata.poster_url, None);
         assert_eq!(metadata.poster_thumb_url, None);
         assert_eq!(metadata.tagline.as_deref(), Some("Optional tagline"));
+        assert_eq!(metadata.overview, None);
         assert!(metadata.genres.is_empty());
         assert_eq!(metadata.director, None);
     }
@@ -1036,6 +1049,30 @@ mod tests {
     }
 
     #[test]
+    fn overview_is_trimmed_and_capped() {
+        let long = "x".repeat(MAX_METADATA_OVERVIEW_CHARS + 25);
+        let capped = normalize_optional_text_capped(
+            Some(&format!("  {long}  ")),
+            MAX_METADATA_OVERVIEW_CHARS,
+        )
+        .expect("overview");
+        assert_eq!(capped.chars().count(), MAX_METADATA_OVERVIEW_CHARS);
+        assert_eq!(
+            normalize_optional_text_capped(Some("  \n "), MAX_METADATA_OVERVIEW_CHARS),
+            None
+        );
+        assert_eq!(
+            normalize_optional_text_capped(None, MAX_METADATA_OVERVIEW_CHARS),
+            None
+        );
+        assert_eq!(
+            normalize_optional_text_capped(Some("  synopsis  "), MAX_METADATA_OVERVIEW_CHARS)
+                .as_deref(),
+            Some("synopsis")
+        );
+    }
+
+    #[test]
     fn details_resolution_extracts_metadata_and_falls_back_to_requested_id() {
         let details = serde_json::json!({
             "id": 101,
@@ -1045,6 +1082,7 @@ mod tests {
             "runtime": 121,
             "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 28, "name": "Action"}],
             "tagline": "  Some tagline  ",
+            "overview": "  Some overview  ",
             "poster_path": "/abc.jpg",
             "credits": {"crew": [{"job": "Director", "department": "Directing", "name": " Jane Director "}]}
         })
@@ -1069,6 +1107,7 @@ mod tests {
         );
         assert_eq!(metadata.director.as_deref(), Some("Jane Director"));
         assert_eq!(metadata.tagline.as_deref(), Some("Some tagline"));
+        assert_eq!(metadata.overview.as_deref(), Some("Some overview"));
         assert_eq!(
             metadata.poster_url.as_deref(),
             Some("https://image.tmdb.org/t/p/w500/abc.jpg")
@@ -1088,7 +1127,22 @@ mod tests {
         .to_string();
         let resolution = resolve_tmdb_details(&zero_id, 42, "First Light", Some(2001));
         assert_eq!(resolution.status, MetadataMatchStatus::Matched);
-        assert_eq!(resolution.metadata.expect("metadata").tmdb_id, 42);
+        let metadata = resolution.metadata.expect("metadata");
+        assert_eq!(metadata.tmdb_id, 42);
+        assert_eq!(metadata.overview, None);
+
+        let blank_overview = serde_json::json!({
+            "id": 101,
+            "title": "First Light",
+            "release_date": "2001-01-02",
+            "runtime": 90,
+            "genres": [],
+            "overview": "   "
+        })
+        .to_string();
+        let resolution = resolve_tmdb_details(&blank_overview, 42, "First Light", Some(2001));
+        assert_eq!(resolution.status, MetadataMatchStatus::Matched);
+        assert_eq!(resolution.metadata.expect("metadata").overview, None);
     }
 
     #[test]

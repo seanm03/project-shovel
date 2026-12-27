@@ -21,6 +21,8 @@ pub const MAX_METADATA_BYTES: usize = 512 * 1024;
 pub const METADATA_MAX_CANDIDATES: usize = 250;
 /// Display cap for free-text metadata fields such as director and tagline.
 pub const MAX_METADATA_TEXT_CHARS: usize = 300;
+/// Display cap for the TMDb film synopsis (`overview`).
+pub const MAX_METADATA_OVERVIEW_CHARS: usize = 600;
 pub const MIN_RUNTIME_MINUTES: u16 = 1;
 pub const MAX_RUNTIME_MINUTES: u16 = 1440;
 pub const MAX_LABEL_CHARS: usize = 50;
