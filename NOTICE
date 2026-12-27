@@ -96,8 +96,25 @@ HTTP `API_METADATA_ENABLED`).
   TMDB staff guidance (2026-07-21) confirms that a monetized app needs a
   commercial agreement regardless of visitor-supplied BYOK keys; this remains
   subject to owner/legal confirmation. No material conflict with the
-  memory-only BYOK or opt-in HTTP architecture was found; ship-date owner
-  re-confirmation remains WI-05.
+  memory-only BYOK or opt-in HTTP architecture was found; owner attestation
+  recorded 2026-12-26 (WI-05); terms remain subject to periodic re-check.
+
+TMDB terms compliance
+
+Project Shovel is a free, non-commercial, personal-use project that generates no
+revenue (no advertising, sponsorships, affiliate revenue, paid features, or app
+sales), and will stay non-commercial for the foreseeable future. It uses the TMDB
+APIs only for non-commercial purposes under the TMDB API Terms of Use. Project
+Shovel does not sell, lease, or sublicense the TMDB APIs or TMDB Content, does
+not make derivatives of TMDB Content, and does not use TMDB Content in
+connection with, or for training or validating, any machine learning, LLM,
+chatbot, or AI application. TMDB metadata is memory-only (no cache or
+persistence, within TMDB's six-month cache limit). TMDB Content is attributed
+with the unmodified official TMDB logo and the notice: "This website uses TMDB
+and the TMDB APIs but is not endorsed, certified, or otherwise approved by
+TMDB." If Project Shovel ever generates revenue or is used commercially, TMDB
+metadata will be disabled unless a separate written TMDB commercial agreement
+is in place.
 
 "Letterboxd" and the Letterboxd logo and dots device are trademarks of
 Letterboxd Limited. This project does not use Letterboxd branding and is not
