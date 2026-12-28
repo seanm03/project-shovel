@@ -1582,6 +1582,7 @@ test.describe('BYOK remembered token and request counter (mocked TMDb)', () => {
     page,
   }) => {
     const mock = await createTmdbMock(page);
+    await installCspMonitor(page);
     mock.options.configurationStatus = 429;
     mock.options.configurationHeaders = {
       'retry-after': '7',
