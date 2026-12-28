@@ -4,10 +4,14 @@ A small, unofficial, browser-only toolkit for working with a CSV export of your
 own film list. It contains two static pages:
 
 * **Random Movie Picker** - choose one to ten films at random from a single CSV
-  file, with optional year filters. TMDB posters, director, optional tagline,
-  optional synopsis, and runtime/genre filters are available in the default
-  build when you enter your own TMDB API Read Access Token (memory-only), or in
-  opt-in HTTP mode when an operator enables the server-side metadata service.
+  file, with optional year filters. Your latest uploaded watchlist is saved
+  locally in this browser so it reopens on your next visit (upload a newer
+  export to replace it, or choose Remove file to delete it). TMDB posters,
+  director, optional tagline, optional synopsis, and runtime/genre filters are
+  available in the default build when you enter your own TMDB API Read Access
+  Token (memory-only unless you opt in to remember it on this device for up to
+  6 months), or in opt-in HTTP mode when an operator enables the server-side
+  metadata service.
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
   which films appear in at least a chosen number of them, with optional year
   filters and, for matched shared films, the same optional TMDB posters,
@@ -29,12 +33,16 @@ mark, hero art, and deterministic typographic poster placeholders are original.
 ## Privacy
 
 The default static build runs entirely in your browser: files are read and
-processed in memory by a Rust core compiled to WebAssembly. Uploaded CSV files
-are never sent to Project Shovel or any server. There are no accounts, no
-database, no analytics, no third-party scripts, and no storage APIs. Fonts and
-visual assets are self-hosted from the same origin. Without a TMDB token the
-default site makes no external requests at all, and CSV-only picking and export
-remain fully usable.
+processed by a Rust core compiled to WebAssembly. Uploaded CSV files are never
+sent to Project Shovel or any server. There are no accounts, no database, no
+analytics, and no third-party scripts. The only browser storage is local to this
+site (never synced or sent anywhere): the Random Movie Picker keeps your latest
+watchlist so it reopens next visit until you upload a newer export or choose
+Remove file, and only if you opt in, the Group and Random pickers keep your TMDB
+token together with a TMDb request count for at most 6 months. Fonts and visual
+assets are self-hosted from the same origin. Without a TMDB token the default
+site makes no external requests at all, and CSV-only picking and export remain
+fully usable.
 
 ### Optional TMDB metadata (BYOK on default GitHub Pages)
 
@@ -47,17 +55,30 @@ Account settings → API, agree to the TMDB terms, apply for a developer key
 v3 API Key is rejected); see
 [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api).
 
-* **Your token stays in page memory only.** It is never stored
-  (`localStorage`, `sessionStorage`, IndexedDB, cookies), logged, rendered,
-  exported, or placed in a URL. It is sent only to `https://api.themoviedb.org`
-  as an `Authorization: Bearer` header (never an `api_key` query parameter).
-  The input clears on submit, and **Clear key** wipes the token and metadata
-  state. The full storage and transmission disclosure is available from the
-  **?** button beside **Use TMDB token**. Project Shovel provides no TMDB
-  credential; the token is tied to your
-  own TMDB account and rate limit. Any script running on the page (for example
-  through an XSS flaw) could read a token held in memory while it is active, so
-  use your own token and clear it when finished.
+* **Your token stays in page memory by default.** It is never logged,
+  rendered, exported, or placed in a URL, and is sent only to
+  `https://api.themoviedb.org` as an `Authorization: Bearer` header (never an
+  `api_key` query parameter). Tick **Remember this token on this device** to opt
+  in to saving it in this browser's local storage together with a count of
+  TMDb requests made with it; the saved token is deleted automatically after 6
+  months, when you choose **Clear key**, or when you uncheck the box while it is
+  active. The input clears on submit, and **Clear key** wipes the in-memory
+  token, metadata state, saved copy, and request count. The full storage and
+  transmission disclosure is available from the **?** button beside **Use TMDB
+  token**. Project Shovel provides no TMDB credential; the token is tied to
+  your own TMDB account and rate limit. Any script running on the page (for
+  example through an XSS flaw) could read a token held in memory or browser
+  storage while it is active, so use your own token and clear it when finished.
+* **TMDb request counter and limit warning.** The key panel shows how many TMDb
+  API requests have been made with the current token in this browser (counted
+  per outbound configuration, search, retry-without-year, and details request)
+  and warns when the recent request rate approaches TMDb's documented upper
+  range of roughly 40 requests per second, or when a live response reports low
+  remaining quota or HTTP 429. The counter is kept in memory for a session-only
+  token and saved only with a remembered token; it is cleared with the token.
+  TMDb does not publish a fixed request quota or remaining-quota header, so the
+  warning reflects whichever `Retry-After` and optional rate-limit headers a
+  response actually exposes rather than assuming a hard limit.
 * **Automatic picked-film enrichment.** Once a token is accepted, picking 1-10
   films automatically sends only those picked titles and years directly from
   your browser to TMDb, then loads posters from the TMDB CDN
@@ -88,14 +109,17 @@ v3 API Key is rejected); see
   constraint is active, and runtime/genre filters are unavailable above the
   250-matched-film limit or until loading completes. The CSV export reflects the
   filtered rows in the current sort order.
-* **Memory-only and no logging.** Metadata lives only in memory for the current
-  page/watchlist and is cleared on file change, Clear key, or unmount. There is
-  no shared cache, database, or persistent storage, and Project Shovel does not
-  log your token, titles, years, or requests. Direct requests and poster loads
-  expose your IP address, token (in the header), and the queried titles/years
-  or chosen poster to TMDb and its CDN. TMDb's privacy policy and API terms
-  apply to that processing; caching TMDb content beyond six months is not
-  permitted and this project keeps none. See
+* **Memory-only metadata and no logging.** Metadata lives only in memory for
+  the current page/watchlist and is cleared on file change, Clear key, or
+  unmount; no TMDb metadata is persisted. There is no shared cache or database,
+  and Project Shovel does not log your token, titles, years, or requests. The
+  optional remembered token and its request count are removed after 6 months or
+  by Clear key; the optional cached watchlist is local to this browser and is
+  removed by Remove file. Direct requests and poster loads expose your IP
+  address, token (in the header), and the queried titles/years or chosen poster
+  to TMDb and its CDN. TMDb's privacy policy and API terms apply to that
+  processing; caching TMDb content beyond six months is not permitted and this
+  project keeps no TMDb content cache. See
   [docs/provenance.md](docs/provenance.md) and
   [web/public/licenses/TMDB.txt](web/public/licenses/TMDB.txt) for TMDB
   attribution and terms. BYOK does not move TMDB's commercial-use obligation to
@@ -104,7 +128,8 @@ v3 API Key is rejected); see
   requires a separate written TMDB agreement in advance or disabling TMDB
   metadata (including the BYOK key panels and HTTP `API_METADATA_ENABLED`). TMDB
   terms also prohibit derivatives, ML/AI use, sublicensing, and caching content
-  beyond six months; this project keeps no cache.
+  beyond six months; this project keeps no TMDb content cache and expires an
+  optionally remembered token after 6 months.
 * **Metadata kill switch.** Build with `VITE_METADATA_ENABLED=false` (also `0`,
   `off`, or `no`) to disable TMDB metadata at build time for both the BYOK and
   HTTP paths: the key panel, metadata controls, and metadata requests are
@@ -200,7 +225,8 @@ TMDB attribution assets are also separate from the MIT license:
 (blue)" SVG (SHA-256 `8e7b30f7...f6c`), and `web/public/licenses/TMDB.txt`
 records the required notice, source, and terms. No TMDB data, metadata corpus, or poster images are
 bundled; live TMDB lookups and poster loads happen only in the default BYOK
-flow after a visitor supplies their own memory-only token, or in opt-in HTTP
-metadata mode when an operator enables the server-side service. No project
+flow after a visitor supplies their own token (memory-only unless optionally
+remembered on the device for up to 6 months), or in opt-in HTTP metadata mode
+when an operator enables the server-side service. No project
 TMDB credential is included, and TMDB and the TMDB logo are trademarks/service
 marks of The Movie Database (TMDB), operated by TiVo Platform Technologies LLC.

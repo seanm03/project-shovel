@@ -4,8 +4,8 @@ Project Shovel ships as a static, browser-only site: the default `wasm` core mod
 the Rust core in the browser and requires no server. In the default GitHub Pages build,
 the Random Movie Picker and Group Watchlist Picker also offer optional bring-your-own-key (BYOK) TMDB metadata:
 without a visitor-supplied token it makes no external requests, and with a visitor's own
-memory-only token it calls only the exact allowlisted `https://api.themoviedb.org`
-endpoints directly. The optional Axum adapter in `crates/api` is an **opt-in,
+token (memory-only unless optionally remembered on the device for up to 6 months) it
+calls only the exact allowlisted `https://api.themoviedb.org` endpoints directly. The optional Axum adapter in `crates/api` is an **opt-in,
 un-deployed** alternative. It is never required for normal development, tests, or
 deployment.
 
@@ -42,7 +42,7 @@ In HTTP mode, the browser calls only the same-origin
 `POST /api/v1/metadata/enrich`; the API process (not the browser) calls
 `https://api.themoviedb.org/3` over HTTPS. The default BYOK path (GitHub Pages/WASM) is
 separate: it calls the exact allowlisted TMDb API endpoints directly with the visitor's
-memory-only Bearer token. All four HTML pages and the test CSP constant carry the exact
+Bearer token (memory-only unless optionally remembered locally). All four HTML pages and the test CSP constant carry the exact
 uniform policies `img-src 'self' data: https://image.tmdb.org` and `connect-src 'self'
 https://api.themoviedb.org`, while `worker-src 'self'`, `default-src 'self'`, and every
 other directive stay byte-identical. No wildcard origin, remote font, remote script, or
@@ -308,9 +308,13 @@ titles, keys, or tokens.
 ### Memory-only, privacy, and logging
 
 * Per-request in-memory dedupe only. There is no server shared cache, no database, no
-  persistent browser cache, and no `localStorage`/`sessionStorage`/IndexedDB/cookies. The
-  browser keeps the metadata map only in memory for the current watchlist and clears it on
-  file change, file removal, or unmount.
+  persistent browser cache, and no `localStorage`/`sessionStorage`/IndexedDB/cookies in
+  HTTP mode. The browser keeps the metadata map only in memory for the current watchlist
+  and clears it on file change, file removal, or unmount. The owner-approved local-only
+  browser storage added for the default GitHub Pages BYOK/WASM build (the Random Movie
+  Picker's latest watchlist cache and an explicitly remembered BYOK token with its TMDb
+  request count) is disabled in HTTP mode: the watchlist cache requires a local client,
+  and HTTP mode has no browser token or key panel.
 * Titles, years, and dedupe keys travel only in the POST multipart body, never in URLs.
   The metadata route logs the static label `metadata.enrich` only; outbound TMDB URLs and
   bodies are not logged at info level and are omitted/redacted at debug. The TMDB credential
@@ -325,8 +329,9 @@ titles, keys, or tokens.
   fallback renders. Metadata is rendered as escaped text nodes (`dir="auto"`,
   `overflow-wrap: anywhere`), never HTML.
 * HTTP mode makes no direct browser TMDb API calls and holds no browser token. The
-  default GitHub Pages BYOK path and its visitor-supplied memory-only Bearer token are
-  documented in the README/SECURITY threat model; its exact
+  default GitHub Pages BYOK path, its visitor-supplied Bearer token (optionally remembered
+  on the device for up to 6 months), and its TMDb request counter are documented in the
+  README/SECURITY threat model; its exact
   `connect-src 'self' https://api.themoviedb.org` allowance is not used by HTTP mode.
 
 ### Operator guidance (abuse, rate limits, terms)

@@ -96,15 +96,41 @@ Both metadata paths share strict matching and bounded fields:
   The Group export contains the filtered rows in the current sort order. In HTTP
   mode Group matches use the same-origin `POST /api/v1/metadata/enrich` items
   mode without re-uploading the CSVs.
-* **Memory-only.** Metadata is kept only in memory for the current request and
-  the current browser watchlist (cleared on file change/remove/unmount/Clear
-  key). There is no server shared cache, database, service-worker cache, or
-  browser storage, and titles/keys/tokens are never logged. TMDb API requests
-  and poster loads go from the visitor's browser to TMDb/its CDN, exposing the
-  visitor's IP address, the Bearer token (in the header), and the queried
-  titles/years or poster request to TMDb under its privacy policy. TMDB API
-  Terms prohibit caching TMDB content for longer than six months; this project
-  keeps none.
+* **Memory-only metadata.** Metadata is kept only in memory for the current
+  request and the current browser watchlist (cleared on file
+  change/remove/unmount/Clear key). There is no server shared cache, database,
+  service-worker cache, or TMDb content storage, and titles/keys/tokens are
+  never logged. TMDb API requests and poster loads go from the visitor's browser
+  to TMDb/its CDN, exposing the visitor's IP address, the Bearer token (in the
+  header), and the queried titles/years or poster request to TMDb under its
+  privacy policy. TMDB API Terms prohibit caching TMDB content for longer than
+  six months; this project keeps no TMDb content cache.
+* **Owner-approved local browser storage (2026-12-27, WI-24/WI-25/WI-26).**
+  The UI governance prohibition on storage APIs is superseded only for two
+  local-only `localStorage` records in `web/src/lib/core/browser-storage.ts`
+  (the single UI-guard-allowlisted storage module): (1) the Random Movie
+  Picker's latest uploaded watchlist (`project-shovel.watchlist-cache.v1`,
+  filename/saved-at/raw CSV text), saved after a successful parse, restored and
+  re-parsed on mount, replaced by a newer upload, removed by Remove file, and
+  never synced or sent anywhere; (2) an explicitly opted-in BYOK TMDB session
+  (`project-shovel.tmdb-session.v1`, token/saved-at/request count) saved only
+  after token validation, deleted automatically once six calendar months have
+  passed (checked and deleted on read/update), by Clear key, on token
+  rejection, or when remember is unchecked while active. The Group Watchlist
+  Picker caches no files (multiple participants/labels; fairness). No TMDb
+  metadata is persisted. Request counting (WI-26) increments on every
+  outbound BYOK configuration/search/retry-without-year/details fetch via
+  transport observers, is shown in the key panel, scoped to the token
+  lifecycle, and saved only with a remembered token. Limit-warning basis
+  re-checked 2026-12-27 at
+  `https://developer.themoviedb.org/docs/rate-limiting`: the legacy 40
+  requests-per-10-seconds limit was disabled 2019-12-16; current upper limits
+  are described as "somewhere in the 40 requests per second range", may change
+  at any time, and clients must respect HTTP 429; no remaining-quota response
+  headers are documented. The UI warns at 30 requests in a rolling one-second
+  window (75% of the documented upper range) and reflects only actual
+  `Retry-After` (or optional `x-ratelimit-*`/`ratelimit-*`) headers exposed on
+  live responses instead of assuming a hard quota.
 * **Poster URLs and CSP.** Poster URLs are constructed by shared core logic
   under `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`) and
   validated again in the browser; poster bytes are never proxied or rehosted.
@@ -120,7 +146,8 @@ Both metadata paths share strict matching and bounded fields:
   scripts/styles. The key panel uses `type="password"` with
   autocomplete/spellcheck disabled, clears its draft on submit, never echoes or
   renders the token, and discloses that a script running on the page (for
-  example via an XSS flaw) could read a token held in memory.
+  example via an XSS flaw) could read a token held in memory or in the optional
+  remembered browser-storage record; Clear key wipes both.
 * **Attribution and terms.** The UI shows the exact notice with the "TMDB"
   spelling: "This website uses TMDB and the TMDB APIs but is not endorsed,
   certified, or otherwise approved by TMDB." The local logo
@@ -147,14 +174,18 @@ Both metadata paths share strict matching and bounded fields:
   prior modified copy was found), non-commercial restriction with a separate
   written agreement for commercial use, no derivatives or ML/AI use, no
   sublicensing, prohibition on caching longer than six months (this project
-  keeps no cache), respect for HTTP 429 (upper range roughly 40
+  keeps no TMDb content cache; the optional remembered visitor token expires
+  within six months), respect for HTTP 429 (upper range roughly 40
   requests/second), `https://image.tmdb.org/t/p/` image URL construction, and
   TMDb's collection of API usage/IP data under its privacy policy. Public TMDB
   staff guidance (2026-07-21) confirms that monetizing an app requires a
   commercial agreement even when visitors supply their own BYOK keys; this
   remains subject to owner/legal confirmation. No material conflict with the
-  memory-only BYOK or opt-in HTTP architecture was found; owner ship-date
-  re-confirmation remains WI-05.
+  memory-only TMDb metadata handling or opt-in HTTP architecture was found;
+  owner ship-date re-confirmation remains WI-05. Rate-limiting and errors docs
+  were re-checked on 2026-12-27 (see the local-browser-storage bullet above):
+  no documented remaining-quota headers and an upper range of roughly 40
+  requests/second that may change at any time.
 
 ## Bundled fonts
 
