@@ -405,7 +405,7 @@ the JSON `Filters` schema still recognizes the field solely so legacy callers re
 400 `INVALID_OPTIONS` error (`Invalid options: title_contains is no longer supported;
 remove the filter`) instead of a silently unfiltered result; remove `title_contains` from
 request options to migrate. Year, decade, runtime, and genre filters are the supported
-filters. Version note: this is a contract migration in the unreleased 0.1.0 line; no
+filters. Version note: this is a contract migration in the pre-1.0 development line; no
 tagged version accepted `title_contains` as a supported caller contract.
 
 ## Privacy and CSP

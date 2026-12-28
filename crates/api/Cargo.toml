@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-toolboxd-core = { path = "../core", version = "0.1.0" }
+toolboxd-core = { path = "../core", version = "1.0.0" }
 axum.workspace = true
 reqwest.workspace = true
 serde.workspace = true

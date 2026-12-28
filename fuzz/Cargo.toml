@@ -10,7 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
-toolboxd-core = { path = "../crates/core", version = "0.1.0" }
+toolboxd-core = { path = "../crates/core", version = "1.0.0" }
 
 [[bin]]
 name = "parse_watchlist"

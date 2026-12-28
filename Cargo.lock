@@ -1692,7 +1692,7 @@ dependencies = [
 
 [[package]]
 name = "toolboxd-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "http-body-util",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "toolboxd-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "csv",
  "getrandom 0.4.4",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "toolboxd-wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
