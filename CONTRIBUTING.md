@@ -8,7 +8,8 @@
   send user data anywhere. The only approved runtime exceptions are:
   * the default GitHub Pages/WASM BYOK metadata transport: direct browser
     requests to the exact allowlisted `https://api.themoviedb.org` endpoints
-    using a visitor-supplied, memory-only TMDB API Read Access Token sent only
+    using a visitor-supplied TMDB API Read Access Token (memory-only unless the
+    visitor opts in to remember it on the device for up to six months) sent only
     as `Authorization: Bearer`, plus TMDB poster images from
     `https://image.tmdb.org`;
   * the opt-in same-origin HTTP metadata path (`POST /api/v1/metadata/enrich`
@@ -90,7 +91,9 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
   API process. Keep the token panel and transport rules intact: `#tmdb-key-input`
   is `type="password"` with `autocomplete="off"`, `autocapitalize="off"`,
   `autocorrect="off"`, `spellcheck="false"`, clears its draft on submit, and
-  never renders/logs/stores the token. `web/src/lib/core/tmdb-byok.ts` is the
+  never renders/logs the token (memory-only unless the visitor opts in to
+  remember it in the single local-only `browser-storage.ts` record for up to
+  six months). `web/src/lib/core/tmdb-byok.ts` is the
   only browser module allowed to call `https://api.themoviedb.org`; it accepts
   only the allowlisted `/3/configuration`, `/3/search/movie`, and
   `/3/movie/{id}` GET endpoints, sends `Authorization: Bearer` (never `api_key`),

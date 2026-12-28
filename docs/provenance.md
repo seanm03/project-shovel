@@ -57,7 +57,8 @@ Group Watchlist Picker offer optional bring-your-own-key (BYOK) TMDB metadata
 Without a visitor token, no film metadata or poster images are
 fetched and no external requests are made.
 The visitor supplies their own TMDB API Read Access Token, which lives only in
-page memory (never stored, logged, rendered, or placed in URLs) and is sent
+page memory by default (unless the visitor opts in to remember it on this device
+for up to six months) and is never logged, rendered, or placed in URLs. It is sent
 only as `Authorization: Bearer` directly from the browser to the exact
 allowlisted `https://api.themoviedb.org/3/configuration`,
 `/3/search/movie`, and `/3/movie/{id}` GET endpoints. A Cloudflare Worker proxy,
@@ -98,7 +99,9 @@ Both metadata paths share strict matching and bounded fields:
   metadata and make no additional TMDb requests. Missing metadata is excluded
   only while a runtime/genre constraint is active; runtime/genre controls are
   disabled above the 250-matched-film limit or until metadata loading completes.
-  The Group export contains the filtered rows in the current sort order. In HTTP
+  Aspect-ratio and release-availability filters (WI-21 Phase 2) remain tabled
+  and are not included. The Group export contains the filtered rows in the
+  current sort order. In HTTP
   mode Group matches use the same-origin `POST /api/v1/metadata/enrich` items
   mode without re-uploading the CSVs.
 * **Memory-only metadata.** Metadata is kept only in memory for the current

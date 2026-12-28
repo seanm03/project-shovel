@@ -11,7 +11,10 @@ Include a description, reproduction steps, and any relevant browser details.
 ## Scope
 
 The default deployment is a static, client-only site. It has no accounts and
-no persistent storage.
+no server-side storage. The only browser storage is local to the site and
+limited to two optional records described below: the Random Movie Picker's
+latest uploaded watchlist and a visitor-opted-in remembered TMDB token with
+its request count.
 
 * In the default `wasm` core mode, uploaded CSV files are read and processed in
   the browser and are never sent over the network. Without a visitor-supplied
@@ -47,18 +50,37 @@ Group Watchlist Picker key panel.
 * **Visitor-supplied token only.** Project Shovel has no project TMDB
   credential, Worker, proxy, `VITE_METADATA_PROXY_URL`, or `VITE_TMDB_*`
   variable. The token is tied to the visitor's own TMDB account and rate limit.
-  The panel explains that a token held in page memory can be read by any script
-  running on the page (for example through an XSS flaw) and advises visitors to
-  use their own token and clear it when finished.
-* **Memory-only token lifecycle.** The token is stored only in a private field
-  of the in-page `ByokMetadataTransport` and cleared on `Clear key`, file/page
-  teardown, or a mid-session `401`/`403`. It is never written to
-  `localStorage`, `sessionStorage`, IndexedDB, cookies, caches, logs, the DOM,
+  The panel explains that a token held in page memory or in the optional
+  remembered browser record can be read by any script running on the page (for
+  example through an XSS flaw) and advises visitors to use their own token and
+  clear it when finished.
+* **Memory-only token lifecycle by default.** The token is stored only in a
+  private field of the in-page `ByokMetadataTransport` and cleared on
+  `Clear key`, file/page teardown, or a mid-session `401`/`403`. It is never
+  written to `sessionStorage`, IndexedDB, cookies, caches, logs, the DOM,
   status messages, exports, or URLs. Token input uses `type="password"` with
   autocomplete/autocapitalize/autocorrect/spellcheck disabled, trims input,
   rejects control characters, caps length at 1,024 characters, clears its draft
   immediately on submit, and shows only static error messages (never echoing
   the value).
+* **Opt-in remembered token (local-only).** Only when the visitor ticks
+  **Remember this token on this device** is the validated token saved in
+  `localStorage` under `project-shovel.tmdb-session.v1` together with its
+  `savedAt` timestamp and a TMDb request count. The record expires after six
+  calendar months (UTC, month-end day clamping) and is deleted on read or
+  update once expired; it is removed by `Clear key`, on a `401`/`403` token
+  rejection, or when the visitor unchecks the box while a token is active. It
+  is never synced or sent anywhere. Because a script running on the page
+  (for example through an XSS flaw) could read a stored token, the key panel
+  discloses the memory-and-storage XSS exposure and advises visitors to use
+  their own token and clear it when finished.
+* **Random watchlist cache (local-only).** The Random Movie Picker keeps the
+  latest uploaded CSV (filename, saved-at, raw text) in `localStorage` under
+  `project-shovel.watchlist-cache.v1` so the watchlist reopens on the next
+  visit. It is replaced by a newer upload and removed by **Remove file**. The
+  Group Watchlist Picker never caches files. Both local records are confined
+  to the single annotated storage module `web/src/lib/core/browser-storage.ts`
+  and are never synced, logged, or sent over the network.
 * **Bearer-only, exact-origin transport.** The token is sent only as
   `Authorization: Bearer` to `https://api.themoviedb.org`; the legacy `api_key`
   query parameter is never used. Only the single allowlisted metadata module
@@ -73,18 +95,21 @@ Group Watchlist Picker key panel.
   4 seconds, and candidates at 250 (no request above 250). 401/403 clears the
   token; 429/timeout/5xx show explicit retry notices without automatic request
   storms.
-* **No storage, no shared cache, no logging.** Metadata is kept only in memory
-  for the active page/watchlist and cleared on file change, Clear key, or
-  unmount. No database, server cache, service-worker cache, or persistent
-  browser storage is used. The browser sends picked titles/years (1-10) or up to
-  250 candidate titles/years after lazy Runtime/Genres use directly to TMDb;
-  those requests and poster loads expose the visitor's IP address, the token in
-  the header, and the queried titles/years or chosen poster to TMDb and its CDN.
-  Project Shovel does not log them. Caching TMDb content longer than six months
-  is prohibited and this project caches nothing.
-* **Untrusted metadata and poster URLs.** Titles, director, tagline, and genre
-  names from TMDb remain untrusted escaped text nodes (`dir="auto"`,
-  `overflow-wrap: anywhere`), never `{@html}`, inline styles/scripts, or HTML.
+* **No metadata storage, no shared cache, no logging.** TMDb metadata is kept
+  only in memory for the active page/watchlist and cleared on file change,
+  Clear key, or unmount; no TMDb metadata is persisted. No database, server
+  cache, or service-worker cache is used, and the two local-only records above
+  store no TMDb content. The browser sends picked titles/years (1-10), up to
+  250 candidate titles/years after lazy Runtime/Genres use, and up to 250 Group
+  matched shared titles/years directly to TMDb; those requests and poster loads
+  expose the visitor's IP address, the token in the header, and the queried
+  titles/years or chosen poster to TMDb and its CDN. Project Shovel does not
+  log them. Caching TMDb content longer than six months is prohibited and this
+  project caches nothing.
+* **Untrusted metadata and poster URLs.** Titles, director, tagline, synopsis
+  (`overview`), and genre names from TMDb remain untrusted escaped text nodes
+  (`dir="auto"`, `overflow-wrap: anywhere`), never `{@html}`, inline
+  styles/scripts, or HTML.
   Poster URLs are constructed by shared core logic only under
   `https://image.tmdb.org/t/p/` at fixed sizes (`w500`, `w342`), re-validated in
   the browser, rendered with `alt=""`, `referrerpolicy="no-referrer"`, and

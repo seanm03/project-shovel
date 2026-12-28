@@ -18,7 +18,7 @@ own film list. It contains two static pages:
   director, tagline, synopsis, runtime, and genres. Runtime and genre filters
   run in your browser over the metadata already loaded for matched films and
   make no new TMDb requests; aspect-ratio and release-availability filters are
-  not included.
+  not included and remain tabled for a possible future phase.
 
 Project Shovel is an independent, unofficial project inspired by Toolboxd. It
 is not affiliated with, endorsed by, or sponsored by Toolboxd, its author, or
@@ -47,9 +47,10 @@ fully usable.
 ### Optional TMDB metadata (BYOK on default GitHub Pages)
 
 TMDB posters, director, optional tagline, optional synopsis, and Runtime/Genres
-filters are optional. In the default GitHub Pages/WASM build they work only after you paste
-your own TMDB **API Read Access Token** into the Random Movie Picker or Group
-Watchlist Picker password field. To get one, sign in at themoviedb.org, open
+filters are optional. In the default GitHub Pages/WASM build they work only
+after you paste your own TMDB **API Read Access Token** into the Random Movie
+Picker or Group Watchlist Picker password field. To get one, sign in at
+themoviedb.org, open
 Account settings → API, agree to the TMDB terms, apply for a developer key
 (choose personal/non-commercial use), and copy the API Read Access Token (the
 v3 API Key is rejected); see
