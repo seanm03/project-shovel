@@ -328,6 +328,57 @@ describe('FakeCoreClient metadata support', () => {
     });
   });
 
+  it('treats title_contains: null as absent like core Filters', async () => {
+    const client = new FakeCoreClient();
+    const list = await client.listMetadataCandidates(smallWatchlist(), {
+      title_contains: null,
+    } as never);
+    expect(list.total_candidates).toBe(5);
+    await expect(
+      client.listMetadataCandidates(smallWatchlist(), { title_contains: 'first' } as never),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+  });
+
+  it('matches API items-mode validation for key bytes, C1 controls, and option check order', async () => {
+    const client = new FakeCoreClient({
+      metadata: { enabled: true, max_films: 1, batch_size: 1 },
+    });
+    const byteLength256 = 'a'.repeat(256);
+    await expect(
+      client.enrichMetadataItems([{ key: byteLength256, title: 'A', year: null }]),
+    ).resolves.toMatchObject({ total_candidates: 1 });
+
+    const overBytes = '€'.repeat(86);
+    expect(overBytes.length).toBeLessThanOrEqual(256);
+    await expect(
+      client.enrichMetadataItems([{ key: overBytes, title: 'A', year: null }]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+
+    await expect(
+      client.enrichMetadataItems([{ key: 'a\u0085b', title: 'A', year: null }]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.enrichMetadataItems([{ key: 'a\u009fb', title: 'A', year: null }]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.enrichMetadataItems([{ key: 'a\u007fb', title: 'A', year: null }]),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+
+    const twoItems = [
+      { key: 'a', title: 'A', year: null },
+      { key: 'b', title: 'B', year: null },
+    ];
+    await expect(
+      client.enrichMetadataItems(twoItems, { limit: 0 }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(
+      client.enrichMetadataItems(twoItems, { offset: -1 }),
+    ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
+    await expect(client.enrichMetadataItems(twoItems)).rejects.toMatchObject({
+      code: 'METADATA_LIMIT_EXCEEDED',
+    });
+  });
+
   it('lists candidates with CSV-native filters, dedupe/order, cap, and filter validation', async () => {
     const client = new FakeCoreClient();
     expect(client.tmdbMatcher).toBeUndefined();

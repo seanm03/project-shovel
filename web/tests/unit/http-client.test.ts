@@ -8,16 +8,20 @@ import {
   WasmCoreClient,
   type ParsedWatchlistSummary,
 } from '../../src/lib/core';
+import { serializeMetadataMap } from '../../src/lib/core/metadata-json';
 
 interface CapturedCall {
   url: string;
   init: RequestInit;
 }
 
-function responseFor(body: unknown, status = 200): Response {
+function responseFor(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: {
+      get: (name: string) => headers[name.toLowerCase()] ?? null,
+    },
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   } as Response;
 }
@@ -448,7 +452,85 @@ describe('HttpCoreClient', () => {
         { filename: 'a.csv', bytes: new Uint8Array([1]) },
         { keys: ['boxd:aa01'] },
       ),
-    ).rejects.toMatchObject({ code: 'RATE_LIMITED', message: 'Too many requests.' });
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      message: 'Too many requests.',
+      details: [],
+    });
+  });
+
+  it('serializes an omitted overview as null after tagline in the metadata map JSON', () => {
+    const withoutOverview = {
+      tmdb_id: 5,
+      runtime_minutes: 95,
+      genres: [{ id: 28, name: 'Action' }],
+      director: 'Director',
+      tagline: 'Tagline',
+    };
+    const withOverview = {
+      ...withoutOverview,
+      tmdb_id: 6,
+      overview: 'Kept synopsis.',
+    };
+    const serialized = serializeMetadataMap({
+      'boxd:bb02': withOverview,
+      'boxd:aa01': withoutOverview,
+    } as unknown as Parameters<typeof serializeMetadataMap>[0]);
+    expect(serialized).toBe(
+      '{"boxd:aa01":{"tmdb_id":5,"runtime_minutes":95,"genres":[{"id":28,"name":"Action"}],"director":"Director","tagline":"Tagline","overview":null,"poster_url":null,"poster_thumb_url":null},' +
+        '"boxd:bb02":{"tmdb_id":6,"runtime_minutes":95,"genres":[{"id":28,"name":"Action"}],"director":"Director","tagline":"Tagline","overview":"Kept synopsis.","poster_url":null,"poster_thumb_url":null}}',
+    );
+    expect(serialized.indexOf('"overview":null')).toBeLessThan(
+      serialized.indexOf('"poster_url":null'),
+    );
+  });
+
+  it('propagates the 429 Retry-After header into the CoreError retry_after detail', async () => {
+    const envelope = { error: { code: 'RATE_LIMITED', message: 'Too many requests.', details: [] } };
+    const secondsFetch = (async () => responseFor(envelope, 429, { 'retry-after': '12' })) as typeof fetch;
+    const secondsClient = new HttpCoreClient('', secondsFetch);
+    const secondsError = await secondsClient
+      .enrichMetadata({ filename: 'a.csv', bytes: new Uint8Array([1]) }, { keys: ['boxd:aa01'] })
+      .catch((error: unknown) => error);
+    expect(secondsError).toMatchObject({
+      code: 'RATE_LIMITED',
+      message: 'Too many requests.',
+      details: ['retry_after=12'],
+    });
+    expect(secondsError).toBeInstanceOf(CoreError);
+
+    const future = new Date(Date.now() + 30_000).toUTCString();
+    const dateFetch = (async () => responseFor(envelope, 429, { 'retry-after': future })) as typeof fetch;
+    const dateClient = new HttpCoreClient('', dateFetch);
+    const dateError = await dateClient
+      .enrichMetadata({ filename: 'a.csv', bytes: new Uint8Array([1]) }, { keys: ['boxd:aa01'] })
+      .catch((error: unknown) => error);
+    const detail = (dateError as CoreError).details.find((item) => item.startsWith('retry_after='));
+    const dateSeconds = Number(detail?.slice('retry_after='.length));
+    expect(dateSeconds).toBeGreaterThan(0);
+    expect(dateSeconds).toBeLessThanOrEqual(30);
+
+    // Non-429 errors never gain a retry detail, and servers that already send
+    // `retry_after=` in details are not duplicated.
+    const injectedFetch = (async () =>
+      responseFor(
+        {
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many requests.',
+            details: ['retry_after=5'],
+          },
+        },
+        429,
+        { 'retry-after': '9' },
+      )) as typeof fetch;
+    const injectedClient = new HttpCoreClient('', injectedFetch);
+    await expect(
+      injectedClient.enrichMetadata(
+        { filename: 'a.csv', bytes: new Uint8Array([1]) },
+        { keys: ['boxd:aa01'] },
+      ),
+    ).rejects.toMatchObject({ details: ['retry_after=5'] });
   });
 
   it('aborts and times out metadata enrichment without retrying', async () => {

@@ -785,4 +785,87 @@ describe('ByokMetadataTransport request observers', () => {
     await expect(transport.validateToken()).resolves.toEqual({ state: 'active' });
     expect(kinds).toEqual(['configuration', 'configuration']);
   });
+
+  it('rejects a declared content-length over the 512 KiB cap before reading the body', async () => {
+    const text = vi.fn(async () => '{}');
+    const cancel = vi.fn(async () => undefined);
+    const response = {
+      status: 200,
+      ok: true,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === 'content-length'
+            ? String(TMDB_MAX_RESPONSE_BYTES + 1)
+            : null,
+      },
+      body: { cancel, getReader: vi.fn() },
+      text,
+    } as unknown as Response;
+    const { fetchImpl } = makeFetch(() => response);
+    const transport = new ByokMetadataTransport({ matcher: defaultMatcher(), fetchImpl });
+    transport.setToken(TOKEN);
+    await expect(transport.validateToken()).resolves.toEqual({
+      state: 'transient',
+      code: 'METADATA_UNAVAILABLE',
+    });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(text).not.toHaveBeenCalled();
+  });
+
+  it('cancels a streamed body that crosses the 512 KiB cap without buffering it all', async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(0x20);
+    let pulls = 0;
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(chunk);
+        if (pulls > 20) {
+          controller.close();
+        }
+      },
+      cancel(reason) {
+        cancel(reason);
+      },
+    });
+    const text = vi.fn(async () => '{}');
+    const response = {
+      status: 200,
+      ok: true,
+      headers: { get: () => null },
+      body: stream,
+      text,
+    } as unknown as Response;
+    const { fetchImpl } = makeFetch(() => response);
+    const transport = new ByokMetadataTransport({ matcher: defaultMatcher(), fetchImpl });
+    transport.setToken(TOKEN);
+    await expect(transport.validateToken()).resolves.toEqual({
+      state: 'transient',
+      code: 'METADATA_UNAVAILABLE',
+    });
+    expect(text).not.toHaveBeenCalled();
+    // 512 KiB cap / 64 KiB chunks = 8 chunks, then the 9th crosses the cap.
+    expect(pulls).toBeLessThanOrEqual(10);
+  });
+
+  it('reads an under-cap streamed body to completion', async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"ok":'));
+        controller.enqueue(encoder.encode('true}'));
+        controller.close();
+      },
+    });
+    const response = {
+      status: 200,
+      ok: true,
+      headers: { get: () => null },
+      body: stream,
+    } as unknown as Response;
+    const { fetchImpl } = makeFetch(() => response);
+    const transport = new ByokMetadataTransport({ matcher: defaultMatcher(), fetchImpl });
+    transport.setToken(TOKEN);
+    await expect(transport.validateToken()).resolves.toEqual({ state: 'active' });
+  });
 });

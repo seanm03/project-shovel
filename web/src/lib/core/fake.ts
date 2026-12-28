@@ -51,6 +51,7 @@ import {
   type TmdbMatcher,
   type WatchlistFileInput,
 } from './client';
+import { utf8ByteLength } from './metadata-json';
 import { isCanonicalGenreId } from '../metadata/genres';
 
 const KNOWN_WRONG_COLUMNS = new Set([
@@ -582,7 +583,9 @@ function validateFilters(filters: Filters | undefined, hasMetadata: boolean): Va
       }
     }
   }
-  if ((filters as { title_contains?: unknown }).title_contains !== undefined) {
+  // Core `Filters` uses `Option<String>`, so serde treats `null` as absent.
+  const legacyTitle = (filters as { title_contains?: unknown }).title_contains;
+  if (legacyTitle !== undefined && legacyTitle !== null) {
     throw new CoreError(
       'INVALID_OPTIONS',
       'Invalid options: title_contains is no longer supported; remove the filter.',
@@ -930,8 +933,9 @@ export class FakeCoreClient implements CoreClient {
         !item ||
         typeof item.key !== 'string' ||
         item.key.length < 1 ||
-        item.key.length > 256 ||
-        /[\u0000-\u001F\u007F]/.test(item.key)
+        utf8ByteLength(item.key) > 256 ||
+        // Rust `char::is_control` covers C0, DEL, and C1 controls.
+        /[\u0000-\u001F\u007F-\u009F]/.test(item.key)
       ) {
         throw new CoreError(
           'INVALID_OPTIONS',
@@ -969,14 +973,8 @@ export class FakeCoreClient implements CoreClient {
         normalizedTitle: normalizeTitle(title),
       });
     }
-    const maxFilms = config.max_films ?? METADATA_MAX_CANDIDATES;
-    if (normalized.length > maxFilms) {
-      throw new CoreError(
-        'METADATA_LIMIT_EXCEEDED',
-        `Metadata enrichment is limited to ${maxFilms} candidate films; narrow the watchlist with CSV-native filters first.`,
-        [`limit=${maxFilms}`, `candidates=${normalized.length}`],
-      );
-    }
+    // API parity: option shape (`limit`, `offset`) is validated while parsing
+    // options, before the `max_films` limit is evaluated against the item list.
     if (
       request.limit !== undefined &&
       (!Number.isInteger(request.limit) || request.limit <= 0)
@@ -988,6 +986,14 @@ export class FakeCoreClient implements CoreClient {
       (!Number.isInteger(request.offset) || request.offset < 0)
     ) {
       throw new CoreError('INVALID_OPTIONS', 'Invalid options: offset must be a non-negative integer.');
+    }
+    const maxFilms = config.max_films ?? METADATA_MAX_CANDIDATES;
+    if (normalized.length > maxFilms) {
+      throw new CoreError(
+        'METADATA_LIMIT_EXCEEDED',
+        `Metadata enrichment is limited to ${maxFilms} candidate films; narrow the watchlist with CSV-native filters first.`,
+        [`limit=${maxFilms}`, `candidates=${normalized.length}`],
+      );
     }
     const batchSize = Math.max(1, config.batch_size ?? METADATA_BATCH_SIZE);
     const limit = Math.min(request.limit ?? batchSize, batchSize);

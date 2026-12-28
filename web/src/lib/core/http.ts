@@ -20,6 +20,7 @@ import {
   type WatchlistFileInput,
 } from './client';
 import { serializeMetadataMap } from './metadata-json';
+import { parseRetryAfterHeader } from './tmdb-request-meter';
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
 
@@ -145,7 +146,29 @@ export class HttpCoreClient implements CoreClient {
         parsed = null;
       }
       if (parsed && parsed.error) {
-        return decodeCoreResponse<T>(text);
+        try {
+          return decodeCoreResponse<T>(text);
+        } catch (error) {
+          // The API and governor 429 responses carry the delay only in the
+          // Retry-After header; surface it as a `retry_after=` detail so the
+          // shared retry countdown/blocking contract works in server mode too.
+          if (error instanceof CoreError && response.status === 429) {
+            const header = response.headers as { get?: (name: string) => string | null } | undefined;
+            const retryAfter = header?.get
+              ? parseRetryAfterHeader(header as { get(name: string): string | null }, Date.now())
+              : null;
+            if (
+              retryAfter !== null &&
+              !error.details.some((detail) => detail.startsWith('retry_after='))
+            ) {
+              throw new CoreError(error.code, error.message, [
+                ...error.details,
+                `retry_after=${retryAfter}`,
+              ]);
+            }
+          }
+          throw error;
+        }
       }
       if (!response.ok || parsed === null) {
         throw new CoreError('INTERNAL_ERROR', 'The API returned an error.');

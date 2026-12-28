@@ -124,6 +124,61 @@ function parseRetryAfter(value: string | null): number | undefined {
   return undefined;
 }
 
+/**
+ * Reads a response body up to `maxBytes` without buffering more than the cap:
+ * a declared `content-length` over the cap is rejected before reading, and a
+ * streamed body is cancelled as soon as it crosses the cap. Returns `null` when
+ * the body exceeds `maxBytes`.
+ */
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
+  const declared = response.headers?.get?.('content-length');
+  if (declared) {
+    const declaredBytes = Number(declared.trim());
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Cancelling a rejected response body is best-effort.
+      }
+      return null;
+    }
+  }
+  const body = response.body;
+  if (!body || typeof body.getReader !== 'function') {
+    const text = await response.text();
+    return utf8ByteLength(text) > maxBytes ? null : text;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (!value) {
+      continue;
+    }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        // Cancelling an oversized body is best-effort.
+      }
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(merged);
+}
+
 function blockedUrl(): never {
   throw new CoreError('METADATA_UNAVAILABLE', TMDB_BLOCKED_MESSAGE);
 }
@@ -354,13 +409,13 @@ export class ByokMetadataTransport {
       if (!response.ok) {
         return response.status >= 500 ? { kind: 'server' } : { kind: 'client' };
       }
-      let text: string;
+      let text: string | null;
       try {
-        text = await response.text();
+        text = await readBoundedText(response, TMDB_MAX_RESPONSE_BYTES);
       } catch {
         return failNetwork();
       }
-      if (utf8ByteLength(text) > TMDB_MAX_RESPONSE_BYTES) {
+      if (text === null) {
         return { kind: 'invalid' };
       }
       return { kind: 'ok', text };
