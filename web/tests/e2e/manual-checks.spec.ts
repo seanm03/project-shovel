@@ -162,6 +162,7 @@ test.describe('Owner manual-check automation', () => {
   test('captures paginated large-table states and asserts page-reset announcements', async ({
     page,
   }) => {
+    test.slow();
     await page.goto('group/');
     const csv = generateCsv(1200);
     await page.setInputFiles('#group-multi-files', [

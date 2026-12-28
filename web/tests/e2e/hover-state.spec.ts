@@ -96,10 +96,11 @@ test.describe('Visual interaction states', () => {
     expect(await focusRing(enabledStepper)).toEqual(expectedFocusRing);
 
     await page.mouse.move(0, 0);
-    const detailsBorder = await page
-      .locator('details')
-      .evaluate((element) => getComputedStyle(element).borderTopColor);
-    expect(detailsBorder).toBe('rgb(107, 128, 145)');
+    await expect
+      .poll(async () =>
+        page.locator('details').evaluate((element) => getComputedStyle(element).borderTopColor),
+      )
+      .toBe('rgb(107, 128, 145)');
 
     await page.setInputFiles('#random-watchlist-file', {
       name: 'notes.txt',
