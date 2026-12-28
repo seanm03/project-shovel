@@ -11,6 +11,7 @@
     variant = 'random',
     maxFilms = METADATA_MAX_CANDIDATES,
     remember = false,
+    sessionDisabled = false,
     rememberedUntil = null,
     rememberNotice = null,
     requestCount = 0,
@@ -19,6 +20,7 @@
     onClear,
     onRetry,
     onRemember,
+    onToggleSession,
   }: {
     keyState?: KeyState;
     error?: string | null;
@@ -26,6 +28,7 @@
     variant?: 'random' | 'group';
     maxFilms?: number;
     remember?: boolean;
+    sessionDisabled?: boolean;
     rememberedUntil?: number | null;
     rememberNotice?: string | null;
     requestCount?: number;
@@ -34,6 +37,7 @@
     onClear: () => void;
     onRetry: () => void;
     onRemember?: (checked: boolean) => void;
+    onToggleSession?: (disabled: boolean) => void;
   } = $props();
 
   let draft = $state('');
@@ -49,6 +53,10 @@
 
   function handleRememberChange(event: Event) {
     onRemember?.((event.currentTarget as HTMLInputElement).checked);
+  }
+
+  function handleSessionToggle(event: Event) {
+    onToggleSession?.((event.currentTarget as HTMLInputElement).checked);
   }
 
   function submit() {
@@ -119,6 +127,23 @@
       deletes it.
     {/if}
   </p>
+  {#if keyState === 'active' || sessionDisabled}
+    <label class="ps-check" for="tmdb-key-session-toggle">
+      <input
+        id="tmdb-key-session-toggle"
+        type="checkbox"
+        checked={sessionDisabled}
+        aria-describedby="tmdb-key-session-hint"
+        onchange={handleSessionToggle}
+      />
+      <span>Disable TMDB metadata for this session</span>
+    </label>
+    <p class="hint" id="tmdb-key-session-hint">
+      Turns off TMDB lookups, posters, and film details on this page until you turn it back on or
+      close the page. Your token stays active, and any saved copy is kept until Clear key or
+      unchecking "Remember this token on this device".
+    </p>
+  {/if}
   <p class="hint" id="tmdb-key-hint">
     {#if variant === 'group'}
       To use TMDB posters, director, tagline, and synopsis for shared films, enter your own TMDB API Read
@@ -164,6 +189,9 @@
     <p class="hint" id="tmdb-key-status">Validating TMDB token…</p>
   {:else if keyState === 'active'}
     <p class="hint" id="tmdb-key-status">TMDB token is active for this page session.</p>
+    {#if sessionDisabled}
+      <p class="hint" id="tmdb-key-session-status">TMDB metadata is disabled for this session.</p>
+    {/if}
   {:else if notice}
     <p class="hint" id="tmdb-key-notice">{notice}</p>
   {/if}
@@ -183,13 +211,15 @@
   <p id="tmdb-key-error" class="field-error" hidden={!error}>{error ?? ''}</p>
   <p class="hint" id="tmdb-key-disclosure" hidden={!infoOpen}>
     Your TMDB API Read Access Token stays in this page's memory unless you tick "Remember this
-    token on this device": then it is saved in this browser's local storage for up to 6 months and
-    deleted automatically at expiry or by Clear key. It is sent only to api.themoviedb.org in an
-    Authorization header — never logged or added to the URL. Any script running on this page (for
+    token on this device": then it is saved in this browser's local storage and expires after 6
+    months; an expired copy is deleted the next time this page opens. Clear key or unchecking the
+    box while the key is active deletes the saved copy immediately. It is sent only to
+    api.themoviedb.org in an Authorization header — never logged or added to the URL. Any script running on this page (for
     example through an XSS flaw) could read a token held in memory or browser storage, so use your
     own token and clear it when finished. Project Shovel counts TMDB requests made with this token
     in this browser to show a usage total and a warning near TMDB's rate limits; that count is saved
-    only with a remembered token. Once a token is accepted, TMDB metadata loads automatically:
+    only with a remembered token. Once a token is accepted, TMDB metadata loads automatically unless
+    you tick "Disable TMDB metadata for this session":
     {#if variant === 'group'}
       the titles and years of up to {maxFilms} matched shared films are sent to TMDB after a
       comparison; if more than {maxFilms} films match your threshold, no request is sent. Poster

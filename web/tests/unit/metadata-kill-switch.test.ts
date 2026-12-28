@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import RandomPage from '../../src/routes/random/RandomPage.svelte';
 import GroupPage from '../../src/routes/group/GroupPage.svelte';
+import AppShell from '../../src/lib/components/AppShell.svelte';
+import { byId, fixtureFile, selectFiles } from './helpers';
 import {
   FakeCoreClient,
   createMetadataRuntime,
@@ -46,8 +49,25 @@ const serverCapabilities = {
   },
 } as unknown as Capabilities;
 
+function metadataOffServerClient(): CoreClient {
+  const fake = new FakeCoreClient();
+  return {
+    runsLocally: false,
+    capabilities: async () => {
+      const caps = await fake.capabilities();
+      return { ...caps, metadata: undefined };
+    },
+    parseWatchlist: (input, signal) => fake.parseWatchlist(input, signal),
+    countEligible: (input, filters, signal) => fake.countEligible(input, filters, signal),
+    pickRandom: (input, options, signal) => fake.pickRandom(input, options, signal),
+    compareWatchlists: (participants, options, signal) =>
+      fake.compareWatchlists(participants, options, signal),
+  } as CoreClient;
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('metadata kill switch (VITE_METADATA_ENABLED)', () => {
@@ -104,5 +124,139 @@ describe('metadata kill switch (VITE_METADATA_ENABLED)', () => {
       );
     });
     expect(container.querySelector('#tmdb-key-panel')).toBeNull();
+  });
+
+  it('explains unavailable runtime/genre filters in Random when the server has metadata disabled', async () => {
+    const { container } = render(RandomPage, { props: { client: metadataOffServerClient() } });
+    await selectFiles(byId<HTMLInputElement>(container, 'random-watchlist-file'), [
+      fixtureFile('valid_small.csv', 'watchlist.csv'),
+    ]);
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-unavailable-notice')?.textContent).toContain(
+        'Runtime and genre filters require the optional metadata service, which is not enabled on this server.',
+      );
+    });
+    expect(container.querySelector('#metadata-disabled-notice')).toBeNull();
+    expect(container.querySelector('#runtime-min')).toBeNull();
+  });
+
+  it('explains unavailable runtime/genre filters in Group when the server has metadata disabled', async () => {
+    const { container } = render(GroupPage, { props: { client: metadataOffServerClient() } });
+    await selectFiles(byId<HTMLInputElement>(container, 'participant-file-1'), [
+      fixtureFile('group_alice.csv', 'watchlist-alice.csv'),
+    ]);
+    await selectFiles(byId<HTMLInputElement>(container, 'participant-file-2'), [
+      fixtureFile('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    const compare = byId<HTMLButtonElement>(container, 'compare-button');
+    await waitFor(() => {
+      expect(compare.disabled).toBe(false);
+    });
+    await fireEvent.click(compare);
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-unavailable-notice')?.textContent).toContain(
+        'Runtime and genre filters require the optional metadata service, which is not enabled on this server.',
+      );
+    });
+    expect(container.querySelector('#group-metadata-disabled-notice')).toBeNull();
+    expect(container.querySelector('#group-metadata-unavailable')?.textContent).toContain(
+      'not enabled on this server',
+    );
+    expect(container.querySelector('#runtime-min')).toBeNull();
+  });
+
+  it('renders kill-switch copy in the AppShell privacy strip and footer', () => {
+    vi.stubEnv('VITE_METADATA_ENABLED', 'false');
+    const children = createRawSnippet(() => ({ render: () => '<p>content</p>' }));
+    const disabled = render(AppShell, {
+      props: { client: byokClient(), current: 'random', children },
+    });
+    expect(disabled.container.textContent).toContain(METADATA_DISABLED_NOTICE);
+    expect(disabled.container.querySelector('.privacy-strip')?.textContent).toContain(
+      METADATA_DISABLED_NOTICE,
+    );
+    expect(disabled.container.querySelector('.site-footer')?.textContent).toContain(
+      METADATA_DISABLED_NOTICE,
+    );
+    expect(disabled.container.textContent).not.toContain('Optional TMDB metadata');
+    disabled.unmount();
+    vi.unstubAllEnvs();
+
+    const enabled = render(AppShell, {
+      props: { client: byokClient(), current: 'random', children },
+    });
+    expect(enabled.container.querySelector('.privacy-strip')?.textContent).toContain(
+      'Optional TMDB metadata',
+    );
+    expect(enabled.container.textContent).not.toContain(METADATA_DISABLED_NOTICE);
+  });
+
+  it('keeps Random upload, filters, and pick working with zero metadata requests when disabled', async () => {
+    vi.stubEnv('VITE_METADATA_ENABLED', 'false');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const client = new FakeCoreClient({ tmdbMatcher: stubMatcher });
+    const prepare = vi.spyOn(stubMatcher, 'prepareLookup');
+    const enrichItems = vi.spyOn(client, 'enrichMetadataItems');
+    const listCandidates = vi.spyOn(client, 'listMetadataCandidates');
+    const { container } = render(RandomPage, { props: { client } });
+
+    await selectFiles(byId<HTMLInputElement>(container, 'random-watchlist-file'), [
+      fixtureFile('valid_small.csv', 'watchlist.csv'),
+    ]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    expect(container.querySelectorAll('#metadata-disabled-notice')).toHaveLength(1);
+    expect(container.querySelector('#metadata-unavailable-notice')).toBeNull();
+    expect(container.querySelector('#runtime-min')).toBeNull();
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'pick-button'));
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(container.querySelector('.result-card #metadata-results-prompt')).toBeNull();
+    expect(container.querySelector('#metadata-results-status')).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(enrichItems).not.toHaveBeenCalled();
+    expect(listCandidates).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps Group compare, sorting, and filters working with zero metadata requests when disabled', async () => {
+    vi.stubEnv('VITE_METADATA_ENABLED', 'false');
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const client = new FakeCoreClient({ tmdbMatcher: stubMatcher });
+    const prepare = vi.spyOn(stubMatcher, 'prepareLookup');
+    const enrichItems = vi.spyOn(client, 'enrichMetadataItems');
+    const { container } = render(GroupPage, { props: { client } });
+
+    await selectFiles(byId<HTMLInputElement>(container, 'participant-file-1'), [
+      fixtureFile('group_alice.csv', 'watchlist-alice.csv'),
+    ]);
+    await selectFiles(byId<HTMLInputElement>(container, 'participant-file-2'), [
+      fixtureFile('group_bob.csv', 'watchlist-bob.csv'),
+    ]);
+    const compare = byId<HTMLButtonElement>(container, 'compare-button');
+    await waitFor(() => {
+      expect(compare.disabled).toBe(false);
+    });
+    await fireEvent.click(compare);
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+    expect(container.querySelectorAll('#group-metadata-disabled-notice')).toHaveLength(1);
+    expect(container.querySelector('#group-metadata-unavailable')).toBeNull();
+    expect(container.querySelector('#runtime-min')).toBeNull();
+    expect(container.querySelector('#group-metadata-status')).toBeNull();
+
+    const sortButton = container.querySelector<HTMLButtonElement>('table th button');
+    expect(sortButton).not.toBeNull();
+    await fireEvent.click(sortButton!);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(enrichItems).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

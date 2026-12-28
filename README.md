@@ -60,10 +60,13 @@ v3 API Key is rejected); see
   `https://api.themoviedb.org` as an `Authorization: Bearer` header (never an
   `api_key` query parameter). Tick **Remember this token on this device** to opt
   in to saving it in this browser's local storage together with a count of
-  TMDb requests made with it; the saved token is deleted automatically after 6
-  months, when you choose **Clear key**, or when you uncheck the box while it is
-  active. The input clears on submit, and **Clear key** wipes the in-memory
-  token, metadata state, saved copy, and request count. The full storage and
+  TMDb requests made with it; the saved token expires after 6 months (an
+  expired copy is deleted the next time this page opens), when you choose
+  **Clear key**, or when you uncheck the box while it is active. The input clears on submit, and **Clear key** wipes the in-memory
+  token, metadata state, saved copy, and request count. After a token is
+  active, **Disable TMDB metadata for this session** drops metadata from the
+  page and stops lookups without clearing the active token or its saved copy;
+  untick it to resume. The full storage and
   transmission disclosure is available from the **?** button beside **Use TMDB
   token**. Project Shovel provides no TMDB credential; the token is tied to
   your own TMDB account and rate limit. Any script running on the page (for
@@ -102,13 +105,19 @@ v3 API Key is rejected); see
   or use fewer watchlists) directly to TMDb. Posters, director, non-empty
   taglines, and non-empty synopses render on shared rows while thresholds,
   sorting, pagination, and the five-column CSV export columns stay unchanged.
+  Each row's synopsis sits behind a native collapsed **Synopsis** disclosure
+  so dense tables stay compact; expanding it adds no request. Monogram
+  thresholds use the unfiltered match count, so applying filters never flips
+  rows between posters and monograms.
   After enrichment, the Group page filters matched rows client-side by CSV year
   range/known-year and, when metadata is complete, by inclusive runtime range
   and selected genres (OR within genres, AND across categories); changing
   filters makes no new TMDb requests, missing metadata is excluded only while a
-  constraint is active, and runtime/genre filters are unavailable above the
-  250-matched-film limit or until loading completes. The CSV export reflects the
-  filtered rows in the current sort order.
+  constraint is active, runtime/genre controls stay disabled above the
+  250-matched-film limit or until loading completes, and retained runtime/genre
+  selections after a metadata error can be cleared with **Clear runtime and
+  genre filters**. The CSV export reflects the filtered rows in the current sort
+  order.
 * **Memory-only metadata and no logging.** Metadata lives only in memory for
   the current page/watchlist and is cleared on file change, Clear key, or
   unmount; no TMDb metadata is persisted. There is no shared cache or database,

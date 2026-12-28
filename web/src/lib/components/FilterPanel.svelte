@@ -27,6 +27,7 @@
     metadataNotice?: string | null;
     onmetadataRetry?: () => void;
     metadataUnavailableMessage?: string | null;
+    onclearMetadataSelection?: () => void;
     metadataComplete?: boolean;
     metadataMatchSummary?: MetadataEnrichSummary | null;
     metadataMatchLabel?: 'candidate' | 'matched';
@@ -65,6 +66,7 @@
     metadataNotice = null,
     onmetadataRetry,
     metadataUnavailableMessage = null,
+    onclearMetadataSelection,
     metadataComplete = false,
     metadataMatchSummary = null,
     metadataMatchLabel = 'candidate',
@@ -81,6 +83,12 @@
   }: FilterPanelProps = $props();
 
   let genresTrigger: HTMLButtonElement | undefined = $state();
+
+  const hasRuntimeGenreSelection = $derived(
+    String(runtimeMin ?? '').trim() !== '' ||
+      String(runtimeMax ?? '').trim() !== '' ||
+      selectedGenres.length > 0,
+  );
 
   function fieldError(id: string): string | undefined {
     return filterErrors.find((error) => error.id === id)?.text;
@@ -329,6 +337,16 @@
 
     {#if !runtimeEnabled && metadataUnavailableMessage}
       <p class="hint" id="metadata-filter-unavailable">{metadataUnavailableMessage}</p>
+    {/if}
+    {#if !runtimeEnabled && hasRuntimeGenreSelection && onclearMetadataSelection}
+      <div class="actions">
+        <button
+          type="button"
+          class="secondary"
+          id="clear-metadata-filters-button"
+          onclick={onclearMetadataSelection}>Clear runtime and genre filters</button
+        >
+      </div>
     {/if}
     {#if metadataComplete && metadataMatchSummary}
       <p class="hint" id="metadata-match-summary">

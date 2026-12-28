@@ -184,11 +184,15 @@ mode. When metadata is active:
   clear, debounce, and re-run enrichment while preserving pending selections and blocking
   Pick until the candidate set is complete. Runtime and genre filters unlock only after
   candidates are enriched; the match summary shows matched, ambiguous, year mismatch,
-  unmatched, and error counts. Enrichment is progressive and cancellable, resumes from the
-  next offset on retry, and clears runtime/genre selections when a failure or narrowing
-  invalidates the candidate metadata. Above 250 candidates the API returns 422
-  `METADATA_LIMIT_EXCEEDED` and the UI clears selections and asks the user to narrow
-  filters.
+  unmatched, and error counts. Enrichment is progressive and cancellable and resumes from the
+  next offset on retry. When a failure or narrowing leaves the candidate metadata
+  incomplete, the pending runtime/genre selections are retained with their controls
+  disabled, Pick is blocked, and a **Clear runtime and genre filters** control resets
+  them without waiting for retry. Above 250 candidates no candidate request is sent and
+  the UI keeps the selection visible with the same clear control and asks the user to
+  narrow filters. Status-region filter summaries only replace unrelated announcements
+  (token validation, token accepted, request-rate warnings) when the summary itself
+  changes.
 * **Automatic Group match enrichment** (Group Watchlist Picker results): after a
   successful comparison with at least one match, matched shared film titles and years
   (using stable core dedupe keys) are sent through the same-origin items mode of
@@ -196,8 +200,10 @@ mode. When metadata is active:
   paged in batches of `API_METADATA_BATCH_SIZE` (25 by default); above 250 matches no
   request is sent and the UI asks the user to raise the threshold or use fewer
   watchlists. Posters (thumbnail size), director, tagline, and synopsis render on shared rows
-  while thresholds, sorting, pagination, monograms, and the five-column export schema stay
-  unchanged. After enrichment, the Group page filters matched rows client-side by CSV year
+  while thresholds, sorting, pagination, monograms (threshold evaluated on the unfiltered
+  match count), and the five-column export schema stay unchanged. Group rows keep the
+  synopsis behind a native collapsed `Synopsis` disclosure. After enrichment, the Group
+  page filters matched rows client-side by CSV year
   range/known-year and, once metadata completes, by inclusive runtime range and selected
   genres (OR within genres, AND across categories). Filter edits make no API or TMDb
   requests, missing metadata is excluded only while a constraint is active, runtime/genre

@@ -26,6 +26,8 @@ export interface ParsedMetadataFilters {
   hasRuntime: boolean;
   hasGenre: boolean;
   hasActive: boolean;
+  /** Any populated filter input, including invalid values (drives Reset reachability). */
+  hasInput: boolean;
 }
 
 export function parseYearField(raw: string | number | null | undefined): number | null | 'invalid' {
@@ -124,6 +126,15 @@ export function parseMetadataFilters(values: MetadataFilterValues): ParsedMetada
 
   const genres = [...new Set(values.genres)].sort((a, b) => a - b);
   const hasGenre = genres.length > 0;
+  const hasText = (value: string | number | null | undefined): boolean =>
+    value !== null && value !== undefined && String(value).trim() !== '';
+  const hasInput =
+    requireKnownYear ||
+    hasText(values.yearFrom) ||
+    hasText(values.yearTo) ||
+    hasText(values.runtimeMin) ||
+    hasText(values.runtimeMax) ||
+    values.genres.length > 0;
 
   return {
     yearFrom,
@@ -137,6 +148,7 @@ export function parseMetadataFilters(values: MetadataFilterValues): ParsedMetada
     hasRuntime,
     hasGenre,
     hasActive: hasYear || hasRuntime || hasGenre,
+    hasInput,
   };
 }
 

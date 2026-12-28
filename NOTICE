@@ -35,8 +35,9 @@ Optional runtime TMDB lookups:
   from the browser to the allowlisted TMDB v3 API endpoints
   (https://api.themoviedb.org). If the visitor opts in to remember the token on
   this device, it is saved in this browser's local storage with a count of TMDb
-  requests made with it, and is deleted automatically after 6 months, by Clear
-  key, or when the remember option is unchecked while active. With an active key, picked film titles/years
+  requests made with it, and expires after 6 months (an expired copy is deleted
+  the next time the page opens), by Clear key, or when the remember option is
+  unchecked while active. With an active key, picked film titles/years
   (1-10) are sent automatically, Runtime/Genres lazily enrich up to 250
   candidate titles/years, and Group matches send up to 250 matched shared film
   titles/years after a comparison; poster images load from the TMDB CDN

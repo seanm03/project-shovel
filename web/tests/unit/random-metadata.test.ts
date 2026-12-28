@@ -561,9 +561,13 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     });
     const overview = container.querySelector('.result-card__overview');
     const tagline = container.querySelector('.result-card__tagline');
+    expect(overview).not.toBeNull();
+    expect(overview?.getAttribute('dir')).toBe('auto');
+    const overviewLabel = overview?.querySelector('.visually-hidden');
+    expect(overviewLabel?.textContent).toBe('Synopsis: ');
+    expect(overview?.firstElementChild).toBe(overviewLabel);
     expect(overview?.textContent).toContain('Synopsis:');
     expect(overview?.textContent).toContain('A memorable synopsis.');
-    expect(overview).not.toBeNull();
     expect(tagline).not.toBeNull();
     expect(
       tagline!.compareDocumentPosition(overview!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1315,6 +1319,54 @@ describe('RandomPage server/HTTP metadata mode', () => {
     expect(container.querySelector('.results script')).toBeNull();
   });
 
+  it('surfaces a server-mode 429 Retry-After on results enrichment and blocks Retry', async () => {
+    const { client, recording } = createServerHarness();
+    const enrichSpy = vi
+      .spyOn(recording, 'enrichMetadata')
+      .mockRejectedValue(new CoreError('RATE_LIMITED', 'Too many requests.', ['retry_after=2']));
+    const { input, pickButton, container } = renderPage(client);
+    await waitForServerMetadata(container);
+    await loadSmall(input(), container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#results-metadata-notice')?.textContent).toContain(
+        'Try again in 2 second(s).',
+      );
+    });
+    const callsAfterFailure = enrichSpy.mock.calls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'results-metadata-retry'));
+    await delay(20);
+    expect(enrichSpy).toHaveBeenCalledTimes(callsAfterFailure);
+    expect(container.querySelector('#results-metadata-notice')?.textContent).toContain(
+      'Try again in',
+    );
+  });
+
+  it('surfaces a server-mode 429 Retry-After on candidate enrichment and blocks Retry', async () => {
+    const { client, recording } = createServerHarness();
+    const enrichSpy = vi
+      .spyOn(recording, 'enrichMetadata')
+      .mockRejectedValue(new CoreError('RATE_LIMITED', 'Too many requests.', ['retry_after=2']));
+    const { input, container } = renderPage(client);
+    await waitForServerMetadata(container);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '95');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+        'Try again in 2 second(s).',
+      );
+    });
+    const callsAfterFailure = enrichSpy.mock.calls.length;
+    expect(callsAfterFailure).toBe(1);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
+    await delay(20);
+    expect(enrichSpy).toHaveBeenCalledTimes(callsAfterFailure);
+    expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+      'Try again in',
+    );
+  });
+
   it('auto-enriches candidates on the first Runtime/Genres change and filters with runtime/genres', async () => {
     const { client, recording } = createServerHarness({
       batch_size: 2,
@@ -1920,3 +1972,216 @@ describe('RandomPage BYOK remembered token and request counter', () => {
     expect(container.querySelector('#tmdb-key-request-count')?.textContent).toContain('2');
   });
 });
+
+describe('RandomPage status-region and metadata-error recovery regressions', () => {
+  it('does not let an unchanged filter summary overwrite "Validating TMDB token…"', async () => {
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    let delayConfiguration = false;
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (delayConfiguration && String(input) === TMDB_CONFIGURATION_URL) {
+        await delay(300);
+      }
+      return fetchMock.fetchImpl(input, init);
+    }) as typeof fetch;
+    vi.stubGlobal('fetch', fetchImpl);
+    const { input, container } = renderPage(new RecordingByokClient());
+    await loadSmall(input(), container);
+    await activateByokKey(container);
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
+    });
+    delayConfiguration = true;
+    await activateByokKeyExpectValidation(container);
+    await delay(200);
+    expect(screen.getByRole('status').textContent).toContain('Validating TMDB token…');
+    expect(screen.getByRole('status').textContent).not.toContain('match your filters');
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
+    });
+  });
+
+  it('keeps the TMDB request-rate warning during candidate batches', async () => {
+    const fetchMock = createByokFetch({ entries: {} });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(new RecordingByokClient());
+    await selectFiles(input(), [makeFile('watchlist.csv', new TextEncoder().encode(generateCsv(35)))]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 35 film(s)');
+    });
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('High request rate');
+    });
+    const warningText = screen.getByRole('status').textContent;
+    await delay(400);
+    expect(screen.getByRole('status').textContent).toBe(warningText);
+  });
+
+  it('ignores an in-flight filter count after Clear key so the cleared announcement survives', async () => {
+    class DeferredCountClient extends RecordingByokClient {
+      pendingResolve: (() => void) | null = null;
+      private deferOnce = true;
+
+      override async countEligible(
+        input: WatchlistFileInput,
+        filters?: Filters,
+        signal?: AbortSignal,
+        metadata?: Record<string, FilmMetadata>,
+      ): Promise<number> {
+        if (this.deferOnce && filters?.year_from !== undefined) {
+          this.deferOnce = false;
+          await new Promise<void>((resolve) => {
+            this.pendingResolve = resolve;
+          });
+        }
+        return super.countEligible(input, filters, signal, metadata);
+      }
+    }
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries() }).fetchImpl);
+    const client = new DeferredCountClient();
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
+    await waitFor(() => {
+      expect(client.pendingResolve).not.toBeNull();
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
+    });
+    client.pendingResolve?.();
+    await delay(300);
+    expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
+    expect(screen.getByRole('status').textContent).not.toContain('match your filters');
+  });
+
+  it('offers a reachable clear control for retained Runtime/Genres after a metadata error', async () => {
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries(), searchStatus: 503 }).fetchImpl);
+    const { input, pickButton, container } = renderPage(new RecordingByokClient());
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-enrich-notice')?.textContent).toContain(
+        'could not be reached',
+      );
+    });
+    expect(pickButton().disabled).toBe(true);
+    const clear = byId<HTMLButtonElement>(container, 'clear-metadata-filters-button');
+    await fireEvent.click(clear);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(container.querySelector('#clear-metadata-filters-button')).toBeNull();
+    expect(pickButton().disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('Runtime and genre filters cleared.');
+  });
+
+  it('turns TMDB metadata off and back on for the session without clearing the active token', async () => {
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-session-toggle')).not.toBeNull();
+    });
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+    });
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-session-toggle'));
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-results-session-off')).not.toBeNull();
+    });
+    expect(container.querySelector('.result-card .film-poster__image')).toBeNull();
+    expect(container.querySelector('.result-card__director')).toBeNull();
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
+    expect(container.querySelector('#tmdb-key-session-status')?.textContent).toContain(
+      'disabled for this session',
+    );
+    expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
+      'turned off for this session',
+    );
+    expect(screen.getByRole('status').textContent).toContain('turned off for this session');
+    expect(container.querySelector('#metadata-results-prompt')).toBeNull();
+
+    const callsWhileOff = fetchMock.calls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(client.pickCalls.length).toBeGreaterThanOrEqual(2);
+    });
+    await delay(150);
+    expect(fetchMock.calls).toHaveLength(callsWhileOff);
+    expect(container.querySelector('.result-card .film-poster__image')).toBeNull();
+
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-session-toggle'));
+    await waitFor(() => {
+      expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+    });
+    expect(container.querySelector('#tmdb-key-session-status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('turned back on for this session');
+    expect(fetchMock.calls.length).toBeGreaterThan(callsWhileOff);
+  });
+
+  it('announces a remember save failure in the status region without losing the active token', async () => {
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries() }).fetchImpl);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { input, container } = renderPage(new RecordingByokClient());
+    await loadSmall(input(), container);
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-remember'));
+    await activateByokKey(container);
+    const notice = byId<HTMLElement>(container, 'tmdb-key-remember-notice').textContent ?? '';
+    expect(notice).toContain('could not be saved in this browser');
+    expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
+    expect(screen.getByRole('status').textContent).toContain('could not be saved in this browser');
+    expect(loadStoredTmdbSession()).toBeNull();
+    setItem.mockRestore();
+  });
+
+  it('resets candidate wants after zero-match cleanup so later year edits do not auto-enrich', async () => {
+    const client = new RecordingByokClient();
+    const entries = Object.fromEntries(
+      Object.keys(allEntries()).map((title) => [title, { status: 'unmatched' as const }]),
+    );
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
+        'No candidate films matched metadata',
+      );
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    const callsAfterZero = fetchMock.calls.length;
+    const candidateCallsAfterZero = client.candidateCalls.length;
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
+    await delay(400);
+    expect(fetchMock.calls).toHaveLength(callsAfterZero);
+    expect(client.candidateCalls).toHaveLength(candidateCallsAfterZero);
+  });
+});
+
+async function activateByokKeyExpectValidation(container: HTMLElement, token = TOKEN) {
+  const input = byId<HTMLInputElement>(container, 'tmdb-key-input');
+  await fireEvent.input(input, { target: { value: token } });
+  await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+  await waitFor(() => {
+    expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('Validating');
+  });
+}

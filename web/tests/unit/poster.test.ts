@@ -233,4 +233,51 @@ describe('FilmMonogram', () => {
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1000);
     expect(container.querySelector('.ps-pagination')).toBeNull();
   });
+
+  it('uses totalCount rather than filtered rows for the monogram threshold', () => {
+    const filtered = Array.from({ length: 3 }, (_, index) => ({
+      title: `Film ${index}`,
+      year: 2000,
+      letterboxd_uri: null,
+      overlap_count: 2,
+      participants: ['Alice', 'Bob'],
+      originalIndex: index,
+    }));
+    const above = render(ResultsTable, {
+      props: {
+        matches: filtered,
+        totalCount: 1001,
+        threshold: 2,
+        participantCount: 2,
+        sortKey: 'overlap',
+        sortDir: 'descending',
+        ontoggle: () => {},
+      },
+    });
+    expect(above.container.querySelectorAll('.film-monogram')).toHaveLength(3);
+    expect(above.container.querySelectorAll('.film-poster')).toHaveLength(0);
+    above.unmount();
+
+    const large = Array.from({ length: 1001 }, (_, index) => ({
+      title: `Film ${index}`,
+      year: 2000,
+      letterboxd_uri: null,
+      overlap_count: 2,
+      participants: ['Alice', 'Bob'],
+      originalIndex: index,
+    }));
+    const below = render(ResultsTable, {
+      props: {
+        matches: large,
+        totalCount: 1000,
+        threshold: 2,
+        participantCount: 2,
+        sortKey: 'overlap',
+        sortDir: 'descending',
+        ontoggle: () => {},
+      },
+    });
+    expect(below.container.querySelectorAll('.film-monogram')).toHaveLength(0);
+    expect(below.container.querySelectorAll('.film-poster')).toHaveLength(500);
+  });
 });

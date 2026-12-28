@@ -10,8 +10,8 @@
   import ResultsTable from '../../lib/components/ResultsTable.svelte';
   import StatusRegion from '../../lib/components/StatusRegion.svelte';
   import TmdbKeyPanel from '../../lib/components/TmdbKeyPanel.svelte';
+  import { createByokKeySession } from '../../lib/byok/byok-key-session.svelte';
   import {
-    ByokMetadataTransport,
     CoreError,
     DEFAULT_THRESHOLD,
     MAX_FILES_GROUP,
@@ -20,20 +20,13 @@
     METADATA_BATCH_SIZE,
     METADATA_MAX_CANDIDATES,
     MIN_FILES_GROUP,
-    TMDB_AUTH_FAILED_MESSAGE,
     TMDB_RATE_LIMITED_LEAD,
-    TmdbRequestMeter,
     addMetadataSummaries,
     byokMetadataCapabilities,
-    clearStoredTmdbSession,
     createCoreClient,
     createMetadataRuntime,
     emptyMetadataSummary,
     fileToBytes,
-    loadStoredTmdbSession,
-    normalizeTokenInput,
-    saveStoredTmdbSession,
-    updateStoredTmdbRequestCount,
     unicodeLower,
     type Capabilities,
     type CoreClient,
@@ -93,20 +86,14 @@
       filterNoticeTimer = null;
     }
     compareController?.abort();
-    keyToken += 1;
-    keyController?.abort();
-    keyController = null;
+    keySession.dispose();
     abortGroupMetadata();
-    metadataTransport?.clearToken();
-    metadataTransport = null;
-    requestMeter?.dispose();
-    requestMeter = null;
     client.dispose?.();
   });
 
   onMount(() => {
     if (isByokMetadata) {
-      restoreRememberedToken();
+      keySession.restoreRememberedToken();
     }
     let cancelled = false;
     void (async () => {
@@ -162,24 +149,54 @@
   let genresOpen = $state(false);
   let pendingFilterNotice = $state<string | null>(null);
   let filterNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastFilterStatus: string | null = null;
 
   let serverCapabilities = $state<Capabilities | undefined>(undefined);
   let metadataCapabilityLoaded = $state(false);
-  let keyState = $state<'idle' | 'validating' | 'active' | 'invalid' | 'transient'>('idle');
-  let keyError = $state<string | null>(null);
-  let keyNotice = $state<string | null>(null);
-  let keyToken = 0;
-  let keyController: AbortController | null = null;
-  let metadataTransport: ByokMetadataTransport | null = null;
-  let rememberToken = $state(false);
-  let rememberedUntil = $state<number | null>(null);
-  let rememberNotice = $state<string | null>(null);
-  let tmdbRequestCount = $state(0);
-  let tmdbRequestWarning = $state<string | null>(null);
-  let requestMeter: TmdbRequestMeter | null = null;
-  let pendingToken: string | null = null;
-  let pendingRemember = false;
-  let pendingSavedAt: number | null = null;
+  const keySession = createByokKeySession({
+    enabled: () => isByokMetadata,
+    matcher: () => client.tmdbMatcher,
+    acceptedMessage:
+      'TMDB token accepted. TMDB posters, director, tagline, and synopsis are now available for shared films on this page.',
+    onStatus: (message) => {
+      statusMessage = message;
+    },
+    onKeyError: (message) => {
+      errors =
+        message === null
+          ? errors.filter((error) => error.id !== 'tmdb-key-input')
+          : [{ id: 'tmdb-key-input', text: message }];
+    },
+    onBeforeTokenCheck: () => {
+      clearRuntimeGenreSelection();
+      clearGroupMetadata();
+    },
+    onRetryValidation: () => {
+      clearRuntimeGenreSelection();
+    },
+    onCleared: () => {
+      clearRuntimeGenreSelection();
+      clearGroupMetadata();
+    },
+    onAuthFailure: () => {
+      clearRuntimeGenreSelection();
+      clearGroupMetadata();
+    },
+    onAccepted: () => {
+      if (output && output.match_count > 0) {
+        startGroupEnrichment(output);
+      }
+    },
+  });
+  const keyState = $derived(keySession.keyState);
+  const keyError = $derived(keySession.keyError);
+  const keyNotice = $derived(keySession.keyNotice);
+  const rememberToken = $derived(keySession.rememberToken);
+  const metadataDisabled = $derived(keySession.sessionDisabled);
+  const rememberedUntil = $derived(keySession.rememberedUntil);
+  const rememberNotice = $derived(keySession.rememberNotice);
+  const tmdbRequestCount = $derived(keySession.requestCount);
+  const tmdbRequestWarning = $derived(keySession.requestWarning);
   let groupMetadata = $state<MetadataMap>({});
   let groupMetadataStatus = $state<
     'idle' | 'loading' | 'complete' | 'partial' | 'error' | 'cancelled' | 'limit'
@@ -201,7 +218,7 @@
   const metadataBuildDisabled = !isMetadataFeatureEnabled();
   const metadataCapability = $derived<MetadataCapabilities | undefined>(
     metadataMode === 'byok'
-      ? byokMetadataCapabilities(keyState === 'active')
+      ? byokMetadataCapabilities(keyState === 'active' && !metadataDisabled)
       : metadataRuntime.capabilities,
   );
   const metadataEnabled = $derived(metadataCapability?.enabled === true);
@@ -215,7 +232,7 @@
 
   const heroSubtitle = $derived(
     client.runsLocally
-      ? 'Upload two to ten watchlist CSV files exported from Letterboxd. Everything is compared in your browser; nothing is uploaded or stored.'
+      ? 'Upload two to ten watchlist CSV files exported from Letterboxd. Everything is compared in your browser; your watchlist files are never uploaded. An optional TMDB token can be saved in this browser.'
       : 'Upload two to ten watchlist CSV files exported from Letterboxd. The files are compared by the application.',
   );
   const unconfirmedRenamed = $derived(
@@ -341,11 +358,21 @@
       ? 'Runtime and genre filters use TMDB metadata already loaded for the matched shared films; changing filters makes no new TMDb requests.'
       : null,
   );
+  // The build-disabled hint (`#group-metadata-disabled-notice`) is the single notice surface
+  // in that mode; the fallback only explains an HTTP server without metadata enabled.
+  const groupFilterFallbackNotice = $derived(
+    !metadataBuildDisabled && metadataUnavailableNotice
+      ? 'Runtime and genre filters require the optional metadata service, which is not enabled on this server.'
+      : null,
+  );
   const groupFilterUnavailable = $derived.by(() => {
     if (runtimeGenreReady) {
       return null;
     }
     if (!metadataEnabled) {
+      if (isByokMetadata && metadataDisabled) {
+        return 'TMDB metadata is turned off for this session. Turn it back on in the TMDB key panel to use runtime and genre filters.';
+      }
       if (isByokMetadata && keyState === 'validating') {
         return 'Verifying your TMDB token before runtime and genre filters become available.';
       }
@@ -383,56 +410,11 @@
     return errors.find((error) => error.id === id)?.text;
   }
 
-  function ensureRequestMeter(initialCount?: number): TmdbRequestMeter {
-    if (!requestMeter) {
-      requestMeter = new TmdbRequestMeter({
-        initialCount: initialCount ?? tmdbRequestCount,
-        onChange: (state) => {
-          tmdbRequestCount = state.count;
-          tmdbRequestWarning = state.warning?.message ?? null;
-        },
-        onCountPersist: (count) => {
-          updateStoredTmdbRequestCount(count);
-        },
-        onAnnounce: (message) => {
-          statusMessage = message;
-        },
-      });
-      tmdbRequestCount = requestMeter.count;
-    }
-    return requestMeter;
-  }
-
-  function ensureByokTransport(): ByokMetadataTransport | null {
-    if (metadataMode !== 'byok' || !client.tmdbMatcher) {
-      return null;
-    }
-    if (!metadataTransport) {
-      metadataTransport = new ByokMetadataTransport({
-        matcher: client.tmdbMatcher,
-        onRequest: () => {
-          ensureRequestMeter().handleRequest();
-        },
-        onResponse: (event) => {
-          ensureRequestMeter().handleResponse(event);
-        },
-      });
-    }
-    return metadataTransport;
-  }
-
-  function resetRememberedSessionState(): void {
-    clearStoredTmdbSession();
-    requestMeter?.reset(0);
-    rememberedUntil = null;
-    rememberNotice = null;
-    pendingToken = null;
-    pendingRemember = false;
-    pendingSavedAt = null;
-  }
-
   function metadataActiveNow(): boolean {
-    return metadataMode === 'server' || (metadataMode === 'byok' && keyState === 'active');
+    return (
+      metadataMode === 'server' ||
+      (metadataMode === 'byok' && keyState === 'active' && !metadataDisabled)
+    );
   }
 
   function abortGroupMetadata() {
@@ -495,7 +477,7 @@
 
   function failGroupMetadata(error: unknown, offset: number) {
     if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-      handleMetadataAuthFailure();
+      keySession.handleMetadataAuthFailure();
       return;
     }
     groupMetadataProcessed = offset;
@@ -518,7 +500,7 @@
     controller: AbortController,
     startOffset: number,
   ) {
-    const transport = ensureByokTransport();
+    const transport = keySession.ensureByokTransport();
     if (!transport) {
       failGroupMetadata(
         new CoreError('METADATA_UNAVAILABLE', 'TMDB metadata is unavailable.'),
@@ -545,7 +527,7 @@
             return;
           }
           if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-            handleMetadataAuthFailure();
+            keySession.handleMetadataAuthFailure();
             return;
           }
           failGroupMetadata(error, index);
@@ -586,7 +568,7 @@
         return;
       }
       if (error instanceof CoreError && error.code === 'METADATA_AUTH_FAILED') {
-        handleMetadataAuthFailure();
+        keySession.handleMetadataAuthFailure();
         return;
       }
       failGroupMetadata(error, index);
@@ -732,269 +714,24 @@
     void runGroupMetadataEnrichment(groupMetadataResumeOffset);
   }
 
-  function handleMetadataAuthFailure() {
-    keyToken += 1;
-    keyController?.abort();
-    keyController = null;
-    metadataTransport?.clearToken();
-    resetRememberedSessionState();
-    rememberToken = false;
+  // Per-session pause: drops loaded metadata and stops lookups while keeping
+  // the active (and optionally remembered) token intact.
+  function handleMetadataSessionToggle(disabled: boolean) {
+    if (!isByokMetadata) {
+      return;
+    }
+    keySession.setSessionDisabled(disabled);
     clearRuntimeGenreSelection();
     clearGroupMetadata();
-    keyState = 'invalid';
-    keyError = TMDB_AUTH_FAILED_MESSAGE;
-    keyNotice = null;
-    errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
-    statusMessage = 'TMDB metadata is now off because the token was rejected.';
-  }
-
-  function tokenInputError(code: 'EMPTY' | 'INVALID' | 'TOO_LONG'): string {
-    if (code === 'EMPTY') {
-      return 'Enter your TMDB API Read Access Token.';
-    }
-    if (code === 'TOO_LONG') {
-      return 'That value is too long to be a TMDB API Read Access Token. Paste only the token.';
-    }
-    return 'That value contains characters that cannot be part of a TMDB API Read Access Token.';
-  }
-
-  async function validateKey(
-    tokenValue: number,
-    controller: AbortController,
-    restored = false,
-  ) {
-    const transport = ensureByokTransport();
-    if (!transport) {
+    if (disabled) {
+      statusMessage =
+        'TMDB metadata is turned off for this session. Your token stays active until you clear it.';
       return;
     }
-    try {
-      const result = await transport.validateToken(controller.signal);
-      if (tokenValue !== keyToken || controller.signal.aborted) {
-        return;
-      }
-      keyController = null;
-      if (result.state === 'active') {
-        keyState = 'active';
-        keyError = null;
-        keyNotice = null;
-        errors = errors.filter((error) => error.id !== 'tmdb-key-input');
-        if (pendingRemember && pendingToken) {
-          const saved = saveStoredTmdbSession(pendingToken, {
-            savedAt: pendingSavedAt ?? Date.now(),
-            requestCount: requestMeter?.count ?? tmdbRequestCount,
-          });
-          if (saved.ok) {
-            rememberedUntil = saved.session.expiresAt;
-            rememberToken = true;
-            rememberNotice = null;
-          } else {
-            clearStoredTmdbSession();
-            rememberedUntil = null;
-            rememberToken = false;
-            rememberNotice =
-              saved.reason === 'expired'
-                ? 'The saved TMDB token expired and was not restored. Enter a new token to continue.'
-                : 'TMDB token accepted, but it could not be saved in this browser (storage is full or unavailable). It stays active for this page session only.';
-          }
-        } else {
-          clearStoredTmdbSession();
-          rememberedUntil = null;
-          rememberToken = false;
-          rememberNotice = null;
-        }
-        pendingToken = null;
-        pendingRemember = false;
-        pendingSavedAt = null;
-        statusMessage =
-          'TMDB token accepted. TMDB posters, director, tagline, and synopsis are now available for shared films on this page.';
-        if (output && output.match_count > 0) {
-          startGroupEnrichment(output);
-        }
-        return;
-      }
-      if (result.state === 'invalid') {
-        transport.clearToken();
-        clearStoredTmdbSession();
-        requestMeter?.reset(0);
-        rememberedUntil = null;
-        rememberNotice = null;
-        pendingToken = null;
-        pendingRemember = false;
-        pendingSavedAt = null;
-        if (restored) {
-          rememberToken = false;
-          keyState = 'idle';
-          keyError = null;
-          keyNotice =
-            'Your saved TMDB token was rejected and was removed from this device. Enter a new token.';
-          errors = errors.filter((error) => error.id !== 'tmdb-key-input');
-          statusMessage = keyNotice;
-          return;
-        }
-        keyState = 'invalid';
-        keyError = TMDB_AUTH_FAILED_MESSAGE;
-        keyNotice = null;
-        errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
-        statusMessage = 'TMDB token was not accepted.';
-        return;
-      }
-      keyState = 'transient';
-      keyError = null;
-      const retryAfter =
-        result.retryAfterSeconds !== undefined
-          ? ` Try again in ${result.retryAfterSeconds} second(s).`
-          : ' Wait a moment, then retry token validation.';
-      keyNotice =
-        result.code === 'RATE_LIMITED'
-          ? `${TMDB_RATE_LIMITED_LEAD}${retryAfter}`
-          : result.code === 'UPSTREAM_TIMEOUT'
-            ? 'TMDB did not respond in time to verify the token. Retry validation or clear the key.'
-            : 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
-      statusMessage = keyNotice;
-      errors = errors.filter((error) => error.id !== 'tmdb-key-input');
-    } catch (error) {
-      if (tokenValue !== keyToken) {
-        return;
-      }
-      if (error instanceof CoreError && error.code === 'CANCELLED') {
-        return;
-      }
-      keyController = null;
-      keyState = 'transient';
-      keyError = null;
-      keyNotice = 'TMDB could not be reached to verify the token. Retry validation or clear the key.';
-      statusMessage = keyNotice;
+    statusMessage = 'TMDB metadata is turned back on for this session.';
+    if (output && output.match_count > 0) {
+      startGroupEnrichment(output);
     }
-  }
-
-  function restoreRememberedToken() {
-    if (!isByokMetadata) {
-      return;
-    }
-    const session = loadStoredTmdbSession();
-    if (!session) {
-      return;
-    }
-    const transport = ensureByokTransport();
-    if (!transport) {
-      return;
-    }
-    ensureRequestMeter(session.requestCount);
-    pendingToken = session.token;
-    pendingRemember = true;
-    pendingSavedAt = session.savedAt;
-    rememberToken = true;
-    rememberedUntil = session.expiresAt;
-    rememberNotice = null;
-    transport.setToken(session.token);
-    keyToken += 1;
-    keyController?.abort();
-    const controller = new AbortController();
-    keyController = controller;
-    keyState = 'validating';
-    statusMessage = 'Validating saved TMDB token…';
-    void validateKey(keyToken, controller, true);
-  }
-
-  function handleKeyRememberChange(checked: boolean) {
-    if (!isByokMetadata) {
-      return;
-    }
-    rememberToken = checked;
-    rememberNotice = null;
-    if (!checked) {
-      pendingRemember = false;
-      if (rememberedUntil !== null) {
-        clearStoredTmdbSession();
-        rememberedUntil = null;
-        if (keyState === 'active') {
-          statusMessage =
-            'Saved TMDB token removed from this device. The token stays active for this page session.';
-        }
-      }
-    }
-  }
-
-  function prepareForKeyValidation(): { controller: AbortController; token: number } {
-    keyToken += 1;
-    keyController?.abort();
-    const controller = new AbortController();
-    keyController = controller;
-    clearRuntimeGenreSelection();
-    clearGroupMetadata();
-    keyError = null;
-    keyNotice = null;
-    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
-    return { controller, token: keyToken };
-  }
-
-  function handleKeySubmit(raw: string) {
-    if (!isByokMetadata) {
-      return;
-    }
-    const normalized = normalizeTokenInput(raw);
-    if (!normalized.ok) {
-      const message = tokenInputError(normalized.code);
-      keyError = message;
-      errors = [{ id: 'tmdb-key-input', text: message }];
-      return;
-    }
-    const transport = ensureByokTransport();
-    if (!transport) {
-      return;
-    }
-    const { controller, token } = prepareForKeyValidation();
-    clearStoredTmdbSession();
-    rememberedUntil = null;
-    rememberNotice = null;
-    pendingToken = normalized.token;
-    pendingRemember = rememberToken;
-    pendingSavedAt = null;
-    ensureRequestMeter().reset(0);
-    transport.setToken(normalized.token);
-    keyState = 'validating';
-    statusMessage = 'Validating TMDB token…';
-    void validateKey(token, controller);
-  }
-
-  function handleKeyRetry() {
-    if (!isByokMetadata || keyState !== 'transient') {
-      return;
-    }
-    const transport = ensureByokTransport();
-    if (!transport || !transport.hasToken) {
-      return;
-    }
-    keyToken += 1;
-    keyController?.abort();
-    const controller = new AbortController();
-    keyController = controller;
-    pendingRemember = rememberToken && pendingToken !== null;
-    clearRuntimeGenreSelection();
-    keyNotice = null;
-    keyError = null;
-    keyState = 'validating';
-    statusMessage = 'Validating TMDB token…';
-    void validateKey(keyToken, controller);
-  }
-
-  function handleKeyClear() {
-    if (!isByokMetadata) {
-      return;
-    }
-    keyToken += 1;
-    keyController?.abort();
-    keyController = null;
-    metadataTransport?.clearToken();
-    resetRememberedSessionState();
-    rememberToken = false;
-    clearRuntimeGenreSelection();
-    clearGroupMetadata();
-    keyState = 'idle';
-    keyError = null;
-    keyNotice = null;
-    errors = errors.filter((error) => error.id !== 'tmdb-key-input');
-    statusMessage = 'TMDB token cleared from this page.';
   }
 
   const CLEARED_NOTICE = 'Results cleared. Compare again to refresh.';
@@ -1032,7 +769,17 @@
 
   function handleFilterChange(source?: 'year' | 'runtime' | 'genre') {
     clearFilterNoticeTimer();
-    if (!output || parsedFilters.errors.length > 0) {
+    if (parsedFilters.errors.length > 0) {
+      pendingFilterNotice = null;
+      // An invalid edit makes the previous count stale; clear it instead of
+      // leaving a screen reader with a count that no longer matches the table.
+      if (lastFilterStatus !== null && statusMessage === lastFilterStatus) {
+        statusMessage = '';
+      }
+      lastFilterStatus = null;
+      return;
+    }
+    if (!output) {
       pendingFilterNotice = null;
       return;
     }
@@ -1044,6 +791,7 @@
     pendingFilterNotice = message;
     if (source !== 'year' && source !== 'runtime') {
       statusMessage = message;
+      lastFilterStatus = message;
       filterNoticeTimer = setTimeout(() => {
         filterNoticeTimer = null;
         if (pendingFilterNotice === message) {
@@ -1059,6 +807,7 @@
       }
       pendingFilterNotice = null;
       statusMessage = message;
+      lastFilterStatus = message;
     }, 150);
   }
 
@@ -1072,6 +821,7 @@
     selectedGenres = [];
     genresOpen = false;
     pendingFilterNotice = null;
+    lastFilterStatus = null;
     statusMessage = 'Filters cleared.';
   }
 
@@ -1643,14 +1393,16 @@
         variant="group"
         maxFilms={metadataMaxFilms}
         remember={rememberToken}
+        sessionDisabled={metadataDisabled}
         rememberedUntil={rememberedUntil}
         rememberNotice={rememberNotice}
         requestCount={tmdbRequestCount}
         requestWarning={tmdbRequestWarning}
-        onSubmit={handleKeySubmit}
-        onClear={handleKeyClear}
-        onRetry={handleKeyRetry}
-        onRemember={handleKeyRememberChange}
+        onSubmit={keySession.handleKeySubmit}
+        onClear={keySession.handleKeyClear}
+        onRetry={keySession.handleKeyRetry}
+        onRemember={keySession.handleKeyRememberChange}
+        onToggleSession={handleMetadataSessionToggle}
       />
     {/if}
 
@@ -1726,9 +1478,14 @@
       </p>
 
       {#if output.match_count > 0}
-        {#if isByokMetadata && !metadataEnabled}
+        {#if isByokMetadata && !metadataEnabled && keyState !== 'active'}
           <p class="hint" id="group-metadata-results-prompt">
             Add your TMDB token above to load posters, director, tagline, and synopsis for shared films.
+          </p>
+        {:else if isByokMetadata && metadataDisabled}
+          <p class="hint" id="group-metadata-session-off">
+            TMDB metadata is turned off for this session. Turn it back on in the TMDB key panel above
+            to load posters, director, tagline, and synopsis for shared films.
           </p>
         {/if}
         {#if metadataEnabled}
@@ -1782,13 +1539,9 @@
               </p>
             {/if}
           </div>
-        {:else if metadataUnavailableNotice}
+        {:else if metadataUnavailableNotice && !metadataBuildDisabled}
           <p class="hint" id="group-metadata-unavailable">
-            {#if metadataBuildDisabled}
-              {METADATA_DISABLED_NOTICE} Shared films keep placeholder posters.
-            {:else}
-              TMDB metadata is not enabled on this server; shared films keep placeholder posters.
-            {/if}
+            TMDB metadata is not enabled on this server; shared films keep placeholder posters.
           </p>
         {/if}
       {/if}
@@ -1813,8 +1566,9 @@
           metadataMatchSummary={groupMetadataSummary}
           metadataMatchLabel="matched"
           metadataMatchTotal={output.match_count}
+          fallbackUnavailableNotice={groupFilterFallbackNotice}
           filterErrors={parsedFilters.errors}
-          hasActiveFilters={hasActiveGroupFilters}
+          hasActiveFilters={hasActiveGroupFilters || parsedFilters.hasInput}
           filteredCount={filteredMatchCount}
           totalCount={output.match_count}
           countLabel="matched film(s)"
@@ -1866,11 +1620,13 @@
           {sortKey}
           {sortDir}
           metadata={groupMetadata}
+          totalCount={output.match_count}
           ontoggle={toggleSort}
           onpagechange={(message) => {
             const prefix = pendingFilterNotice;
             pendingFilterNotice = null;
             statusMessage = prefix ? `${prefix} ${message}` : message;
+            lastFilterStatus = statusMessage;
           }}
         />
       {/if}

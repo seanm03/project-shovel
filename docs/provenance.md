@@ -86,8 +86,13 @@ Both metadata paths share strict matching and bounded fields:
   and poster URLs. The synopsis is read from the existing movie details
   response, so no additional TMDb request is made. No ratings, IMDb/TMDB detail
   links, or metadata CSV export columns are added; Group thresholds, sorting,
-  pagination, monogram thresholds, and the five-column CSV export schema remain
-  unchanged, with placeholder posters when metadata is absent or disabled. Group
+  pagination, monogram thresholds (evaluated on the unfiltered match count),
+  and the five-column CSV export schema remain unchanged, with placeholder
+  posters when metadata is absent or disabled. Group rows show the synopsis in
+  a native collapsed `Synopsis` disclosure (`<details>`) so dense tables stay
+  compact, and an active BYOK token can be paused for the page session
+  (`Disable TMDB metadata for this session`) without clearing the token or its
+  remembered copy. Group
   filtering runs in memory over the matched rows: year range/known-year come
   from the CSV, while runtime and genre constraints use the already-enriched
   metadata and make no additional TMDb requests. Missing metadata is excluded

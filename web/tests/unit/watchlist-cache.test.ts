@@ -100,6 +100,30 @@ describe('Random watchlist browser cache', () => {
       expect(container.textContent).toContain('This file is watched.csv, not watchlist.csv.');
     });
     expect(loadStoredWatchlist()?.text).toBe(fixtureText('export.csv'));
+    expect(byId<HTMLElement>(container, 'random-watchlist-cache-status').textContent).toContain(
+      'still stored in this browser',
+    );
+    expect(byId<HTMLElement>(container, 'random-watchlist-cache-status').textContent).toContain(
+      'Reload the page to restore it',
+    );
+  });
+
+  it('keeps the saved-watchlist hint on client-side upload errors instead of hiding it', async () => {
+    const { container, input } = renderPage();
+    await selectFiles(input(), [fixtureFile('valid_small.csv', 'watchlist.csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 5 film(s)');
+    });
+    const savedAt = loadStoredWatchlist()?.savedAt;
+    expect(savedAt).toBeDefined();
+    await selectFiles(input(), [textFile('notes.txt', 'not a csv')]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Choose a .csv file exported from Letterboxd.');
+    });
+    expect(loadStoredWatchlist()?.savedAt).toBe(savedAt);
+    const hint = byId<HTMLElement>(container, 'random-watchlist-cache-status').textContent;
+    expect(hint).toContain('still stored in this browser');
+    expect(hint).not.toContain('Saved in this browser');
   });
 
   it('preserves a UTF-8 BOM and CRLF bytes across save and restore', async () => {

@@ -32,6 +32,15 @@ function renderPage(client = new FakeCoreClient()) {
 }
 
 describe('GroupPage', () => {
+  it('describes local comparison without claiming nothing is stored', () => {
+    const { container } = renderPage();
+    expect(container.textContent).toContain(
+      'Everything is compared in your browser; your watchlist files are never uploaded.',
+    );
+    expect(container.textContent).toContain('An optional TMDB token can be saved in this browser.');
+    expect(container.textContent).not.toContain('nothing is uploaded or stored');
+  });
+
   it('starts with two participants and disables remove below two', async () => {
     const { container, addButton } = renderPage();
     expect(container.querySelectorAll('.participant-row').length).toBe(2);
@@ -1202,6 +1211,10 @@ describe('GroupPage', () => {
     expect(byId<HTMLElement>(container, 'filter-match-count').textContent).toContain(
       '3 of 3 matched film(s) match your filters.',
     );
+    // Reset stays reachable while only invalid input exists, and the stale count
+    // announcement from the previous valid edit is cleared.
+    expect(reset().disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe('');
 
     await fireEvent.click(reset());
     await waitFor(() => {

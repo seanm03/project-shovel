@@ -17,7 +17,7 @@ import {
   type TmdbMatcher,
   type TmdbSearchDecision,
 } from '../../src/lib/core';
-import { byId, fixtureFile, selectFiles, setInputValue } from './helpers';
+import { byId, fixtureFile, selectFiles, setInputValue, textFile } from './helpers';
 
 const TOKEN = 'test-read-access-token';
 const SEARCH_PREFIX = `${TMDB_API_BASE}search/movie?`;
@@ -353,9 +353,26 @@ describe('GroupPage BYOK metadata', () => {
     expect(container.textContent).toContain('Directed by Charlie Director');
     expect(container.textContent).toContain('Charlie tagline.');
     expect(container.textContent).toContain('Charlie synopsis.');
-    expect(container.querySelector('.ps-film-cell .result-card__overview')?.textContent).toContain(
-      'Synopsis:',
+    const synopsisRows = Array.from(
+      container.querySelectorAll<HTMLDetailsElement>('.ps-film-cell details.ps-synopsis'),
     );
+    expect(synopsisRows).toHaveLength(3);
+    expect(synopsisRows.every((details) => details.open === false)).toBe(true);
+    expect(synopsisRows.map((details) => details.querySelector('summary')?.textContent)).toEqual([
+      'Synopsis',
+      'Synopsis',
+      'Synopsis',
+    ]);
+    const synopsisTexts = synopsisRows.map(
+      (details) => details.querySelector('.result-card__overview')?.textContent?.trim() ?? '',
+    );
+    expect(synopsisTexts).toContain('Charlie synopsis.');
+    expect(synopsisTexts.every((text) => !text.includes('Synopsis:'))).toBe(true);
+    expect(
+      synopsisRows.every(
+        (details) => details.querySelector('.result-card__overview')?.getAttribute('dir') === 'auto',
+      ),
+    ).toBe(true);
     expect(container.querySelectorAll('.results img.film-poster__image').length).toBe(3);
     expect(
       (container.querySelector('#group-metadata-disclosure')?.textContent ?? '').replace(/\s+/g, ' '),
@@ -406,6 +423,10 @@ describe('GroupPage BYOK metadata', () => {
     expect(container.querySelector('#group-metadata-summary')).toBeNull();
     expect(container.querySelector('#group-metadata-retry')).not.toBeNull();
     expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
+    expect(byId<HTMLElement>(container, 'metadata-filter-unavailable').textContent).toContain(
+      'Runtime and genre filters are disabled until TMDB metadata loading completes; retry to load the remaining film details.',
+    );
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
 
     detailErrorIds.clear();
     await fireEvent.click(byId<HTMLButtonElement>(container, 'group-metadata-retry'));
@@ -416,6 +437,136 @@ describe('GroupPage BYOK metadata', () => {
     });
     expect(container.querySelector('#group-metadata-notice')).toBeNull();
     expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
+  });
+
+  it('keeps the disabled explanation copy while cancelled loading is retried', async () => {
+    const client = new RecordingByokGroupClient();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gated = false;
+    const fetchMock = createByokFetch({
+      gate: (url) => {
+        if (!gated && url.startsWith(SEARCH_PREFIX)) {
+          gated = true;
+          return gate;
+        }
+        return undefined;
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container, rowFileInput } = renderPage(client);
+    await activateKey(container);
+    await uploadParticipants(rowFileInput, container);
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'compare-button'));
+    await waitFor(() => {
+      expect(container.querySelector('#group-metadata-cancel')).not.toBeNull();
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'group-metadata-cancel'));
+    await waitFor(() => {
+      expect(container.querySelector('#group-metadata-notice')?.textContent).toContain(
+        'Metadata loading was cancelled.',
+      );
+    });
+    expect(byId<HTMLElement>(container, 'metadata-filter-unavailable').textContent).toContain(
+      'Runtime and genre filters are disabled until TMDB metadata loading completes; retry to load the remaining film details.',
+    );
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(true);
+    release();
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'group-metadata-retry'));
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+  });
+
+  it('clears selection and metadata when re-enrichment is rejected with an auth failure', async () => {
+    const client = new RecordingByokGroupClient();
+    const fetchMock = createByokFetch();
+    let rejectSearch = false;
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (rejectSearch && String(input).startsWith(SEARCH_PREFIX)) {
+        return mockedResponse(401, '');
+      }
+      return fetchMock.fetchImpl(input, init);
+    }) as typeof fetch;
+    vi.stubGlobal('fetch', fetchImpl);
+    const { container, rowFileInput } = renderPage(client);
+    await runCompare(container, rowFileInput);
+    await activateKey(container);
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-35'));
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(1));
+
+    rejectSearch = true;
+    await fireEvent.change(byId<HTMLInputElement>(container, 'overlap-threshold'), {
+      target: { value: '2' },
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        'TMDB metadata is now off because the token was rejected.',
+      );
+    });
+    expect(container.querySelector('.error-summary')?.textContent).toContain('TMDB rejected this token');
+    expect(byId<HTMLInputElement>(container, 'genre-35').checked).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(byId<HTMLElement>(container, 'metadata-filter-unavailable').textContent).toContain(
+      'Enter your TMDB API Read Access Token to use runtime and genre filters.',
+    );
+    expect(container.querySelector('#group-metadata-summary')).toBeNull();
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(0);
+    expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
+    expect(container.querySelector('#tmdb-key-status')).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('clears a retained runtime/genre selection when re-enrichment matches no metadata', async () => {
+    const client = new RecordingByokGroupClient();
+    const entries: Record<string, ByokEntry> = Object.fromEntries(
+      Object.entries(movieMetadataByTitle()).map(([title, metadata]) => [
+        title,
+        { status: 'matched' as const, metadata },
+      ]),
+    );
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container, rowFileInput } = renderPage(client);
+    await runCompare(container, rowFileInput);
+    await activateKey(container);
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-35'));
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(1));
+
+    for (const title of Object.keys(entries)) {
+      entries[title] = { status: 'unmatched' };
+    }
+    await fireEvent.change(byId<HTMLInputElement>(container, 'overlap-threshold'), {
+      target: { value: '2' },
+    });
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 0 of 3 matched films/);
+    });
+    expect(byId<HTMLInputElement>(container, 'genre-35').checked).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(true);
+    expect(byId<HTMLElement>(container, 'metadata-filter-unavailable').textContent).toContain(
+      'No matched films have TMDB metadata; runtime and genre filters are unavailable.',
+    );
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(3);
   });
 
   it('cancels loading, keeps completed metadata, and resumes on Retry', async () => {
@@ -758,6 +909,139 @@ describe('GroupPage filters with metadata', () => {
     );
   });
 
+  it('clears runtime/genre selections on invalidation and start over and keeps focus on edited controls', async () => {
+    const recording = new RecordingServerGroupClient({ max_films: 250, batch_size: 2 });
+    const client = asServerClient(recording);
+    const { container, rowFileInput } = renderPage(client);
+    await waitForServerMetadata(container);
+    await runCompare(container, rowFileInput);
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    const genre = byId<HTMLInputElement>(container, 'genre-35');
+    genre.focus();
+    await fireEvent.click(genre);
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(1));
+    expect(document.activeElement).toBe(genre);
+
+    const runtime = byId<HTMLInputElement>(container, 'runtime-min');
+    runtime.focus();
+    await setInputValue(runtime, '100');
+    await waitFor(() => expect(runtime.value).toBe('100'));
+    expect(document.activeElement).toBe(runtime);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'participant-label-1'), 'Alice Prime');
+    await waitFor(() => expect(container.querySelector('#filters-section')).toBeNull());
+    expect(screen.getByRole('status').textContent).toContain('Results cleared');
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'compare-button'));
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+    expect(byId<HTMLInputElement>(container, 'genre-35').checked).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-35'));
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(1));
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'start-over-button'));
+    await waitFor(() => expect(container.querySelector('#filters-section')).toBeNull());
+    const freshInputs = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[id^="participant-file-"]'),
+    );
+    await selectFiles(freshInputs[0], [fixtureFile('group_alice.csv', 'watchlist-alice.csv')]);
+    await selectFiles(freshInputs[1], [fixtureFile('group_bob.csv', 'watchlist-bob.csv')]);
+    const compare = byId<HTMLButtonElement>(container, 'compare-button');
+    await waitFor(() => expect(compare.disabled).toBe(false));
+    await fireEvent.click(compare);
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 3 matched films/);
+    });
+    expect(byId<HTMLInputElement>(container, 'genre-35').checked).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+  });
+
+  it('excludes a shared film missing metadata while runtime/genre filters are active and restores it on reset', async () => {
+    const recording = new RecordingServerGroupClient({
+      max_films: 250,
+      batch_size: 2,
+      films: {
+        ...Object.fromEntries(
+          Object.entries(movieMetadataByTitle()).map(([title, metadata]) => [title, { metadata }]),
+        ),
+        'Foxtrot Lantern': { status: 'unmatched' },
+      },
+    });
+    const client = asServerClient(recording);
+    const { container, rowFileInput } = renderPage(client);
+    await waitForServerMetadata(container);
+    const aliceCsv =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-01,Alpha Harbor,2001,https://boxd.it/aaAA\n' +
+      '2024-01-02,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+      '2024-01-03,Charlie Meridian,2003,https://boxd.it/ccCC\n' +
+      '2024-01-04,Delta Orchard,2004,https://boxd.it/ddDD\n' +
+      '2024-01-06,Foxtrot Lantern,2006,https://boxd.it/ffFF\n';
+    const bobCsv =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-02,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+      '2024-01-03,Charlie Meridian,2003,https://boxd.it/ccCC\n' +
+      '2024-01-04,Delta Orchard,2004,https://boxd.it/ddDD\n' +
+      '2024-01-05,Echo Summit,2005,https://boxd.it/eeEE\n' +
+      '2024-01-06,Foxtrot Lantern,2006,https://boxd.it/ffFF\n';
+    await selectFiles(rowFileInput(1), [textFile('watchlist-alice.csv', aliceCsv)]);
+    await selectFiles(rowFileInput(2), [textFile('watchlist-bob.csv', bobCsv)]);
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(container, 'compare-button').disabled).toBe(false);
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'compare-button'));
+    await waitFor(() => expect(container.querySelectorAll('tbody tr')).toHaveLength(4));
+    await waitFor(() => {
+      expect(
+        (container.querySelector('#group-metadata-summary')?.textContent ?? '').replace(/\s+/g, ' '),
+      ).toMatch(/Matched 3 of 4 matched films; ambiguous 0, year mismatch 0, unmatched 1, errors 0/);
+    });
+    const rows = () => Array.from(container.querySelectorAll('tbody tr'));
+    const foxtrot = () => rows().find((row) => row.textContent?.includes('Foxtrot Lantern'));
+    expect(foxtrot()).toBeTruthy();
+    expect(foxtrot()?.querySelector('.result-card__director')).toBeNull();
+    expect(foxtrot()?.querySelector('.result-card__tagline')).toBeNull();
+    expect(foxtrot()?.querySelector('details.ps-synopsis')).toBeNull();
+    expect(
+      container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length,
+    ).toBe(1);
+    const callsAfterLoad = recording.itemsCalls.length;
+    expect(callsAfterLoad).toBeGreaterThan(0);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '100');
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '120');
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(rows().map((row) => row.textContent ?? '').join('\n')).not.toContain('Foxtrot Lantern');
+    expect(rows().map((row) => row.textContent ?? '').join('\n')).toContain('Charlie Meridian');
+    expect(rows().map((row) => row.textContent ?? '').join('\n')).toContain('Delta Orchard');
+
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '');
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '');
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-35'));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0].textContent).toContain('Bravo Junction');
+    expect(rows().map((row) => row.textContent ?? '').join('\n')).not.toContain('Foxtrot Lantern');
+    expect(recording.itemsCalls).toHaveLength(callsAfterLoad);
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'reset-filters-button'));
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    expect(foxtrot()).toBeTruthy();
+    expect(recording.itemsCalls).toHaveLength(callsAfterLoad);
+  });
+
   class GatedServerGroupClient extends RecordingServerGroupClient {
     gateNextRun = false;
     releaseGate: (() => void) | null = null;
@@ -865,5 +1149,64 @@ describe('GroupPage BYOK remembered token and request counter', () => {
     expect(loadStoredTmdbSession()).toBeNull();
     expect(second.container.querySelector('#tmdb-key-request-count')).toBeNull();
     expect(second.container.textContent).not.toContain(TOKEN);
+  });
+
+  it('turns TMDB metadata off and back on for the session without clearing the active token', async () => {
+    const client = new RecordingByokGroupClient();
+    const fetchMock = createByokFetch();
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container, rowFileInput } = renderPage(client);
+    await runCompare(container, rowFileInput);
+    await activateKey(container);
+    await waitFor(() => {
+      expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
+    });
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-session-toggle'));
+    await waitFor(() => {
+      expect(container.querySelector('#group-metadata-session-off')).not.toBeNull();
+    });
+    expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(0);
+    expect(container.querySelector('#tmdb-key-clear')).not.toBeNull();
+    expect(container.querySelector('#tmdb-key-session-status')?.textContent).toContain(
+      'disabled for this session',
+    );
+    expect(container.querySelector('#metadata-filter-unavailable')?.textContent).toContain(
+      'turned off for this session',
+    );
+    expect(container.querySelector('#group-metadata-results-prompt')).toBeNull();
+    const callsWhileOff = fetchMock.calls.length;
+    expect(callsWhileOff).toBeGreaterThan(0);
+    expect(container.querySelectorAll('.film-poster[data-poster-placeholder="true"]').length).toBe(3);
+
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-session-toggle'));
+    await waitFor(() => {
+      expect(container.querySelectorAll('.ps-film-cell .result-card__director').length).toBe(3);
+    });
+    expect(container.querySelector('#tmdb-key-session-status')).toBeNull();
+    expect(container.querySelector('#group-metadata-session-off')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('turned back on for this session');
+    expect(fetchMock.calls.length).toBeGreaterThan(callsWhileOff);
+  });
+
+  it('announces a remember save failure in the status region without losing the active token', async () => {
+    vi.stubGlobal('fetch', createByokFetch().fetchImpl);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { container } = renderPage();
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-remember'));
+    await fireEvent.input(byId<HTMLInputElement>(container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    const notice = byId<HTMLElement>(container, 'tmdb-key-remember-notice').textContent ?? '';
+    expect(notice).toContain('could not be saved in this browser');
+    expect(screen.getByRole('status').textContent).toContain('TMDB token accepted');
+    expect(screen.getByRole('status').textContent).toContain('could not be saved in this browser');
+    expect(loadStoredTmdbSession()).toBeNull();
+    setItem.mockRestore();
   });
 });

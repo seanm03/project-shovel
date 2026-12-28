@@ -16,6 +16,7 @@
     sortKey,
     sortDir,
     metadata = {},
+    totalCount,
     ontoggle,
     onpagechange,
   }: {
@@ -25,11 +26,13 @@
     sortKey: SortKey;
     sortDir: SortDirection;
     metadata?: MetadataMap;
+    /** Unfiltered match count; monogram thresholds use it so filters never flip posters. */
+    totalCount?: number;
     ontoggle: (key: SortKey) => void;
     onpagechange?: (message: string) => void;
   } = $props();
 
-  const useMonogram = $derived(shouldUseMonogram(matches.length));
+  const useMonogram = $derived(shouldUseMonogram(totalCount ?? matches.length));
 
   let page = $state(1);
   let pageMatches = $state.raw<IndexedMatch[] | null>(null);
@@ -149,9 +152,10 @@
                   </span>
                 {/if}
                 {#if metadataForMatch(match)?.overview?.trim()}
-                  <span class="result-card__overview" dir="auto">
-                    <span class="visually-hidden">Synopsis: </span>{metadataForMatch(match)?.overview?.trim()}
-                  </span>
+                  <details class="ps-synopsis">
+                    <summary>Synopsis</summary>
+                    <p class="result-card__overview" dir="auto">{metadataForMatch(match)?.overview?.trim()}</p>
+                  </details>
                 {/if}
               </div>
             </div>
