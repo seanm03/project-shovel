@@ -194,6 +194,33 @@ describe('createByokKeySession', () => {
     expect(statuses.at(-1)).toBe('TMDB token cleared from this page.');
   });
 
+  it('keeps the original saved-at and six-month expiry across restore, transient, and Retry', async () => {
+    const savedAt = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const saved = saveStoredTmdbSession(TOKEN, { savedAt, requestCount: 3 });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) {
+      return;
+    }
+    const originalExpiry = saved.session.expiresAt;
+    vi.stubGlobal(
+      'fetch',
+      fetchSequence([mockedResponse(429, { 'retry-after': '5' }), mockedResponse(200)]),
+    );
+    const { session } = makeHarness();
+    session.restoreRememberedToken();
+    await vi.waitFor(() => expect(session.keyState).toBe('transient'));
+    expect(loadStoredTmdbSession()?.savedAt).toBe(savedAt);
+
+    session.handleKeyRetry();
+    await vi.waitFor(() => expect(session.keyState).toBe('active'));
+    const restored = loadStoredTmdbSession();
+    expect(restored?.savedAt).toBe(savedAt);
+    expect(restored?.expiresAt).toBe(originalExpiry);
+    expect(restored?.requestCount).toBe(5);
+    expect(session.rememberedUntil).toBe(originalExpiry);
+    expect(session.rememberToken).toBe(true);
+  });
+
   it('removes a saved token rejected on restore and resets to idle', async () => {
     saveStoredTmdbSession(TOKEN, { savedAt: Date.now(), requestCount: 2 });
     vi.stubGlobal('fetch', fetchSequence([mockedResponse(401)]));

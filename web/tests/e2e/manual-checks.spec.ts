@@ -72,7 +72,10 @@ test.describe('Owner manual-check automation', () => {
     await page.setViewportSize(MANUAL_CHECK_VIEWPORTS['desktop-1280x800']);
   });
 
-  test.afterAll(() => {
+  test.afterAll((_fixtures, testInfo) => {
+    if (testInfo.project.name !== 'chromium') {
+      return;
+    }
     writeAxeIncompleteReport();
   });
 
