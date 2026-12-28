@@ -7,12 +7,16 @@ export const HTML_BUDGET = 8_192;
 // meter, and the shared BYOK controller plus metadata UX hardening; real
 // WASM-mode builds measured in CI set the authoritative totals. WASM raw/gzip
 // budgets were raised for BYOK shared logic.
-// CSS, HTML, and font budgets are unchanged.
+// The generated wasm-bindgen glue (dist/wasm/toolboxd_wasm.js) is bounded by
+// its own bucket instead of being counted as authored shared JS (ADR 0014);
+// total JS still includes it. CSS, HTML, and font budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 46_000,
   routeGzip: 14_500,
   sharedRaw: 147_000,
   sharedGzip: 47_500,
+  wasmGlueRaw: 26_000,
+  wasmGlueGzip: 10_000,
   totalRaw: 220_000,
   totalGzip: 72_000,
 };

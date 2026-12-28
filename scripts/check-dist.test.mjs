@@ -289,6 +289,7 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
   files['web/dist/assets/global-abc.css'] = `${'a'.repeat(45_000)}\n`;
   files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(46_010)}\n`;
   files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(220_000)}\n`;
+  files['web/dist/wasm/toolboxd_wasm.js'] = `${'g'.repeat(26_010)}\n`;
   files['web/dist/assets/latin-wght-normal-abc.woff2'] = Buffer.alloc(205_000, 1);
   files['web/public/wasm/toolboxd_wasm_bg.wasm'] = Buffer.alloc(591_000, 1);
   withFixture(files, (root) => {
@@ -298,6 +299,7 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
       'css-budget',
       'route-js-budget',
       'shared-js-budget',
+      'wasm-glue-js-budget',
       'total-js-budget',
       'font-budget',
       'wasm-budget',
@@ -308,6 +310,23 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
       auditDist(root, '/project-shovel/').findings.map((finding) => finding.rule),
     );
     assert.ok(baseRules.has('base-path'));
+  });
+});
+
+test('auditDist bounds generated WASM glue separately from authored shared JS', () => {
+  const files = auditFiles();
+  files['web/dist/assets/shared-abc.js'] = `${'s'.repeat(140_000)}\n`;
+  files['web/dist/wasm/toolboxd_wasm.js'] = `${'g'.repeat(22_668)}\n`;
+  withFixture(files, (root) => {
+    const rules = new Set(auditDist(root, '/').findings.map((finding) => finding.rule));
+    assert.ok(!rules.has('shared-js-budget'), [...rules].join(', '));
+    assert.ok(!rules.has('wasm-glue-js-budget'), [...rules].join(', '));
+  });
+  files['web/dist/wasm/toolboxd_wasm.js'] = `${'g'.repeat(26_010)}\n`;
+  withFixture(files, (root) => {
+    const rules = new Set(auditDist(root, '/').findings.map((finding) => finding.rule));
+    assert.ok(rules.has('wasm-glue-js-budget'), [...rules].join(', '));
+    assert.ok(!rules.has('shared-js-budget'), [...rules].join(', '));
   });
 });
 

@@ -641,11 +641,14 @@ export function auditDist(root, expectedBase = '') {
   let routeGzip = 0;
   let sharedRaw = 0;
   let sharedGzip = 0;
+  let glueRaw = 0;
+  let glueGzip = 0;
   let workerRaw = 0;
   let workerGzip = 0;
   const perRoute = [];
   for (const file of jsFiles) {
     const buffer = readFileSync(file);
+    const normalized = file.split('\\').join('/');
     const base = file.split(/[\\/]/).pop() ?? '';
     const gz = gzipSize(buffer);
     if (/^(random|group)-.*\.js$/i.test(base)) {
@@ -653,6 +656,9 @@ export function auditDist(root, expectedBase = '') {
     } else if (/^wasm-worker-.*\.js$/i.test(base)) {
       workerRaw += buffer.length;
       workerGzip += gz;
+    } else if (/(?:^|\/)wasm\/toolboxd_wasm\.js$/i.test(normalized)) {
+      glueRaw += buffer.length;
+      glueGzip += gz;
     } else {
       sharedRaw += buffer.length;
       sharedGzip += gz;
@@ -668,8 +674,11 @@ export function auditDist(root, expectedBase = '') {
   if (sharedRaw > JS_BUDGET.sharedRaw || sharedGzip > JS_BUDGET.sharedGzip) {
     findings.push(makeFinding('dist', 0, 'shared-js-budget', { detail: `${sharedRaw} B raw / ${sharedGzip} B gzip` }));
   }
-  const totalRaw = routeRaw + sharedRaw + workerRaw;
-  const totalGzip = routeGzip + sharedGzip + workerGzip;
+  if (glueRaw > JS_BUDGET.wasmGlueRaw || glueGzip > JS_BUDGET.wasmGlueGzip) {
+    findings.push(makeFinding('dist', 0, 'wasm-glue-js-budget', { detail: `${glueRaw} B raw / ${glueGzip} B gzip` }));
+  }
+  const totalRaw = routeRaw + sharedRaw + glueRaw + workerRaw;
+  const totalGzip = routeGzip + sharedGzip + glueGzip + workerGzip;
   if (totalRaw > JS_BUDGET.totalRaw || totalGzip > JS_BUDGET.totalGzip) {
     findings.push(makeFinding('dist', 0, 'total-js-budget', { detail: `${totalRaw} B raw / ${totalGzip} B gzip` }));
   }
