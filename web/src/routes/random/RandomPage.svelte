@@ -19,15 +19,24 @@
     METADATA_MAX_CANDIDATES,
     TMDB_AUTH_FAILED_MESSAGE,
     TMDB_RATE_LIMITED_LEAD,
+    TmdbRequestMeter,
     addMetadataSummaries,
     byokMetadataCapabilities,
     capDisplayName,
+    clearStoredTmdbSession,
+    clearStoredWatchlist,
     createCoreClient,
     createMetadataRuntime,
     emptyMetadataSummary,
     fileToBytes,
+    formatStoredDate,
     isSafeLetterboxdUri,
+    loadStoredTmdbSession,
+    loadStoredWatchlist,
     normalizeTokenInput,
+    saveStoredTmdbSession,
+    saveStoredWatchlist,
+    updateStoredTmdbRequestCount,
     type Capabilities,
     type CoreClient,
     type FilmMetadata,
@@ -93,6 +102,18 @@
   let keyToken = 0;
   let keyController: AbortController | null = null;
   let metadataTransport: ByokMetadataTransport | null = null;
+  let rememberToken = $state(false);
+  let rememberedUntil = $state<number | null>(null);
+  let rememberNotice = $state<string | null>(null);
+  let tmdbRequestCount = $state(0);
+  let tmdbRequestWarning = $state<string | null>(null);
+  let requestMeter: TmdbRequestMeter | null = null;
+  let pendingToken: string | null = null;
+  let pendingRemember = false;
+  let pendingSavedAt: number | null = null;
+  let watchlistCacheSavedAt = $state<number | null>(null);
+  let watchlistCacheRestored = $state(false);
+  let watchlistCacheNotice = $state<string | null>(null);
   let candidateWanted = $state(false);
   let candidateFilms: MetadataCandidate[] = [];
   let resultsMetadata = $state<MetadataMap>({});
@@ -127,6 +148,12 @@
   const metadataBuildDisabled = !isMetadataFeatureEnabled();
 
   onMount(() => {
+    if (client.runsLocally) {
+      void restoreCachedWatchlist();
+    }
+    if (isByokMetadata) {
+      restoreRememberedToken();
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -162,6 +189,8 @@
     }
     metadataTransport?.clearToken();
     metadataTransport = null;
+    requestMeter?.dispose();
+    requestMeter = null;
     client.dispose?.();
   });
 
@@ -177,9 +206,24 @@
   const sampleAtMax = $derived(validSampleCount === MAX_SAMPLE_COUNT);
   const heroSubtitle = $derived(
     client.runsLocally
-      ? 'Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser; nothing is uploaded or stored.'
+      ? 'Upload one watchlist CSV exported from Letterboxd. The draw happens in your browser and nothing is uploaded; your latest watchlist can be saved in this browser.'
       : 'Upload one watchlist CSV exported from Letterboxd. The file is sent to the configured application service for this draw.',
   );
+  const watchlistCacheHint = $derived.by(() => {
+    if (!client.runsLocally || status !== 'ready') {
+      return null;
+    }
+    if (watchlistCacheNotice) {
+      return watchlistCacheNotice;
+    }
+    if (watchlistCacheSavedAt === null) {
+      return null;
+    }
+    const date = formatStoredDate(watchlistCacheSavedAt);
+    return watchlistCacheRestored
+      ? `Loaded from saved watchlist (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved copy.`
+      : `Saved in this browser (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved copy.`;
+  });
   const metadataCapability = $derived<MetadataCapabilities | undefined>(
     metadataMode === 'byok'
       ? byokMetadataCapabilities(keyState === 'active')
@@ -218,7 +262,7 @@
   );
   const metadataFilterDisclosure = $derived(
     isByokMetadata
-      ? `Using Runtime or Genres automatically loads TMDB metadata for up to ${metadataMaxFilms} candidate films (after your year filters) directly from your browser to TMDB using your token. Project Shovel does not store or log these requests. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
+      ? `Using Runtime or Genres automatically loads TMDB metadata for up to ${metadataMaxFilms} candidate films (after your year filters) directly from your browser to TMDB using your token. Project Shovel does not log these requests or store their contents. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
       : `Applies your year filters, then sends those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.`,
   );
   const metadataFilterUnavailable = $derived.by(() => {
@@ -422,12 +466,40 @@
     genresOpen = false;
   }
 
+  function ensureRequestMeter(initialCount?: number): TmdbRequestMeter {
+    if (!requestMeter) {
+      requestMeter = new TmdbRequestMeter({
+        initialCount: initialCount ?? tmdbRequestCount,
+        onChange: (state) => {
+          tmdbRequestCount = state.count;
+          tmdbRequestWarning = state.warning?.message ?? null;
+        },
+        onCountPersist: (count) => {
+          updateStoredTmdbRequestCount(count);
+        },
+        onAnnounce: (message) => {
+          statusMessage = message;
+        },
+      });
+      tmdbRequestCount = requestMeter.count;
+    }
+    return requestMeter;
+  }
+
   function ensureByokTransport(): ByokMetadataTransport | null {
     if (metadataMode !== 'byok' || !client.tmdbMatcher) {
       return null;
     }
     if (!metadataTransport) {
-      metadataTransport = new ByokMetadataTransport({ matcher: client.tmdbMatcher });
+      metadataTransport = new ByokMetadataTransport({
+        matcher: client.tmdbMatcher,
+        onRequest: () => {
+          ensureRequestMeter().handleRequest();
+        },
+        onResponse: (event) => {
+          ensureRequestMeter().handleResponse(event);
+        },
+      });
     }
     return metadataTransport;
   }
@@ -436,12 +508,24 @@
     return metadataMode === 'server' || (metadataMode === 'byok' && keyState === 'active');
   }
 
+  function resetRememberedSessionState(): void {
+    clearStoredTmdbSession();
+    requestMeter?.reset(0);
+    rememberedUntil = null;
+    rememberNotice = null;
+    pendingToken = null;
+    pendingRemember = false;
+    pendingSavedAt = null;
+  }
+
   function handleMetadataAuthFailure() {
     const keepWanted = metadataMode === 'byok' ? candidateWanted : false;
     keyToken += 1;
     keyController?.abort();
     keyController = null;
     metadataTransport?.clearToken();
+    resetRememberedSessionState();
+    rememberToken = false;
     invalidateCandidate(true, true);
     candidateWanted = keepWanted;
     candidateEnrichKey = null;
@@ -1092,7 +1176,11 @@
     return 'That value contains characters that cannot be part of a TMDB API Read Access Token.';
   }
 
-  async function validateKey(tokenValue: number, controller: AbortController) {
+  async function validateKey(
+    tokenValue: number,
+    controller: AbortController,
+    restored = false,
+  ) {
     const transport = ensureByokTransport();
     if (!transport) {
       return;
@@ -1108,6 +1196,33 @@
         keyError = null;
         keyNotice = null;
         errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+        if (pendingRemember && pendingToken) {
+          const saved = saveStoredTmdbSession(pendingToken, {
+            savedAt: pendingSavedAt ?? Date.now(),
+            requestCount: requestMeter?.count ?? tmdbRequestCount,
+          });
+          if (saved.ok) {
+            rememberedUntil = saved.session.expiresAt;
+            rememberToken = true;
+            rememberNotice = null;
+          } else {
+            clearStoredTmdbSession();
+            rememberedUntil = null;
+            rememberToken = false;
+            rememberNotice =
+              saved.reason === 'expired'
+                ? 'The saved TMDB token expired and was not restored. Enter a new token to continue.'
+                : 'TMDB token accepted, but it could not be saved in this browser (storage is full or unavailable). It stays active for this page session only.';
+          }
+        } else {
+          clearStoredTmdbSession();
+          rememberedUntil = null;
+          rememberToken = false;
+          rememberNotice = null;
+        }
+        pendingToken = null;
+        pendingRemember = false;
+        pendingSavedAt = null;
         statusMessage =
           'TMDB token accepted. TMDB posters, director, tagline, synopsis, and Runtime/Genres filters are now available for this page.';
         if (output) {
@@ -1121,6 +1236,23 @@
       }
       if (result.state === 'invalid') {
         transport.clearToken();
+        clearStoredTmdbSession();
+        requestMeter?.reset(0);
+        rememberedUntil = null;
+        rememberNotice = null;
+        pendingToken = null;
+        pendingRemember = false;
+        pendingSavedAt = null;
+        if (restored) {
+          rememberToken = false;
+          keyState = 'idle';
+          keyError = null;
+          keyNotice =
+            'Your saved TMDB token was rejected and was removed from this device. Enter a new token.';
+          errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+          statusMessage = keyNotice;
+          return;
+        }
         keyState = 'invalid';
         keyError = TMDB_AUTH_FAILED_MESSAGE;
         keyNotice = null;
@@ -1157,6 +1289,54 @@
     }
   }
 
+  function restoreRememberedToken() {
+    if (!isByokMetadata) {
+      return;
+    }
+    const session = loadStoredTmdbSession();
+    if (!session) {
+      return;
+    }
+    const transport = ensureByokTransport();
+    if (!transport) {
+      return;
+    }
+    ensureRequestMeter(session.requestCount);
+    pendingToken = session.token;
+    pendingRemember = true;
+    pendingSavedAt = session.savedAt;
+    rememberToken = true;
+    rememberedUntil = session.expiresAt;
+    rememberNotice = null;
+    transport.setToken(session.token);
+    keyToken += 1;
+    keyController?.abort();
+    const controller = new AbortController();
+    keyController = controller;
+    keyState = 'validating';
+    statusMessage = 'Validating saved TMDB token…';
+    void validateKey(keyToken, controller, true);
+  }
+
+  function handleKeyRememberChange(checked: boolean) {
+    if (!isByokMetadata) {
+      return;
+    }
+    rememberToken = checked;
+    rememberNotice = null;
+    if (!checked) {
+      pendingRemember = false;
+      if (rememberedUntil !== null) {
+        clearStoredTmdbSession();
+        rememberedUntil = null;
+        if (keyState === 'active') {
+          statusMessage =
+            'Saved TMDB token removed from this device. The token stays active for this page session.';
+        }
+      }
+    }
+  }
+
   function prepareForKeyValidation(): { controller: AbortController; token: number } {
     keyToken += 1;
     keyController?.abort();
@@ -1188,6 +1368,13 @@
       return;
     }
     const { controller, token } = prepareForKeyValidation();
+    clearStoredTmdbSession();
+    rememberedUntil = null;
+    rememberNotice = null;
+    pendingToken = normalized.token;
+    pendingRemember = rememberToken;
+    pendingSavedAt = null;
+    ensureRequestMeter().reset(0);
     transport.setToken(normalized.token);
     keyState = 'validating';
     statusMessage = 'Validating TMDB token…';
@@ -1206,6 +1393,7 @@
     keyController?.abort();
     const controller = new AbortController();
     keyController = controller;
+    pendingRemember = rememberToken && pendingToken !== null;
     keyNotice = null;
     keyError = null;
     keyState = 'validating';
@@ -1221,6 +1409,8 @@
     keyController?.abort();
     keyController = null;
     metadataTransport?.clearToken();
+    resetRememberedSessionState();
+    rememberToken = false;
     invalidateCandidate(true, true);
     candidateWanted = false;
     candidateEnrichKey = null;
@@ -1234,7 +1424,49 @@
     statusMessage = 'TMDB token cleared from this page.';
   }
 
-  async function handleFile(selected: File | null) {
+  function decodeWatchlistText(data: Uint8Array): string | null {
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+    } catch {
+      return null;
+    }
+  }
+
+  function storeWatchlistCache(filename: string, data: Uint8Array): void {
+    if (!client.runsLocally) {
+      return;
+    }
+    const text = decodeWatchlistText(data);
+    if (text === null) {
+      watchlistCacheSavedAt = null;
+      watchlistCacheRestored = false;
+      watchlistCacheNotice =
+        'This watchlist could not be saved in this browser because it could not be decoded as UTF-8. It stays loaded for this visit.';
+      return;
+    }
+    const saved = saveStoredWatchlist({ filename, text });
+    if (saved.ok) {
+      watchlistCacheSavedAt = saved.savedAt;
+      watchlistCacheRestored = false;
+      watchlistCacheNotice = null;
+    } else {
+      watchlistCacheSavedAt = null;
+      watchlistCacheRestored = false;
+      watchlistCacheNotice =
+        'This watchlist could not be saved in this browser (storage is full or unavailable). It stays loaded for this visit.';
+    }
+  }
+
+  async function restoreCachedWatchlist() {
+    const cached = loadStoredWatchlist();
+    if (!cached) {
+      return;
+    }
+    const encoded = new TextEncoder().encode(cached.text);
+    if (encoded.byteLength === 0 || encoded.byteLength > MAX_FILE_BYTES) {
+      clearStoredWatchlist();
+      return;
+    }
     const token = ++fileToken;
     fileController?.abort();
     pickController?.abort();
@@ -1247,11 +1479,73 @@
     fileError = null;
     resetFilterCount();
     resetMetadataLifecycle();
+    const restored = new File([encoded], cached.filename, {
+      type: 'text/csv',
+      lastModified: cached.savedAt,
+    });
+    file = restored;
+    bytes = null;
+    stats = null;
+    status = 'reading';
+    statusMessage = 'Reading saved watchlist…';
+    try {
+      const summary = await client.parseWatchlist(
+        { filename: cached.filename, bytes: encoded },
+        controller.signal,
+      );
+      if (token !== fileToken || controller.signal.aborted) {
+        return;
+      }
+      bytes = encoded;
+      stats = summary;
+      status = 'ready';
+      watchlistCacheSavedAt = cached.savedAt;
+      watchlistCacheRestored = true;
+      watchlistCacheNotice = null;
+      const date = formatStoredDate(cached.savedAt);
+      statusMessage = summary.requires_confirmation
+        ? `Loaded saved watchlist from this device (saved ${date}). Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`
+        : `Loaded saved watchlist from this device (saved ${date}). Found ${summary.unique_film_count} film(s).`;
+    } catch (err) {
+      if ((err instanceof CoreError && err.code === 'CANCELLED') || token !== fileToken) {
+        return;
+      }
+      file = null;
+      bytes = null;
+      stats = null;
+      status = 'idle';
+      watchlistCacheSavedAt = null;
+      watchlistCacheRestored = false;
+      watchlistCacheNotice = null;
+      clearStoredWatchlist();
+      resetFilterCount();
+      resetMetadataLifecycle();
+      statusMessage = '';
+    }
+  }
+
+  async function handleFile(selected: File | null) {
+    const token = ++fileToken;
+    fileController?.abort();
+    pickController?.abort();
+    filterController?.abort();
+    const controller = new AbortController();
+    fileController = controller;
+    errors = [];
+    output = null;
+    confirmed = false;
+    fileError = null;
+    watchlistCacheSavedAt = null;
+    watchlistCacheRestored = false;
+    watchlistCacheNotice = null;
+    resetFilterCount();
+    resetMetadataLifecycle();
     if (!selected) {
       file = null;
       bytes = null;
       stats = null;
       status = 'idle';
+      clearStoredWatchlist();
       statusMessage = 'File removed.';
       return;
     }
@@ -1278,6 +1572,7 @@
       bytes = data;
       stats = summary;
       status = 'ready';
+      storeWatchlistCache(selected.name, data);
       statusMessage = `Loaded watchlist. Found ${summary.unique_film_count} film(s).`;
       if (summary.requires_confirmation) {
         statusMessage = `Loaded imported file. Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`;
@@ -1309,6 +1604,9 @@
     output = null;
     confirmed = false;
     status = 'error';
+    watchlistCacheSavedAt = null;
+    watchlistCacheRestored = false;
+    watchlistCacheNotice = null;
     resetFilterCount();
     resetMetadataLifecycle();
     fileError = message;
@@ -1337,6 +1635,10 @@
     fileError = null;
     errors = [];
     status = 'idle';
+    watchlistCacheSavedAt = null;
+    watchlistCacheRestored = false;
+    watchlistCacheNotice = null;
+    clearStoredWatchlist();
     resetFilterCount();
     resetMetadataLifecycle();
     statusMessage = 'File removed.';
@@ -1584,6 +1886,9 @@
         onerror={handleFileError}
         onconfirm={handleConfirm}
       />
+      {#if watchlistCacheHint}
+        <p class="hint" id="random-watchlist-cache-status">{watchlistCacheHint}</p>
+      {/if}
 
       {#if file}
         <div class="actions">
@@ -1654,9 +1959,15 @@
           keyState={keyState}
           error={keyError}
           notice={keyNotice}
+          remember={rememberToken}
+          rememberedUntil={rememberedUntil}
+          rememberNotice={rememberNotice}
+          requestCount={tmdbRequestCount}
+          requestWarning={tmdbRequestWarning}
           onSubmit={handleKeySubmit}
           onClear={handleKeyClear}
           onRetry={handleKeyRetry}
+          onRemember={handleKeyRememberChange}
         />
       {/if}
 
@@ -1729,7 +2040,7 @@
             {#if isByokMetadata}
               TMDB posters, director, tagline, and synopsis load automatically for your 1–10 picks using your token.
               Only the picked films' titles and years are sent directly from your browser to TMDB; poster
-              images load from the TMDB CDN. Project Shovel does not store or log these requests.
+              images load from the TMDB CDN. Project Shovel does not log these requests or store their contents.
             {:else}
               Sends only the titles and years of your 1–10 picked films through this site's API to TMDB.
               Nothing is stored or logged. Poster images load from the TMDB CDN.

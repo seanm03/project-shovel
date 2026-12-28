@@ -6,6 +6,7 @@ import {
   FakeCoreClient,
   TMDB_API_BASE,
   TMDB_CONFIGURATION_URL,
+  loadStoredTmdbSession,
   type CoreClient,
   type FakeMetadataConfig,
   type FilmMetadata,
@@ -832,5 +833,37 @@ describe('GroupPage filters with metadata', () => {
     });
     expect(container.querySelector('table')).toBeNull();
     expect(byId<HTMLInputElement>(container, 'genre-35').checked).toBe(true);
+  });
+});
+
+describe('GroupPage BYOK remembered token and request counter', () => {
+  it('persists, restores with its request count, and clears the saved session', async () => {
+    vi.stubGlobal('fetch', createByokFetch().fetchImpl);
+    const first = renderPage();
+    await fireEvent.click(byId<HTMLInputElement>(first.container, 'tmdb-key-remember'));
+    await fireEvent.input(byId<HTMLInputElement>(first.container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(first.container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(first.container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(loadStoredTmdbSession()?.requestCount).toBe(1);
+    expect(first.container.querySelector('#tmdb-key-request-count')?.textContent).toContain('1');
+    first.unmount();
+
+    const secondFetch = createByokFetch();
+    vi.stubGlobal('fetch', secondFetch.fetchImpl);
+    const second = renderPage(new RecordingByokGroupClient());
+    await waitFor(() => {
+      expect(second.container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(loadStoredTmdbSession()?.requestCount).toBe(2);
+    expect(second.container.querySelector('#tmdb-key-request-count')?.textContent).toContain('2');
+    expect(byId<HTMLInputElement>(second.container, 'tmdb-key-remember').checked).toBe(true);
+    await fireEvent.click(byId<HTMLButtonElement>(second.container, 'tmdb-key-clear'));
+    expect(loadStoredTmdbSession()).toBeNull();
+    expect(second.container.querySelector('#tmdb-key-request-count')).toBeNull();
+    expect(second.container.textContent).not.toContain(TOKEN);
   });
 });

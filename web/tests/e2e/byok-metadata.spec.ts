@@ -75,11 +75,19 @@ async function expectNoTokenPersistence(page: Page, token: string): Promise<void
   const state = await page.evaluate((needle) => {
     const input = document.querySelector<HTMLInputElement>('#tmdb-key-input');
     const status = document.querySelector('[role="status"]');
+    const storedValues: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key !== null) {
+        storedValues.push(`${key}:${localStorage.getItem(key) ?? ''}`);
+      }
+    }
     return {
       htmlHasToken: document.documentElement.outerHTML.includes(needle),
       inputValue: input?.value ?? null,
       statusText: status?.textContent ?? '',
-      localStorageKeys: localStorage.length,
+      localStorageHasToken: storedValues.some((value) => value.includes(needle)),
+      sessionKeyStored: storedValues.some((value) => value.includes('project-shovel.tmdb-session')),
       sessionStorageKeys: sessionStorage.length,
       cookie: document.cookie,
       urlHasToken: window.location.href.includes(needle),
@@ -88,7 +96,8 @@ async function expectNoTokenPersistence(page: Page, token: string): Promise<void
   expect(state.htmlHasToken).toBe(false);
   expect(state.inputValue).toBe('');
   expect(state.statusText).not.toContain(token);
-  expect(state.localStorageKeys).toBe(0);
+  expect(state.localStorageHasToken).toBe(false);
+  expect(state.sessionKeyStored).toBe(false);
   expect(state.sessionStorageKeys).toBe(0);
   expect(state.cookie).toBe('');
   expect(state.urlHasToken).toBe(false);
@@ -304,7 +313,9 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#metadata-filter-disclosure')).toContainText(
       'directly from your browser',
     );
-    await expect(page.locator('#metadata-results-disclosure')).toContainText('does not store or log');
+    await expect(page.locator('#metadata-results-disclosure')).toContainText(
+      'does not log these requests or store their contents',
+    );
     await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#genres-trigger')).toBeEnabled();
 
@@ -1397,7 +1408,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expectNoCspViolations(page);
   });
 
-  test('the token stays memory-only: no storage, cookie, URL, DOM, status, or console leaks, and input clears after submit', async ({
+  test('an unremembered token stays session-only: no token in storage, cookie, URL, DOM, status, or console, and input clears after submit', async ({
     page,
   }) => {
     const mock = await createTmdbMock(page);
@@ -1414,7 +1425,8 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expect(page.locator('#tmdb-key-input')).toHaveValue('');
     await page.locator('#tmdb-key-info-toggle').click();
     await expect(page.locator('#tmdb-key-disclosure')).toBeVisible();
-    await expect(page.locator('#tmdb-key-disclosure')).toContainText('memory only');
+    await expect(page.locator('#tmdb-key-disclosure')).toContainText("stays in this page's memory");
+    await expect(page.locator('#tmdb-key-disclosure')).toContainText('6 months');
     await expect(page.locator('#tmdb-key-disclosure')).toContainText('Authorization header');
     await expectNoTokenPersistence(page, FAKE_TMDB_TOKEN);
 
@@ -1471,6 +1483,130 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expect(status).not.toContainText('match your filters');
     await expectSingleStatusRegion(page);
     await expectNoErrorEcho(page);
+    await expectSettledClean(mock, page);
+  });
+});
+
+test.describe('BYOK remembered token and request counter (mocked TMDb)', () => {
+  test.skip(
+    fakeCoreMode,
+    'BYOK metadata requires the real-WASM build; fake-mode CI runs metadata.spec.ts.',
+  );
+
+  test('remembers a validated token across reloads with its request count, and forgets it on uncheck or Clear key', async ({
+    page,
+  }) => {
+    const mock = await createTmdbMock(page);
+    await installCspMonitor(page);
+    const logs = capturePageLogs(page);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await page.locator('#tmdb-key-remember').check();
+    await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+    await page.locator('#tmdb-key-submit').click();
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    await expect(page.locator('#tmdb-key-request-count')).toContainText(
+      'TMDB requests made with this token: 1.',
+    );
+    await expect(page.locator('#tmdb-key-remember')).toBeChecked();
+    await expect(page.locator('#tmdb-key-remember-hint')).toContainText('Saved in this browser until');
+    const stored = await page.evaluate(() =>
+      localStorage.getItem('project-shovel.tmdb-session.v1'),
+    );
+    expect(stored).toContain(FAKE_TMDB_TOKEN);
+    expect(
+      await page.evaluate(() => document.documentElement.outerHTML.includes('test-read-access-token')),
+    ).toBe(false);
+
+    await page.reload();
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    await expect(page.locator('#tmdb-key-request-count')).toContainText(
+      'TMDB requests made with this token: 2.',
+    );
+    await expect(page.locator('#tmdb-key-remember')).toBeChecked();
+    await expect(page.locator('#tmdb-key-input')).toHaveValue('');
+    expect(mock.requests.filter((request) => request.kind === 'configuration')).toHaveLength(2);
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
+
+    await page.locator('#tmdb-key-remember').uncheck();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => localStorage.getItem('project-shovel.tmdb-session.v1')),
+      )
+      .toBeNull();
+    await expect(page.locator('[role="status"]')).toContainText(
+      'Saved TMDB token removed from this device.',
+    );
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    await expect(page.locator('#tmdb-key-remember')).toBeDisabled();
+
+    await page.locator('#tmdb-key-clear').click();
+    await expect(page.locator('#tmdb-key-request-count')).toHaveCount(0);
+    expect(logs.pageErrors).toEqual([]);
+    expect(logs.consoleMessages.some((message) => message.includes(FAKE_TMDB_TOKEN))).toBe(false);
+    await expectSettledClean(mock, page);
+  });
+
+  test('deletes an expired saved token on load without requests', async ({ page }) => {
+    const mock = await createTmdbMock(page);
+    await page.goto('random/');
+    const past = Date.now() - 7 * 31 * 24 * 60 * 60 * 1000;
+    await page.evaluate(
+      ({ token, savedAt }) => {
+        localStorage.setItem(
+          'project-shovel.tmdb-session.v1',
+          JSON.stringify({ v: 1, token, savedAt, requestCount: 10 }),
+        );
+      },
+      { token: FAKE_TMDB_TOKEN, savedAt: past },
+    );
+    await page.reload();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => localStorage.getItem('project-shovel.tmdb-session.v1')),
+      )
+      .toBeNull();
+    await expect(page.locator('#tmdb-key-status')).toHaveCount(0);
+    await expect(page.locator('#tmdb-key-request-count')).toHaveCount(0);
+    expect(mock.requests).toHaveLength(0);
+  });
+
+  test('shows the live request count and reflects actual 429 rate-limit headers', async ({
+    page,
+  }) => {
+    const mock = await createTmdbMock(page);
+    mock.options.configurationStatus = 429;
+    mock.options.configurationHeaders = {
+      'retry-after': '7',
+      'x-ratelimit-limit': '40',
+      'x-ratelimit-remaining': '0',
+    };
+    await page.goto('random/');
+    await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+    await page.locator('#tmdb-key-submit').click();
+    await expect(page.locator('#tmdb-key-notice')).toContainText('Try again in 7 second(s).');
+    await expect(page.locator('#tmdb-key-request-warning')).toContainText('HTTP 429');
+    await expect(page.locator('#tmdb-key-request-warning')).toContainText('Retry-After: 7 second(s)');
+    await expect(page.locator('#tmdb-key-request-warning')).toContainText(
+      '0 of 40 requests remaining',
+    );
+    await expect(page.locator('#tmdb-key-request-count')).toContainText('1');
+    await expectSingleStatusRegion(page);
+    mock.options.configurationStatus = 200;
+    mock.options.configurationHeaders = {};
+    await page.locator('#tmdb-key-retry').click();
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    await expect(page.locator('#tmdb-key-request-warning')).toHaveCount(0);
+    await expect(page.locator('#tmdb-key-request-count')).toContainText('2');
     await expectSettledClean(mock, page);
   });
 });

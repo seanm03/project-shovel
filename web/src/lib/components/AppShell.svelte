@@ -42,13 +42,17 @@
       {#if client.runsLocally}
         {#if metadataFeatureEnabled}
           <p>
-            Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata uses your
-            own token and sends selected titles and years (plus up to 250 candidates for Runtime/Genres,
-            or matched group films) directly to TMDB; poster images load from the TMDB CDN.
+            Runs entirely in your browser. Files stay in your browser and are never uploaded. On the
+            Random Movie Picker, your latest watchlist is saved in this browser; Remove file deletes it.
+            Optional TMDB metadata uses your own token, which can be remembered on this device for up
+            to 6 months; selected titles and years (plus up to 250 candidates for Runtime/Genres, or
+            matched group films) are sent directly to TMDB, and poster images load from the TMDB CDN.
           </p>
         {:else}
           <p>
-            Runs entirely in your browser. Files never leave this tab. {METADATA_DISABLED_NOTICE}
+            Runs entirely in your browser. Files stay in your browser and are never uploaded. On the
+            Random Movie Picker, your latest watchlist is saved in this browser; Remove file deletes
+            it. {METADATA_DISABLED_NOTICE}
           </p>
         {/if}
       {:else}
@@ -79,14 +83,20 @@
     {#if client.runsLocally}
       {#if metadataFeatureEnabled}
         <p>
-          Your watchlist CSV files never leave this browser tab. TMDB metadata is optional: when you
-          enter your own memory-only API Read Access Token, selected film titles and years (up to 250
+          Your watchlist CSV files stay in your browser and are never uploaded. On the Random Movie
+          Picker, your latest watchlist is saved locally in this browser; Remove file deletes it. TMDB
+          metadata is optional: when you enter your own API Read Access Token (optionally remembered
+          on this device for up to 6 months), selected film titles and years (up to 250
           Runtime/Genres candidates, or matched group films) are sent directly to TMDB and posters load
-          from the TMDB CDN. Project Shovel holds no TMDB credential and does not store or log these
-          requests.
+          from the TMDB CDN. Project Shovel holds no TMDB credential and does not log these requests or
+          store their contents.
         </p>
       {:else}
-        <p>Your watchlist CSV files never leave this browser tab. {METADATA_DISABLED_NOTICE}</p>
+        <p>
+          Your watchlist CSV files stay in your browser and are never uploaded. On the Random Movie
+          Picker, your latest watchlist is saved locally in this browser; Remove file deletes it.
+          {METADATA_DISABLED_NOTICE}
+        </p>
       {/if}
     {:else}
       {#if metadataFeatureEnabled}

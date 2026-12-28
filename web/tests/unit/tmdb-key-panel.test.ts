@@ -41,13 +41,28 @@ describe('TmdbKeyPanel', () => {
     expect(link?.getAttribute('target')).toBe('_blank');
     expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link?.textContent).toContain('opens in a new tab');
+    const remember = byId<HTMLInputElement>(container, 'tmdb-key-remember');
+    expect(remember.type).toBe('checkbox');
+    expect(remember.checked).toBe(false);
+    expect(remember.disabled).toBe(false);
+    expect(remember.getAttribute('aria-describedby')).toBe('tmdb-key-remember-hint');
+    expect(container.querySelector('label[for="tmdb-key-remember"]')?.textContent).toContain(
+      'Remember this token on this device',
+    );
+    expect(byId<HTMLElement>(container, 'tmdb-key-remember-hint').textContent).toContain('6 months');
+    expect(container.querySelector('#tmdb-key-remember-notice')).toBeNull();
+    expect(container.querySelector('#tmdb-key-request-count')).toBeNull();
+    expect(container.querySelector('#tmdb-key-request-warning')).toBeNull();
     const disclosure = byId<HTMLElement>(container, 'tmdb-key-disclosure');
     const disclosureText = (disclosure.textContent ?? '').replace(/\s+/g, ' ');
-    expect(disclosureText).toContain('memory only');
+    expect(disclosureText).toContain("stays in this page's memory");
+    expect(disclosureText).toContain('Remember this token on this device');
+    expect(disclosureText).toContain('6 months');
     expect(disclosureText).toContain('Authorization header');
     expect(disclosureText).toContain('XSS');
     expect(disclosureText).toContain('250');
-    expect(disclosureText).toContain('Project Shovel does not store or log');
+    expect(disclosureText).toContain('counts TMDB requests');
+    expect(disclosureText).toContain('does not log these requests or store their contents');
     expect(disclosure.hidden).toBe(true);
     const infoToggle = byId<HTMLButtonElement>(container, 'tmdb-key-info-toggle');
     expect(infoToggle.getAttribute('aria-expanded')).toBe('false');
@@ -187,10 +202,11 @@ describe('TmdbKeyPanel', () => {
     const disclosure = byId<HTMLElement>(container, 'tmdb-key-disclosure').textContent ?? '';
     const normalized = disclosure.replace(/\s+/g, ' ');
     expect(normalized).toContain('up to 100 matched shared films');
-    expect(normalized).toContain('memory only');
+    expect(normalized).toContain("stays in this page's memory");
     expect(normalized).toContain('Authorization header');
     expect(normalized).toContain('XSS');
     expect(normalized).toContain('watchlist CSV files stay in your browser');
+    expect(normalized).toContain('does not log these requests or store their contents');
     expect(normalized).not.toContain('1–10 picks');
   });
 
@@ -233,5 +249,86 @@ describe('TmdbKeyPanel', () => {
     expect(active.container.querySelector('#tmdb-key-clear')).not.toBeNull();
     expect(active.container.querySelector('#tmdb-key-retry')).toBeNull();
     expect(active.container.textContent).toContain('TMDB token is active for this page session.');
+  });
+
+  it('opts in to remembering and shows the saved-until hint and request count', async () => {
+    const onRemember = vi.fn();
+    const savedUntil = Date.UTC(2027, 5, 27, 12, 0, 0);
+    const { container, unmount } = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'idle',
+        remember: false,
+        rememberedUntil: null,
+        requestCount: 3,
+        requestWarning: null,
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear: vi.fn(),
+        onRetry: vi.fn(),
+        onRemember,
+      },
+    });
+    const remember = byId<HTMLInputElement>(container, 'tmdb-key-remember');
+    expect(remember.checked).toBe(false);
+    await fireEvent.click(remember);
+    expect(onRemember).toHaveBeenLastCalledWith(true);
+    expect(byId<HTMLElement>(container, 'tmdb-key-request-count').textContent).toContain(
+      'TMDB requests made with this token: 3.',
+    );
+    expect(container.querySelector('#tmdb-key-request-warning')).toBeNull();
+    unmount();
+
+    const saved = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'active',
+        remember: true,
+        rememberedUntil: savedUntil,
+        requestCount: 4,
+        requestWarning: 'High request rate: 30 TMDB requests in the last second.',
+        rememberNotice: 'TMDB token accepted, but it could not be saved in this browser.',
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear: vi.fn(),
+        onRetry: vi.fn(),
+        onRemember,
+      },
+    });
+    const checked = byId<HTMLInputElement>(saved.container, 'tmdb-key-remember');
+    expect(checked.checked).toBe(true);
+    expect(checked.disabled).toBe(false);
+    expect(byId<HTMLElement>(saved.container, 'tmdb-key-remember-hint').textContent).toContain(
+      'Saved in this browser until 2027-06-27.',
+    );
+    await fireEvent.click(checked);
+    expect(onRemember).toHaveBeenLastCalledWith(false);
+    const warning = byId<HTMLElement>(saved.container, 'tmdb-key-request-warning');
+    expect(warning.getAttribute('role')).toBe('note');
+    expect(warning.textContent).toContain('High request rate');
+    expect(byId<HTMLElement>(saved.container, 'tmdb-key-remember-notice').textContent).toContain(
+      'could not be saved',
+    );
+    expect(byId<HTMLElement>(saved.container, 'tmdb-key-request-count').textContent).toContain('4');
+  });
+
+  it('disables remember changes while validating or when an active token was not remembered', () => {
+    const props = {
+      error: null,
+      notice: null,
+      onSubmit: vi.fn(),
+      onClear: vi.fn(),
+      onRetry: vi.fn(),
+    };
+    const validating = render(TmdbKeyPanel, {
+      props: { ...props, keyState: 'validating', remember: true },
+    });
+    expect(byId<HTMLInputElement>(validating.container, 'tmdb-key-remember').disabled).toBe(true);
+    validating.unmount();
+
+    const active = render(TmdbKeyPanel, {
+      props: { ...props, keyState: 'active', remember: false, rememberedUntil: null },
+    });
+    expect(byId<HTMLInputElement>(active.container, 'tmdb-key-remember').disabled).toBe(true);
   });
 });

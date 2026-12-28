@@ -6,6 +6,10 @@ import {
   FakeCoreClient,
   TMDB_API_BASE,
   TMDB_CONFIGURATION_URL,
+  TMDB_SESSION_STORAGE_KEY,
+  addUtcMonths,
+  loadStoredTmdbSession,
+  saveStoredTmdbSession,
   type CoreClient,
   type FakeMetadataConfig,
   type FilmMetadata,
@@ -597,7 +601,11 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
         Accept: 'application/json',
       });
     }
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(TMDB_SESSION_STORAGE_KEY)).toBeNull();
+    const storedValues = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.getItem(localStorage.key(index) ?? '') ?? '',
+    ).join('\n');
+    expect(storedValues).not.toContain(TOKEN);
     expect(sessionStorage.length).toBe(0);
     expect(document.cookie).toBe('');
   });
@@ -1761,5 +1769,154 @@ describe('RandomPage server/HTTP metadata mode', () => {
     expect(container.querySelector('#metadata-match-summary')).toBeNull();
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
     expect(container.querySelector('.error-summary')).toBeNull();
+  });
+});
+
+describe('RandomPage BYOK remembered token and request counter', () => {
+  it('persists an opted-in token, restores it on mount with its request count, and clears both with Clear key', async () => {
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries() }).fetchImpl);
+    const first = renderPage(new RecordingByokClient());
+    const remember = byId<HTMLInputElement>(first.container, 'tmdb-key-remember');
+    expect(remember.checked).toBe(false);
+    await fireEvent.click(remember);
+    expect(remember.checked).toBe(true);
+    await fireEvent.input(byId<HTMLInputElement>(first.container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(first.container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(first.container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    const session = loadStoredTmdbSession();
+    expect(session?.token).toBe(TOKEN);
+    expect(session?.requestCount).toBe(1);
+    expect(first.container.querySelector('#tmdb-key-request-count')?.textContent).toContain('1');
+    expect(first.container.querySelector('#tmdb-key-remember-hint')?.textContent).toContain(
+      'Saved in this browser until',
+    );
+    expect(first.container.textContent).not.toContain(TOKEN);
+    first.unmount();
+
+    const secondFetch = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', secondFetch.fetchImpl);
+    const second = renderPage(new RecordingByokClient());
+    await waitFor(() => {
+      expect(second.container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(secondFetch.calls.some((call) => call.url === TMDB_CONFIGURATION_URL)).toBe(true);
+    expect(loadStoredTmdbSession()?.requestCount).toBe(2);
+    expect(second.container.querySelector('#tmdb-key-request-count')?.textContent).toContain('2');
+    expect(byId<HTMLInputElement>(second.container, 'tmdb-key-input').value).toBe('');
+    expect(byId<HTMLInputElement>(second.container, 'tmdb-key-remember').checked).toBe(true);
+    expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    await fireEvent.click(byId<HTMLButtonElement>(second.container, 'tmdb-key-clear'));
+    expect(loadStoredTmdbSession()).toBeNull();
+    expect(second.container.querySelector('#tmdb-key-request-count')).toBeNull();
+    expect(second.container.textContent).not.toContain(TOKEN);
+  });
+
+  it('forgets the saved copy when remember is unchecked while active, keeping the session token', async () => {
+    vi.stubGlobal('fetch', createByokFetch({ entries: allEntries() }).fetchImpl);
+    const { container } = renderPage(new RecordingByokClient());
+    await fireEvent.click(byId<HTMLInputElement>(container, 'tmdb-key-remember'));
+    await fireEvent.input(byId<HTMLInputElement>(container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(loadStoredTmdbSession()).not.toBeNull();
+
+    const remember = byId<HTMLInputElement>(container, 'tmdb-key-remember');
+    expect(remember.disabled).toBe(false);
+    await fireEvent.click(remember);
+    expect(loadStoredTmdbSession()).toBeNull();
+    expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    expect(screen.getByRole('status').textContent).toContain(
+      'Saved TMDB token removed from this device.',
+    );
+    expect(byId<HTMLInputElement>(container, 'tmdb-key-remember').disabled).toBe(true);
+  });
+
+  it('deletes and ignores an expired saved token on mount without making a request', async () => {
+    const past = addUtcMonths(Date.now(), -7);
+    localStorage.setItem(
+      TMDB_SESSION_STORAGE_KEY,
+      JSON.stringify({ v: 1, token: TOKEN, savedAt: past, requestCount: 10 }),
+    );
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { container } = renderPage(new RecordingByokClient());
+    await waitFor(() => {
+      expect(localStorage.getItem(TMDB_SESSION_STORAGE_KEY)).toBeNull();
+    });
+    expect(fetchMock.calls).toHaveLength(0);
+    expect(container.querySelector('#tmdb-key-status')).toBeNull();
+    expect(container.querySelector('#tmdb-key-request-count')).toBeNull();
+  });
+
+  it('removes a saved token rejected on restore and shows an idle notice without an error summary', async () => {
+    saveStoredTmdbSession(TOKEN, { savedAt: Date.now(), requestCount: 5 });
+    vi.stubGlobal(
+      'fetch',
+      createByokFetch({ configurationResponses: [{ status: 401 }] }).fetchImpl,
+    );
+    const { container } = renderPage(new RecordingByokClient());
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-notice')?.textContent).toContain(
+        'rejected and was removed from this device',
+      );
+    });
+    expect(container.querySelector('.error-summary')).toBeNull();
+    expect(localStorage.getItem(TMDB_SESSION_STORAGE_KEY)).toBeNull();
+    expect(container.querySelector('#tmdb-key-remember')?.hasAttribute('disabled')).toBe(false);
+    expect(container.querySelector('#tmdb-key-request-count')).toBeNull();
+  });
+
+  it('shows the request count and reflects actual 429 headers in the panel warning, then clears after retry', async () => {
+    vi.stubGlobal(
+      'fetch',
+      createByokFetch({
+        entries: allEntries(),
+        configurationResponses: [
+          {
+            status: 429,
+            headers: {
+              'retry-after': '7',
+              'x-ratelimit-limit': '40',
+              'x-ratelimit-remaining': '0',
+            },
+          },
+          { status: 200 },
+        ],
+      }).fetchImpl,
+    );
+    const { container } = renderPage(new RecordingByokClient());
+    await fireEvent.input(byId<HTMLInputElement>(container, 'tmdb-key-input'), {
+      target: { value: TOKEN },
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-submit'));
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-request-warning')?.textContent).toContain(
+        'HTTP 429',
+      );
+    });
+    const warning = container.querySelector('#tmdb-key-request-warning')?.textContent ?? '';
+    expect(warning).toContain('Retry-After: 7 second(s)');
+    expect(warning).toContain('0 of 40 requests remaining');
+    expect(container.querySelector('#tmdb-key-request-count')?.textContent).toContain('1');
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(container.querySelector('#tmdb-key-notice')?.textContent).toContain(
+      'Try again in 7 second(s).',
+    );
+
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-retry'));
+    await waitFor(() => {
+      expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('active');
+    });
+    expect(container.querySelector('#tmdb-key-request-warning')).toBeNull();
+    expect(container.querySelector('#tmdb-key-request-count')?.textContent).toContain('2');
   });
 });

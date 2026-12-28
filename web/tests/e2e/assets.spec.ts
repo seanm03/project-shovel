@@ -194,7 +194,7 @@ test.describe('Assets, CSP, and self-hosted fonts', () => {
     );
     await expect(footer).not.toContainText('Files are processed in your browser and never uploaded');
     await expect(page.locator('.privacy-strip')).toContainText(
-      'Runs entirely in your browser. Files never leave this tab.',
+      'Runs entirely in your browser. Files stay in your browser and are never uploaded.',
     );
   });
 

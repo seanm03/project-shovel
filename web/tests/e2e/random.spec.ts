@@ -163,3 +163,38 @@ test.describe('Random picker', () => {
     await expect(page.locator('.result-card')).toHaveCount(1);
   });
 });
+
+test.describe('Random watchlist browser cache', () => {
+  test('restores the latest watchlist after reload, replaces it with a newer upload, and deletes it with Remove file', async ({
+    page,
+  }) => {
+    await page.goto('random/');
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expect(page.locator('#random-watchlist-cache-status')).toContainText('Saved in this browser');
+    await page.reload();
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expect(page.locator('#random-watchlist-cache-status')).toContainText(
+      'Loaded from saved watchlist (saved ',
+    );
+    await expect(page.locator('#pick-button')).toBeEnabled();
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(1);
+
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('unicode_titles.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 11 film(s)');
+    await expect(page.locator('#random-watchlist-cache-status')).toContainText('Saved in this browser');
+    await page.reload();
+    await expect(page.locator('.stats-summary')).toContainText('Found 11 film(s)');
+
+    await page.locator('#remove-file-button').click();
+    await expect(page.locator('.stats-summary')).toHaveCount(0);
+    expect(
+      await page.evaluate(() => localStorage.getItem('project-shovel.watchlist-cache.v1')),
+    ).toBeNull();
+    await page.reload();
+    await expect(page.locator('.stats-summary')).toHaveCount(0);
+    await expect(page.locator('#random-watchlist-cache-status')).toHaveCount(0);
+    await expect(page.locator('#pick-button')).toHaveCount(0);
+  });
+});

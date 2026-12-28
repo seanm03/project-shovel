@@ -683,3 +683,106 @@ describe('ByokMetadataTransport enrichment', () => {
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
   });
 });
+
+describe('ByokMetadataTransport request observers', () => {
+  it('notifies once per outbound request and exposes response status and headers without altering requests', async () => {
+    const kinds: string[] = [];
+    const responses: Array<{ kind: string; status: number; retry: string | null; limit: string | null; remaining: string | null }> = [];
+    const { fetchImpl, calls } = makeFetch((url) => {
+      if (url === TMDB_CONFIGURATION_URL) {
+        return mockedResponse(200, '{}', {
+          'retry-after': '3',
+          'x-ratelimit-limit': '40',
+          'x-ratelimit-remaining': '39',
+        });
+      }
+      if (url.startsWith(`${TMDB_API_BASE}search/movie?`)) {
+        if (url.includes('year=2001')) {
+          return mockedResponse(
+            200,
+            JSON.stringify({
+              decision: {
+                kind: 'retry_without_year',
+                url: `${TMDB_API_BASE}search/movie?query=First%20Light&include_adult=false&language=en-US&page=1`,
+              },
+            }),
+          );
+        }
+        return mockedResponse(
+          200,
+          JSON.stringify({
+            decision: {
+              kind: 'details',
+              tmdb_id: 42,
+              details_url: `${TMDB_API_BASE}movie/42?language=en-US&append_to_response=credits`,
+              expected_year: null,
+            },
+          }),
+        );
+      }
+      return mockedResponse(
+        200,
+        JSON.stringify({ resolution: { status: 'matched', metadata: metadata() } }),
+      );
+    });
+    const transport = new ByokMetadataTransport({
+      matcher: defaultMatcher(),
+      fetchImpl,
+      onRequest: (kind) => kinds.push(kind),
+      onResponse: (event) =>
+        responses.push({
+          kind: event.kind,
+          status: event.status,
+          retry: event.headers.get('retry-after'),
+          limit: event.headers.get('x-ratelimit-limit'),
+          remaining: event.headers.get('x-ratelimit-remaining'),
+        }),
+    });
+    transport.setToken(TOKEN);
+    await transport.validateToken();
+    const result = await transport.enrichItems({ items: [item('boxd:aa01', 'First Light', 2001)] });
+    expect(result.summary.matched).toBe(1);
+    expect(calls).toHaveLength(4);
+    expect(kinds).toEqual(['configuration', 'search', 'search', 'details']);
+    expect(responses).toHaveLength(4);
+    expect(responses[0]).toEqual({
+      kind: 'configuration',
+      status: 200,
+      retry: '3',
+      limit: '40',
+      remaining: '39',
+    });
+    expect(responses[3]?.status).toBe(200);
+    for (const call of calls) {
+      expect(call.url).not.toContain(TOKEN);
+      expect(JSON.stringify(call.init.headers)).not.toContain('observer');
+    }
+  });
+
+  it('still counts an outbound attempt when the fetch rejects and ignores observer errors', async () => {
+    const kinds: string[] = [];
+    let throws = true;
+    const transport = new ByokMetadataTransport({
+      matcher: defaultMatcher(),
+      fetchImpl: (async () => {
+        if (throws) {
+          throw new TypeError('offline');
+        }
+        return mockedResponse(200, '{}');
+      }) as unknown as typeof fetch,
+      onRequest: (kind) => {
+        kinds.push(kind);
+        throw new Error('observer failed');
+      },
+    });
+    transport.setToken(TOKEN);
+    await expect(transport.validateToken()).resolves.toEqual({
+      state: 'transient',
+      code: 'METADATA_UNAVAILABLE',
+    });
+    expect(kinds).toEqual(['configuration']);
+    throws = false;
+    await expect(transport.validateToken()).resolves.toEqual({ state: 'active' });
+    expect(kinds).toEqual(['configuration', 'configuration']);
+  });
+});

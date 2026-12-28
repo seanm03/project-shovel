@@ -271,7 +271,7 @@ function corsHeaders(route: Route): Record<string, string> {
   const origin = route.request().headers()['origin'];
   return {
     'access-control-allow-origin': origin ?? '*',
-    'access-control-expose-headers': 'retry-after',
+    'access-control-expose-headers': 'retry-after, x-ratelimit-limit, x-ratelimit-remaining',
     vary: 'Origin',
   };
 }

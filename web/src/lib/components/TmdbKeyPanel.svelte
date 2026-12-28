@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatStoredDate } from '../core/browser-storage';
   import { METADATA_MAX_CANDIDATES } from '../core/client';
 
   type KeyState = 'idle' | 'validating' | 'active' | 'invalid' | 'transient';
@@ -9,24 +10,46 @@
     notice = null,
     variant = 'random',
     maxFilms = METADATA_MAX_CANDIDATES,
+    remember = false,
+    rememberedUntil = null,
+    rememberNotice = null,
+    requestCount = 0,
+    requestWarning = null,
     onSubmit,
     onClear,
     onRetry,
+    onRemember,
   }: {
     keyState?: KeyState;
     error?: string | null;
     notice?: string | null;
     variant?: 'random' | 'group';
     maxFilms?: number;
+    remember?: boolean;
+    rememberedUntil?: number | null;
+    rememberNotice?: string | null;
+    requestCount?: number;
+    requestWarning?: string | null;
     onSubmit: (token: string) => void;
     onClear: () => void;
     onRetry: () => void;
+    onRemember?: (checked: boolean) => void;
   } = $props();
 
   let draft = $state('');
   let infoOpen = $state(false);
   const canSubmit = $derived(draft.trim().length > 0 && keyState !== 'validating');
   const showClear = $derived(keyState !== 'idle');
+  const canToggleRemember = $derived(
+    keyState === 'idle' ||
+      keyState === 'invalid' ||
+      keyState === 'transient' ||
+      (keyState === 'active' && rememberedUntil !== null),
+  );
+
+  function handleRememberChange(event: Event) {
+    onRemember?.((event.currentTarget as HTMLInputElement).checked);
+  }
 
   function submit() {
     if (!canSubmit) {
@@ -76,6 +99,26 @@
       onkeydown={handleKeydown}
     />
   </div>
+  <label class="ps-check" for="tmdb-key-remember">
+    <input
+      id="tmdb-key-remember"
+      type="checkbox"
+      checked={remember}
+      disabled={!canToggleRemember}
+      aria-describedby="tmdb-key-remember-hint"
+      onchange={handleRememberChange}
+    />
+    <span>Remember this token on this device</span>
+  </label>
+  <p class="hint" id="tmdb-key-remember-hint">
+    {#if rememberedUntil !== null}
+      Saved in this browser until {formatStoredDate(rememberedUntil)}. Uncheck to forget the saved
+      copy, or choose Clear key.
+    {:else}
+      When on, the token is saved in this browser's local storage for up to 6 months; Clear key
+      deletes it.
+    {/if}
+  </p>
   <p class="hint" id="tmdb-key-hint">
     {#if variant === 'group'}
       To use TMDB posters, director, tagline, and synopsis for shared films, enter your own TMDB API Read
@@ -124,23 +167,40 @@
   {:else if notice}
     <p class="hint" id="tmdb-key-notice">{notice}</p>
   {/if}
+  {#if rememberNotice}
+    <div class="confirm">
+      <p id="tmdb-key-remember-notice">{rememberNotice}</p>
+    </div>
+  {/if}
+  {#if requestCount > 0}
+    <p class="hint" id="tmdb-key-request-count">TMDB requests made with this token: {requestCount}.</p>
+  {/if}
+  {#if requestWarning}
+    <div class="confirm">
+      <p id="tmdb-key-request-warning" role="note">{requestWarning}</p>
+    </div>
+  {/if}
   <p id="tmdb-key-error" class="field-error" hidden={!error}>{error ?? ''}</p>
   <p class="hint" id="tmdb-key-disclosure" hidden={!infoOpen}>
-    Your TMDB API Read Access Token stays in this page's memory only. It is sent only to
-    api.themoviedb.org in an Authorization header — never saved, logged, or added to the URL. Any
-    script running on this page (for example through an XSS flaw) could read a token held in memory,
-    so use your own token and clear it when finished. Once a token is accepted, TMDB metadata loads
-    automatically: {#if variant === 'group'}
+    Your TMDB API Read Access Token stays in this page's memory unless you tick "Remember this
+    token on this device": then it is saved in this browser's local storage for up to 6 months and
+    deleted automatically at expiry or by Clear key. It is sent only to api.themoviedb.org in an
+    Authorization header — never logged or added to the URL. Any script running on this page (for
+    example through an XSS flaw) could read a token held in memory or browser storage, so use your
+    own token and clear it when finished. Project Shovel counts TMDB requests made with this token
+    in this browser to show a usage total and a warning near TMDB's rate limits; that count is saved
+    only with a remembered token. Once a token is accepted, TMDB metadata loads automatically:
+    {#if variant === 'group'}
       the titles and years of up to {maxFilms} matched shared films are sent to TMDB after a
       comparison; if more than {maxFilms} films match your threshold, no request is sent. Poster
       images load from the TMDB CDN (image.tmdb.org). Your watchlist CSV files stay in your browser;
-      Project Shovel does not store or log these requests.
+      Project Shovel does not log these requests or store their contents.
     {:else}
       the titles and years of your 1–10 picks are sent to TMDB, and when you use Runtime or Genres, up
       to {maxFilms} matching candidate film titles and years are sent. If more than {maxFilms}
       candidates match, no request is sent until you narrow your filters. Poster images load from the
-      TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not
-      store or log these requests.
+      TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not log
+      these requests or store their contents.
     {/if}
   </p>
 </section>

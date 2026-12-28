@@ -24,7 +24,7 @@
       </div>
     </header>
     <main id="main-content" class="landing" tabindex="-1">
-      <div class="privacy-strip"><div class="ps-shell"><p>Runs entirely in your browser. Files never leave this tab. Optional TMDB metadata uses your own memory-only token.</p></div></div>
+      <div class="privacy-strip"><div class="ps-shell"><p>Runs entirely in your browser. Files stay in your browser; TMDB metadata uses your own token.</p></div></div>
       <section class="ps-hero ps-hero--landing">
         <div class="ps-hero__art" aria-hidden="true">
           <div class="ps-hero__dots"></div>
@@ -40,7 +40,7 @@
         <div class="ps-hero__content">
           <p class="ps-kicker">CSV-first watchlist tools</p>
           <h1 class="ps-hero__title">Project Shovel</h1>
-          <p class="ps-hero__subtitle">Turn your Letterboxd watchlist export into a film for tonight, or find films your group agrees on. Everything runs in memory.</p>
+          <p class="ps-hero__subtitle">Turn your Letterboxd watchlist export into a film for tonight, or find films your group agrees on. Everything runs in your browser.</p>
         </div>
         <nav class="ps-tool-grid ps-hero__tools" aria-label="Tools">
           <article class="ps-tool-card">
@@ -67,7 +67,7 @@
         </div>
         <ol class="ps-step-grid">
           <li class="ps-step"><span class="ps-step__num" aria-hidden="true">1</span><h3>Export your CSV</h3><p>Download your Letterboxd export, unzip it, and locate watchlist.csv.</p></li>
-          <li class="ps-step"><span class="ps-step__num" aria-hidden="true">2</span><h3>Upload in your browser</h3><p>Choose one file, or several for a group. Parsing happens in memory.</p></li>
+          <li class="ps-step"><span class="ps-step__num" aria-hidden="true">2</span><h3>Upload in your browser</h3><p>Choose one file, or several for a group. Parsing runs locally.</p></li>
           <li class="ps-step"><span class="ps-step__num" aria-hidden="true">3</span><h3>Pick or compare</h3><p>Roll for a random film or see which titles clear your overlap threshold.</p></li>
         </ol>
       </section>
@@ -78,8 +78,8 @@
           <h2 id="trust-heading">Your watchlist stays yours</h2>
         </div>
         <div class="ps-trust-grid">
-          <article class="ps-trust"><h3>In-memory by default</h3><p>In this static site, files are read and processed in your browser and are never uploaded, stored, or logged.</p></article>
-          <article class="ps-trust"><h3>No accounts or storage</h3><p>No database, tracking, remote fonts, or third-party scripts; TMDB metadata uses your own token.</p></article>
+          <article class="ps-trust"><h3>Local-only by default</h3><p>Files are read in your browser and never uploaded; your latest watchlist can be saved locally.</p></article>
+          <article class="ps-trust"><h3>No accounts or trackers</h3><p>No database, tracking, remote fonts, or third-party scripts; an optional TMDB token can be remembered for 6 months.</p></article>
           <article class="ps-trust"><h3>Clean-room open source</h3><p>Independently built with an original interface and self-hosted OFL-1.1 fonts.</p></article>
         </div>
         <p class="ps-attribution"><img class="ps-attribution__logo" src="%BASE_URL%assets/tmdb-logo.svg" alt="TMDB" /> <span>TMDB metadata uses your own token: selected titles and years, up to 250 Runtime/Genres candidates, or matched group films go to TMDB; posters use the TMDB CDN. This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</span> <a href="%BASE_URL%licenses/TMDB.txt">TMDB notice</a></p>
