@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalOverflow } from '../helpers/a11y';
+import { expectAxeClean, expectNoHorizontalOverflow, expectSingleStatusRegion } from '../helpers/a11y';
 import { csvPayload, watchlistPayload } from '../helpers/fixtures';
+import { createTmdbMock, FAKE_TMDB_TOKEN } from '../helpers/tmdb-mock';
 
 test.describe('Resilience: motion, Unicode, long titles, safe links, forced colors', () => {
   test('ships static hero art with the full-bleed dot layer on every page', async ({ page }) => {
@@ -176,4 +177,63 @@ test.describe('Resilience: motion, Unicode, long titles, safe links, forced colo
     expect(focus.outlineStyle).not.toBe('none');
     expect(focus.outlineWidth).toBeGreaterThan(0);
   });
-});
+
+  for (const failure of ['quota', 'unavailable'] as const) {
+    test(`Random keeps picking and shows graceful storage hints when localStorage.setItem fails (${failure})`, async ({
+      page,
+    }) => {
+      await page.addInitScript((mode) => {
+        Storage.prototype.setItem = function setItem() {
+          if (mode === 'quota') {
+            throw new DOMException('full', 'QuotaExceededError');
+          }
+          throw new DOMException('denied', 'SecurityError');
+        };
+      }, failure);
+      await page.goto('random/');
+      await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+      await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+      const cacheHint = page.locator('#random-watchlist-cache-status');
+      await expect(cacheHint).toContainText(
+        'This watchlist could not be saved in this browser (storage is full or unavailable).',
+      );
+      await expect(cacheHint).toContainText('It stays loaded for this visit.');
+      await expect(page.locator('#pick-button')).toBeEnabled();
+      expect(
+        await page.evaluate(() => localStorage.getItem('project-shovel.watchlist-cache.v1')),
+      ).toBeNull();
+
+      await page.locator('#pick-button').click();
+      await expect(page.locator('.result-card')).toHaveCount(1);
+      await expect(page.locator('#result-heading-0')).toBeFocused();
+      await expect(cacheHint).toContainText('could not be saved in this browser');
+      await expectSingleStatusRegion(page);
+      await expectAxeClean(page);
+
+      if ((await page.locator('#tmdb-key-panel').count()) > 0) {
+        const mock = await createTmdbMock(page);
+        await page.locator('#tmdb-key-remember').check();
+        await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+        await page.locator('#tmdb-key-submit').click();
+        await expect(page.locator('#tmdb-key-status')).toContainText(
+          'TMDB token is active for this page session.',
+        );
+        await expect(page.locator('#tmdb-key-remember-notice')).toContainText(
+          'could not be saved in this browser (storage is full or unavailable)',
+        );
+        await expect(page.locator('[role="status"]')).toContainText(
+          'TMDB token accepted, but it could not be saved in this browser',
+        );
+        await expect(page.locator('#tmdb-key-remember')).not.toBeChecked();
+        expect(
+          await page.evaluate(() => localStorage.getItem('project-shovel.tmdb-session.v1')),
+        ).toBeNull();
+        await page.locator('#roll-again-button').click();
+        await expect(page.locator('.result-card')).toHaveCount(1);
+        await expect(page.locator('.result-card .film-poster__image')).toHaveCount(1);
+        await expectSingleStatusRegion(page);
+        await expectAxeClean(page);
+        mock.expectClean();
+      }
+    });
+  }});

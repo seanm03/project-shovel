@@ -182,6 +182,8 @@ function parseMultipart(
   fieldOrder: string[];
   fields: Record<string, string>;
   files: Record<string, { filename: string; content: Buffer }>;
+  parts: Array<{ name: string; value: string }>;
+  fileParts: Array<{ name: string; filename: string; content: Buffer }>;
 } {
   const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
   const boundary = (match?.[1] ?? match?.[2] ?? '').trim();
@@ -189,6 +191,8 @@ function parseMultipart(
     fieldOrder: [] as string[],
     fields: {} as Record<string, string>,
     files: {} as Record<string, { filename: string; content: Buffer }>,
+    parts: [] as Array<{ name: string; value: string }>,
+    fileParts: [] as Array<{ name: string; filename: string; content: Buffer }>,
   };
   if (!boundary) {
     return result;
@@ -221,8 +225,10 @@ function parseMultipart(
         result.fieldOrder.push(name);
         if (filename !== undefined) {
           result.files[name] = { filename, content };
+          result.fileParts.push({ name, filename, content });
         } else {
           result.fields[name] = content.toString('utf8');
+          result.parts.push({ name, value: content.toString('utf8') });
         }
       }
     }
@@ -445,6 +451,77 @@ async function installMockApi(page: Page, state: MockApiState) {
         });
         return;
       }
+      if (path === '/api/v1/group-watchlist') {
+        const participants: Array<{ label: string; films: MockFilm[] }> = [];
+        let options: { threshold?: number } = {};
+        for (const part of form.parts) {
+          if (part.name === 'options') {
+            options = JSON.parse(part.value) as { threshold?: number };
+          } else if (part.name === 'label') {
+            participants.push({ label: part.value, films: [] });
+          }
+        }
+        const watchlistFiles = form.fileParts.filter((part) => part.name === 'watchlist');
+        watchlistFiles.forEach((file, fileIndex) => {
+          if (participants[fileIndex]) {
+            participants[fileIndex].films = filmsFromCsv(file.content.toString('utf8'));
+          }
+        });
+        const threshold = Math.max(2, Math.trunc(options.threshold ?? 2));
+        const counts = new Map<string, { film: MockFilm; count: number; who: string[] }>();
+        for (const participant of participants) {
+          const seen = new Set<string>();
+          for (const film of participant.films) {
+            if (seen.has(film.key)) {
+              continue;
+            }
+            seen.add(film.key);
+            const entry = counts.get(film.key) ?? { film, count: 0, who: [] };
+            entry.count += 1;
+            entry.who.push(participant.label);
+            counts.set(film.key, entry);
+          }
+        }
+        const matches = [...counts.values()]
+          .filter((entry) => entry.count >= threshold)
+          .map((entry) => ({
+            title: entry.film.title,
+            year: entry.film.year,
+            letterboxd_uri: entry.film.uri,
+            key: entry.film.key,
+            overlap_count: entry.count,
+            participants: entry.who,
+          }));
+        const unique = new Set(participants.flatMap((p) => p.films.map((film) => film.key)));
+        await respondJson(route, 200, {
+          threshold,
+          participant_count: participants.length,
+          unique_film_count: unique.size,
+          match_count: matches.length,
+          participants: participants.map((participant, index) => {
+            const years = participant.films
+              .map((film) => film.year)
+              .filter((year): year is number => year !== null);
+            return {
+              index,
+              label: participant.label,
+              row_count: participant.films.length,
+              valid_row_count: participant.films.length,
+              unique_film_count: participant.films.length,
+              duplicates_removed: 0,
+              skipped_rows: 0,
+              invalid_uri_rows: 0,
+              missing_year_rows: participant.films.filter((film) => film.year === null).length,
+              year_min: years.length > 0 ? Math.min(...years) : null,
+              year_max: years.length > 0 ? Math.max(...years) : null,
+              requires_confirmation: false,
+              filename_display: `watchlist-${participant.label}.csv`,
+            };
+          }),
+          matches,
+        });
+        return;
+      }
       if (path === '/api/v1/metadata/enrich') {
         const options = form.fields.options ? JSON.parse(form.fields.options) : {};
         state.enrichAttempts += 1;
@@ -467,6 +544,48 @@ async function installMockApi(page: Page, state: MockApiState) {
               message: injected.message,
               details: injected.details ?? [],
             },
+          });
+          return;
+        }
+        if (Array.isArray(options.items)) {
+          const items = options.items as Array<{ key: string; title: string; year: number | null }>;
+          const films: MockFilm[] = items.map((item) => ({
+            key: item.key,
+            title: item.title,
+            year: item.year ?? null,
+            uri: null,
+          }));
+          if (films.length > state.maxFilms) {
+            await respondJson(route, 422, {
+              error: {
+                code: 'METADATA_LIMIT_EXCEEDED',
+                message: `Metadata enrichment is limited to ${state.maxFilms} candidate films; narrow the watchlist with CSV-native filters first.`,
+                details: [`limit=${state.maxFilms}`, `candidates=${films.length}`],
+              },
+            });
+            return;
+          }
+          const limit = Math.max(
+            1,
+            Math.min(
+              typeof options.limit === 'number' ? options.limit : state.batchSize,
+              state.batchSize,
+            ),
+          );
+          const start = Math.max(0, offset);
+          const end = Math.min(start + limit, films.length);
+          const pageFilms =
+            start >= films.length
+              ? []
+              : films.slice(start, end).map((film) => enrichFilm(state, film));
+          await respondJson(route, 200, {
+            total_candidates: films.length,
+            offset: start,
+            limit,
+            next_offset: end < films.length ? end : null,
+            max_films: state.maxFilms,
+            films: pageFilms,
+            summary: summarize(pageFilms),
           });
           return;
         }
@@ -613,6 +732,55 @@ const defaultMetadata = (): Record<string, MockMetadata> => ({
   },
 });
 
+const groupMetadata = (): Record<string, MockMetadata> => ({
+  'boxd:ccCC': {
+    tmdb_id: 301,
+    runtime_minutes: 105,
+    genres: [{ id: 18, name: 'Drama' }],
+    director: 'Charlie Director',
+    tagline: 'Charlie tagline.',
+    overview: 'Charlie synopsis.',
+    poster_url: 'https://image.tmdb.org/t/p/w500/charlie.jpg',
+    poster_thumb_url: 'https://image.tmdb.org/t/p/w342/charlie.jpg',
+  },
+  'boxd:ddDD': {
+    tmdb_id: 302,
+    runtime_minutes: 110,
+    genres: [{ id: 18, name: 'Drama' }],
+    director: 'Delta Director',
+    tagline: 'Delta tagline.',
+    overview: 'Delta synopsis.',
+    poster_url: 'https://image.tmdb.org/t/p/w500/delta.jpg',
+    poster_thumb_url: 'https://image.tmdb.org/t/p/w342/delta.jpg',
+  },
+  'boxd:bbBB': {
+    tmdb_id: 303,
+    runtime_minutes: 98,
+    genres: [{ id: 35, name: 'Comedy' }],
+    director: 'Bravo Director',
+    tagline: 'Bravo tagline.',
+    overview: 'Bravo synopsis.',
+    poster_url: 'https://image.tmdb.org/t/p/w500/bravo.jpg',
+    poster_thumb_url: 'https://image.tmdb.org/t/p/w342/bravo.jpg',
+  },
+});
+
+const GROUP_ALICE_CSV =
+  'Date,Name,Year,Letterboxd URI\n' +
+  '2024-01-01,Alpha Harbor,2001,https://boxd.it/aaAA\n' +
+  '2024-01-02,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+  '2024-01-03,Charlie Meridian,2003,https://boxd.it/ccCC\n' +
+  '2024-01-04,Delta Orchard,2004,https://boxd.it/ddDD\n' +
+  '2024-01-06,Foxtrot Lantern,2006,https://boxd.it/ffFF\n';
+
+const GROUP_BOB_CSV =
+  'Date,Name,Year,Letterboxd URI\n' +
+  '2024-01-02,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+  '2024-01-03,Charlie Meridian,2003,https://boxd.it/ccCC\n' +
+  '2024-01-04,Delta Orchard,2004,https://boxd.it/ddDD\n' +
+  '2024-01-05,Echo Summit,2005,https://boxd.it/eeEE\n' +
+  '2024-01-06,Foxtrot Lantern,2006,https://boxd.it/ffFF\n';
+
 const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
 
 test.describe('Random picker default no-key metadata mode', () => {
@@ -658,6 +826,96 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     !fakeCoreMode,
     'Mocked metadata flows use the fake-build test seam; CI runs them in the fake-mode e2e step.',
   );
+
+  test('Group server-mode metadata enriches matches and filters by runtime/genre without new requests', async ({
+    page,
+  }) => {
+    const state = createState({ metadata: groupMetadata() });
+    await installCspMonitor(page);
+    await installMockApi(page, state);
+    await page.goto('group/');
+    await expectCspMeta(page);
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(GROUP_ALICE_CSV, 'watchlist-alice.csv'),
+      csvPayload(GROUP_BOB_CSV, 'watchlist-bob.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(4);
+    await expect(page.locator('#group-metadata-summary')).toContainText('Matched 3 of 4 matched films');
+    await expect(page.locator('#group-metadata-summary')).toContainText('unmatched 1');
+    await expect(page.locator('.ps-film-cell .result-card__director')).toHaveCount(3);
+    await expect(page.locator('.results img.film-poster__image')).toHaveCount(3);
+    const enrichRequestsAfterLoad = state.requests.enrich.length;
+    expect(enrichRequestsAfterLoad).toBeGreaterThan(0);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#genres-trigger')).toBeEnabled();
+
+    await page.locator('#filters-section summary').click();
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText('no new TMDb requests');
+    await page.locator('#runtime-min').fill('100');
+    await page.locator('#runtime-max').fill('120');
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('tbody tr').nth(0)).toContainText('Charlie Meridian');
+    await expect(page.locator('tbody tr').nth(1)).toContainText('Delta Orchard');
+    await expect(page.locator('tbody tr').filter({ hasText: 'Foxtrot Lantern' })).toHaveCount(0);
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '2 of 4 matched film(s) match your filters.',
+    );
+    await expect(page.getByRole('status')).toContainText(
+      '2 of 4 matched film(s) match your filters.',
+    );
+    expect(state.requests.enrich).toHaveLength(enrichRequestsAfterLoad);
+
+    await page.locator('#runtime-min').fill('');
+    await page.locator('#runtime-max').fill('');
+    await expect(page.locator('tbody tr')).toHaveCount(4);
+    await page.locator('#genres-trigger').click();
+    await page.locator('#genre-35').check();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr').first()).toContainText('Bravo Junction');
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '1 of 4 matched film(s) match your filters.',
+    );
+    expect(state.requests.enrich).toHaveLength(enrichRequestsAfterLoad);
+
+    await page.locator('#reset-filters-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(4);
+    await expect(page.locator('#runtime-min')).toHaveValue('');
+    await expect(page.locator('#genre-35')).not.toBeChecked();
+    await expect(page.locator('tbody tr').filter({ hasText: 'Foxtrot Lantern' })).toHaveCount(1);
+    await expect(page.getByRole('status')).toContainText('Filters cleared.');
+    expect(state.requests.enrich).toHaveLength(enrichRequestsAfterLoad);
+    await expectSingleStatusRegion(page);
+    await expectNoCspViolations(page);
+    await expectAxeClean(page);
+  });
+
+  test('omits the synopsis and tagline for a film whose mocked metadata is blank', async ({
+    page,
+  }) => {
+    const state = createState({ metadata: defaultMetadata() });
+    await installCspMonitor(page);
+    await installMockApi(page, state);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await page.locator('#sample-count').fill('5');
+    await page.locator('#pick-button').click();
+    const cards = page.locator('.result-card');
+    await expect(cards).toHaveCount(5);
+    await expect(page.locator('.result-card__director')).toHaveCount(3);
+    await expect(page.locator('.result-card__overview')).toHaveCount(3);
+    await expect(page.locator('.result-card__tagline')).toHaveCount(3);
+    const blankCard = cards.filter({ has: page.locator('h3', { hasText: 'Third Coast' }) });
+    await expect(blankCard).toHaveCount(1);
+    await expect(blankCard.locator('.result-card__overview')).toHaveCount(0);
+    await expect(blankCard.locator('.result-card__tagline')).toHaveCount(0);
+    await expect(blankCard.locator('.result-card__director')).toHaveCount(0);
+    await expectNoCspViolations(page);
+    await expectSingleStatusRegion(page);
+  });
 
   test('results enrich automatically after a pick and load the mocked TMDB poster without CSP violations', async ({
     page,

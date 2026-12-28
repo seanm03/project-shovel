@@ -1,0 +1,258 @@
+{
+  "cases": [
+    {
+      "name": "no filters matches a film without year or metadata",
+      "filters": {},
+      "film": { "year": null },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "year_from is inclusive",
+      "filters": { "year_from": 2000 },
+      "film": { "year": 2000 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "year_from excludes earlier years",
+      "filters": { "year_from": 2000 },
+      "film": { "year": 1999 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "year_to is inclusive",
+      "filters": { "year_to": 2000 },
+      "film": { "year": 2000 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "year_to excludes later years",
+      "filters": { "year_to": 2000 },
+      "film": { "year": 2001 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "year range includes the upper bound",
+      "filters": { "year_from": 2000, "year_to": 2010 },
+      "film": { "year": 2010 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "year range excludes beyond the upper bound",
+      "filters": { "year_from": 2000, "year_to": 2010 },
+      "film": { "year": 2011 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "year filter excludes films with unknown year",
+      "filters": { "year_from": 2000 },
+      "film": { "year": null },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "require_known_year matches films with a year",
+      "filters": { "require_known_year": true },
+      "film": { "year": 1999 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "require_known_year excludes films with unknown year",
+      "filters": { "require_known_year": true },
+      "film": { "year": null },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "require_known_year with year_to keeps known years in range",
+      "filters": { "require_known_year": true, "year_to": 2005 },
+      "film": { "year": 2005 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "require_known_year with year_to excludes later years",
+      "filters": { "require_known_year": true, "year_to": 2005 },
+      "film": { "year": 2006 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "require_known_year with year_to excludes unknown year",
+      "filters": { "require_known_year": true, "year_to": 2005 },
+      "film": { "year": null },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "runtime_from is inclusive",
+      "filters": { "runtime_from": 90 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 90, "genres": [] },
+      "expected": true
+    },
+    {
+      "name": "runtime_from excludes shorter films",
+      "filters": { "runtime_from": 90 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 89, "genres": [] },
+      "expected": false
+    },
+    {
+      "name": "runtime_from excludes missing metadata",
+      "filters": { "runtime_from": 90 },
+      "film": { "year": 2001 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "runtime_from excludes a missing runtime value",
+      "filters": { "runtime_from": 90 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": null, "genres": [28] },
+      "expected": false
+    },
+    {
+      "name": "runtime_to is inclusive",
+      "filters": { "runtime_to": 120 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 120, "genres": [] },
+      "expected": true
+    },
+    {
+      "name": "runtime_to excludes longer films",
+      "filters": { "runtime_to": 120 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 121, "genres": [] },
+      "expected": false
+    },
+    {
+      "name": "runtime range includes inner values",
+      "filters": { "runtime_from": 90, "runtime_to": 120 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [] },
+      "expected": true
+    },
+    {
+      "name": "runtime range excludes values below the lower bound",
+      "filters": { "runtime_from": 90, "runtime_to": 120 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 80, "genres": [] },
+      "expected": false
+    },
+    {
+      "name": "genre filter matches when any selected genre is present",
+      "filters": { "genres": [28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [28, 35] },
+      "expected": true
+    },
+    {
+      "name": "genre filter excludes films without the selected genre",
+      "filters": { "genres": [28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [35] },
+      "expected": false
+    },
+    {
+      "name": "genre filter excludes empty genre lists",
+      "filters": { "genres": [28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [] },
+      "expected": false
+    },
+    {
+      "name": "genre filter excludes missing metadata",
+      "filters": { "genres": [28] },
+      "film": { "year": 2001 },
+      "metadata": null,
+      "expected": false
+    },
+    {
+      "name": "multiple genres are OR-ed",
+      "filters": { "genres": [878, 28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [878] },
+      "expected": true
+    },
+    {
+      "name": "multiple genres exclude unrelated metadata genres",
+      "filters": { "genres": [878, 28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [18] },
+      "expected": false
+    },
+    {
+      "name": "duplicate and unsorted genre ids keep any-match semantics",
+      "filters": { "genres": [35, 28, 35] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [28] },
+      "expected": true
+    },
+    {
+      "name": "year, runtime, and genre constraints combine with AND",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [35, 28] },
+      "expected": true
+    },
+    {
+      "name": "combined constraints fail on year",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "film": { "year": 1999 },
+      "metadata": { "runtime_minutes": 100, "genres": [35] },
+      "expected": false
+    },
+    {
+      "name": "combined constraints fail on runtime",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 80, "genres": [35] },
+      "expected": false
+    },
+    {
+      "name": "combined constraints fail on genre",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [28] },
+      "expected": false
+    },
+    {
+      "name": "genre constraint passes with missing runtime when no runtime constraint is active",
+      "filters": { "genres": [28] },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": null, "genres": [28] },
+      "expected": true
+    },
+    {
+      "name": "runtime constraint passes with empty genres when no genre constraint is active",
+      "filters": { "runtime_from": 90 },
+      "film": { "year": 2001 },
+      "metadata": { "runtime_minutes": 100, "genres": [] },
+      "expected": true
+    },
+    {
+      "name": "inactive metadata constraints only apply the year filter",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "apply_metadata_constraints": false,
+      "film": { "year": 2001 },
+      "metadata": null,
+      "expected": true
+    },
+    {
+      "name": "inactive metadata constraints still exclude unknown years",
+      "filters": { "year_from": 2000, "runtime_from": 90, "genres": [35] },
+      "apply_metadata_constraints": false,
+      "film": { "year": null },
+      "metadata": null,
+      "expected": false
+    }
+  ]
+}

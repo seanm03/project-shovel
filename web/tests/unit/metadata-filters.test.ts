@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   genreSummary,
@@ -60,12 +62,19 @@ describe('metadata filter parsing', () => {
     ]);
     expect(years.hasYear).toBe(false);
     expect(years.hasActive).toBe(false);
+    // Populated-but-invalid input keeps Reset reachable while predicates stay inactive.
+    expect(years.hasInput).toBe(true);
+    expect(filters().hasInput).toBe(false);
+    expect(filters({ requireKnownYear: true }).hasInput).toBe(true);
+    expect(filters({ genres: [28] }).hasInput).toBe(true);
 
     const invalidYear = filters({ yearFrom: 'nope' });
     expect(invalidYear.errors).toEqual([
       { id: 'year-from', text: 'Enter a release year between 0 and 9999.' },
     ]);
     expect(invalidYear.hasYear).toBe(false);
+    expect(invalidYear.hasActive).toBe(false);
+    expect(invalidYear.hasInput).toBe(true);
 
     const runtimeRange = filters({ runtimeMin: '120', runtimeMax: '90' });
     expect(runtimeRange.errors).toEqual([
@@ -75,6 +84,7 @@ describe('metadata filter parsing', () => {
       },
     ]);
     expect(runtimeRange.hasRuntime).toBe(false);
+    expect(runtimeRange.hasInput).toBe(true);
 
     const invalidRuntime = filters({ runtimeMin: '0', runtimeMax: '1441' });
     expect(invalidRuntime.errors).toEqual([
@@ -202,4 +212,72 @@ describe('metadata filter matching (core parity)', () => {
       }),
     ).toBe(false);
   });
+});
+
+interface ParityCase {
+  name: string;
+  filters?: {
+    year_from?: number | null;
+    year_to?: number | null;
+    require_known_year?: boolean;
+    runtime_from?: number | null;
+    runtime_to?: number | null;
+    genres?: number[];
+  };
+  apply_metadata_constraints?: boolean;
+  film: { year: number | null };
+  metadata: { runtime_minutes: number | null; genres?: number[] } | null;
+  expected: boolean;
+}
+
+function findParityFixture(): string {
+  const candidates = [
+    resolve(process.cwd(), '..', 'crates', 'core', 'tests', 'fixtures', 'group_metadata_filter_parity.json'),
+    resolve(process.cwd(), 'crates', 'core', 'tests', 'fixtures', 'group_metadata_filter_parity.json'),
+  ];
+  const path = candidates.find((candidate) => existsSync(candidate));
+  if (!path) {
+    throw new Error('group_metadata_filter_parity.json fixture not found');
+  }
+  return path;
+}
+
+// Shared cross-language parity fixture evaluated by both this suite and the
+// Rust core test in crates/core/tests/group_filter_parity.rs.
+describe('Group metadata filter cross-language parity fixture', () => {
+  const fixture = JSON.parse(readFileSync(findParityFixture(), 'utf8')) as {
+    cases: ParityCase[];
+  };
+
+  it('covers a substantial matrix of year, runtime, and genre cases', () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(fixture.cases.map((item) => item.name)).size).toBe(fixture.cases.length);
+  });
+
+  it.each(fixture.cases.map((item) => [item.name, item] as const))(
+    'matches the core predicate: %s',
+    (_name, item) => {
+      const filters = item.filters ?? {};
+      const parsed = parseMetadataFilters({
+        yearFrom: filters.year_from ?? '',
+        yearTo: filters.year_to ?? '',
+        requireKnownYear: filters.require_known_year ?? false,
+        runtimeMin: filters.runtime_from ?? '',
+        runtimeMax: filters.runtime_to ?? '',
+        genres: filters.genres ?? [],
+      });
+      expect(parsed.errors).toEqual([]);
+      const metadata: FilmMetadata | null = item.metadata
+        ? {
+            tmdb_id: 1,
+            runtime_minutes: item.metadata.runtime_minutes,
+            genres: (item.metadata.genres ?? []).map((id) => ({ id, name: `Genre ${id}` })),
+          }
+        : null;
+      const actual = matchesMetadataFilters({ year: item.film.year }, metadata, parsed, {
+        applyMetadataConstraints: item.apply_metadata_constraints !== false,
+      });
+      expect(actual).toBe(item.expected);
+    },
+  );
 });

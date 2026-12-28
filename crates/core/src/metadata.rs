@@ -667,7 +667,26 @@ mod tests {
         assert_eq!(blank.director, None);
         assert_eq!(blank.tagline, None);
 
-        let overview = normalize_film_metadata(FilmMetadata {
+        let empty_poster = normalize_film_metadata(FilmMetadata {
+            tmdb_id: 1,
+            poster_url: Some("  ".to_owned()),
+            ..FilmMetadata::default()
+        })
+        .unwrap();
+        assert_eq!(empty_poster.poster_url, None);
+    }
+
+    #[test]
+    fn overview_is_trimmed_capped_and_blank_normalizes_to_none() {
+        let trimmed = normalize_film_metadata(FilmMetadata {
+            tmdb_id: 1,
+            overview: Some("  A short synopsis.  ".to_owned()),
+            ..FilmMetadata::default()
+        })
+        .unwrap();
+        assert_eq!(trimmed.overview.as_deref(), Some("A short synopsis."));
+
+        let capped = normalize_film_metadata(FilmMetadata {
             tmdb_id: 1,
             overview: Some(format!(
                 "  {}  ",
@@ -677,23 +696,31 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            overview.overview.as_deref().map(|s| s.chars().count()),
+            capped.overview.as_deref().map(|s| s.chars().count()),
             Some(MAX_METADATA_OVERVIEW_CHARS)
         );
-        let blank_overview = normalize_film_metadata(FilmMetadata {
-            tmdb_id: 1,
-            overview: Some(" \n ".to_owned()),
-            ..FilmMetadata::default()
-        })
-        .unwrap();
-        assert_eq!(blank_overview.overview, None);
+        assert!(
+            capped
+                .overview
+                .as_deref()
+                .is_some_and(|text| text.chars().all(|character| character == 'x'))
+        );
 
-        let empty_poster = normalize_film_metadata(FilmMetadata {
+        for raw in [" \n ", "", "   "] {
+            let blank = normalize_film_metadata(FilmMetadata {
+                tmdb_id: 1,
+                overview: Some(raw.to_owned()),
+                ..FilmMetadata::default()
+            })
+            .unwrap();
+            assert_eq!(blank.overview, None, "expected None for {raw:?}");
+        }
+
+        let absent = normalize_film_metadata(FilmMetadata {
             tmdb_id: 1,
-            poster_url: Some("  ".to_owned()),
             ..FilmMetadata::default()
         })
         .unwrap();
-        assert_eq!(empty_poster.poster_url, None);
+        assert_eq!(absent.overview, None);
     }
 }

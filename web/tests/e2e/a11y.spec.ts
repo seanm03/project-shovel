@@ -11,6 +11,9 @@ import {
   installCspMonitor,
 } from '../helpers/a11y';
 import { csvPayload, fixturePath, watchlistPayload } from '../helpers/fixtures';
+import { createTmdbMock, FAKE_TMDB_TOKEN } from '../helpers/tmdb-mock';
+
+const fakeCoreMode = (process.env.VITE_CORE_MODE ?? 'wasm').toLowerCase() === 'fake';
 
 test.describe('Accessibility across pages and states', () => {
   test('landing and 404 pass axe, landmarks, skip link, and reflow', async ({ page }) => {
@@ -326,4 +329,93 @@ test.describe('Accessibility across pages and states', () => {
     await applyTextSpacing();
     await expectNoHorizontalOverflow(page);
   });
-});
+
+  test('Random saved-watchlist cache hint states pass axe and keep one status region', async ({
+    page,
+  }) => {
+    await installCspMonitor(page);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await page.setInputFiles('#random-watchlist-file', watchlistPayload('valid_small.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    const hint = page.locator('#random-watchlist-cache-status');
+    await expect(hint).toContainText('Saved in this browser (saved ');
+    await expect(hint).toContainText('Remove file to delete the saved copy.');
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+
+    await page.reload();
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await expect(hint).toContainText('Loaded from saved watchlist (saved ');
+    await expect(page.locator('[role="status"]')).toContainText('Loaded saved watchlist from this device');
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+    await expectNoCspViolations(page);
+  });
+
+  test('BYOK remember checkbox, request warning banner, and remembered states pass axe and status checks (real-WASM only)', async ({
+    page,
+  }) => {
+    test.skip(fakeCoreMode, 'BYOK states require the real-WASM build.');
+    const mock = await createTmdbMock(page);
+    mock.options.configurationStatus = 429;
+    mock.options.configurationHeaders = {
+      'retry-after': '7',
+      'x-ratelimit-limit': '40',
+      'x-ratelimit-remaining': '0',
+    };
+    await installCspMonitor(page);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await expectSingleMainHeading(page);
+    await expectLandmarks(page);
+
+    const remember = page.locator('#tmdb-key-remember');
+    await expect(remember).toBeVisible();
+    await expect(remember).not.toBeChecked();
+    await expect(remember).toHaveAccessibleName('Remember this token on this device');
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+
+    await remember.check();
+    await page.locator('#tmdb-key-input').fill(FAKE_TMDB_TOKEN);
+    await page.locator('#tmdb-key-submit').click();
+    await expect(page.locator('#tmdb-key-notice')).toContainText('Try again in 7 second(s).');
+    const warning = page.locator('#tmdb-key-request-warning');
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText('HTTP 429');
+    await expect(warning).toContainText('0 of 40 requests remaining');
+    await expect(page.locator('#tmdb-key-remember')).toBeEnabled();
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+    await expectNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectAxeClean(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    mock.options.configurationStatus = 200;
+    mock.options.configurationHeaders = {};
+    await page.locator('#tmdb-key-retry').click();
+    await expect(page.locator('#tmdb-key-status')).toContainText(
+      'TMDB token is active for this page session.',
+    );
+    await expect(page.locator('#tmdb-key-request-warning')).toHaveCount(0);
+    await expect(page.locator('#tmdb-key-remember')).toBeChecked();
+    await expect(page.locator('#tmdb-key-remember-hint')).toContainText('Saved in this browser until');
+    await expect(page.locator('#tmdb-key-request-count')).toContainText(
+      'TMDB requests made with this token: 2.',
+    );
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+
+    await page.locator('#tmdb-key-remember').uncheck();
+    await expect(page.locator('[role="status"]')).toContainText(
+      'Saved TMDB token removed from this device.',
+    );
+    await expect(page.locator('#tmdb-key-remember')).toBeDisabled();
+    await expectSingleStatusRegion(page);
+    await expectAxeClean(page);
+    await expectNoCspViolations(page);
+    mock.expectClean();
+  });});

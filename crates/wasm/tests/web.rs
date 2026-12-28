@@ -601,10 +601,13 @@ fn metadata_pick_filters_by_runtime_and_genres_before_sampling() {
             "unexpected picked title: {title}"
         );
         assert!(result["metadata"].is_object());
-        if title == "First Light" {
-            assert_eq!(result["metadata"]["overview"], "Overview A");
-        }
     }
+    // Unconditional passthrough assertion for the non-null overview value.
+    let first_light = results
+        .iter()
+        .find(|result| result["title"] == "First Light")
+        .expect("First Light is sampled in the genre-filtered pick");
+    assert_eq!(first_light["metadata"]["overview"], "Overview A");
 
     let runtime = parse_json(&pick_random_with_metadata(
         VALID_SMALL,

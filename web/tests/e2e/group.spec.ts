@@ -114,6 +114,43 @@ test.describe('Group picker', () => {
     await expectAxeClean(page);
   });
 
+  test('excludes shared films with an unknown year while a year filter is active and restores them on reset', async ({
+    page,
+  }) => {
+    await page.goto('group/');
+    const csvA =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-01,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+      '2024-01-02,No Year Film,,https://boxd.it/nn02\n';
+    const csvB =
+      'Date,Name,Year,Letterboxd URI\n' +
+      '2024-01-03,Bravo Junction,2002,https://boxd.it/bbBB\n' +
+      '2024-01-04,No Year Film,,https://boxd.it/nn02\n';
+    await page.setInputFiles('#group-multi-files', [
+      csvPayload(csvA, 'watchlist-a.csv'),
+      csvPayload(csvB, 'watchlist-b.csv'),
+    ]);
+    await expect(page.locator('#compare-button')).toBeEnabled();
+    await page.locator('#compare-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('tbody tr').filter({ hasText: 'No Year Film' })).toHaveCount(1);
+
+    await page.locator('#filters-section summary').click();
+    await page.locator('#require-known-year').check();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr').first()).toContainText('Bravo Junction');
+    await expect(page.locator('tbody tr').filter({ hasText: 'No Year Film' })).toHaveCount(0);
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '1 of 2 matched film(s) match your filters.',
+    );
+
+    await page.locator('#reset-filters-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('tbody tr').filter({ hasText: 'No Year Film' })).toHaveCount(1);
+    await expect(page.locator('#require-known-year')).not.toBeChecked();
+    await expect(page.getByRole('status')).toContainText('Filters cleared.');
+  });
+
   test('keeps thumbnail title inset inside the inner frame', async ({ page }) => {
     await page.goto('group/');
     await page.setInputFiles('#group-multi-files', [

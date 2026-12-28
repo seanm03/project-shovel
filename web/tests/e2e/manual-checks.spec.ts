@@ -148,6 +148,23 @@ test.describe('Owner manual-check automation', () => {
       await expect(page.locator('thead th').nth(0)).toHaveAttribute('aria-sort', 'ascending');
       await captureScreenshot(page, viewport, 'group-sorted');
 
+      await page.locator('#filters-section summary').click();
+      await page.locator('#year-from').fill('2003');
+      await page.locator('#year-to').fill('2003');
+      await expect(page.locator('tbody tr')).toHaveCount(1);
+      await expect(page.locator('tbody tr').first()).toContainText('Charlie Meridian');
+      await captureScreenshot(page, viewport, 'group-filtered');
+      await recordAxe(page, `group filtered ${viewport}`);
+
+      await page.locator('#year-from').fill('2010');
+      await page.locator('#year-to').fill('2010');
+      await expect(page.locator('#group-zero-filter-state')).toBeVisible();
+      await captureScreenshot(page, viewport, 'group-zero-filter');
+      await recordAxe(page, `group zero filter ${viewport}`);
+      await page.locator('#group-clear-filters-button').click();
+      await expect(page.locator('tbody tr')).toHaveCount(3);
+      await expect(page.locator('#year-from')).toHaveValue('');
+
       await page.locator('#overlap-threshold').fill('3');
       await page.locator('#overlap-threshold').blur();
       await expect(page.locator('tbody tr')).toHaveCount(2);
@@ -306,6 +323,17 @@ test.describe('Owner manual-check automation', () => {
     await expect(page.locator('.results img.film-poster__image')).toHaveCount(3);
     await captureScreenshot(page, 'desktop-1280x800', 'group-byok-enriched');
     await recordAxe(page, 'group BYOK enriched desktop-1280x800');
+
+    await page.locator('#filters-section summary').click();
+    await page.locator('#runtime-min').fill('100');
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '2 of 3 matched film(s) match your filters.',
+    );
+    await captureScreenshot(page, 'desktop-1280x800', 'group-byok-runtime-filtered');
+    await recordAxe(page, 'group BYOK runtime filter desktop-1280x800');
+    await page.locator('#reset-filters-button').click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
     mock.expectClean();
     mockGroup.expectClean();
   });
