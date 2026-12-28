@@ -3,4 +3,6 @@ import { cleanup } from '@testing-library/svelte';
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
 });

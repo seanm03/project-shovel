@@ -42,8 +42,10 @@ export function createCoreClient(): CoreClient {
   return new WasmCoreClient();
 }
 
+export * from './browser-storage';
 export * from './client';
 export * from './tmdb-byok';
+export * from './tmdb-request-meter';
 export * from './uri';
 export { FakeCoreClient } from './fake';
 export type {

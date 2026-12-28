@@ -19,6 +19,7 @@ import {
   type TmdbSearchDecision,
 } from './client';
 import { utf8ByteLength } from './metadata-json';
+import type { TmdbRequestKind, TmdbTransportResponseEvent } from './tmdb-request-meter';
 
 export const TMDB_API_BASE = 'https://api.themoviedb.org/3/';
 export const TMDB_CONFIGURATION_URL = 'https://api.themoviedb.org/3/configuration';
@@ -88,6 +89,8 @@ export interface ByokMetadataTransportOptions {
   matcher: TmdbMatcher;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  onRequest?: (kind: TmdbRequestKind) => void;
+  onResponse?: (event: TmdbTransportResponseEvent) => void;
 }
 
 type RequestOutcome =
@@ -225,12 +228,43 @@ export class ByokMetadataTransport {
   readonly #matcher: TmdbMatcher;
   readonly #fetchImpl: typeof fetch;
   readonly #timeoutMs: number;
+  readonly #onRequest?: (kind: TmdbRequestKind) => void;
+  readonly #onResponse?: (event: TmdbTransportResponseEvent) => void;
   #token: string | null = null;
 
   constructor(options: ByokMetadataTransportOptions) {
     this.#matcher = options.matcher;
     this.#fetchImpl = options.fetchImpl ?? fetch;
     this.#timeoutMs = options.timeoutMs ?? TMDB_REQUEST_TIMEOUT_MS;
+    this.#onRequest = options.onRequest;
+    this.#onResponse = options.onResponse;
+  }
+
+  private requestKind(url: string): TmdbRequestKind {
+    const pathname = new URL(url).pathname;
+    if (pathname === '/3/configuration') {
+      return 'configuration';
+    }
+    if (pathname === '/3/search/movie') {
+      return 'search';
+    }
+    return 'details';
+  }
+
+  private notifyRequest(kind: TmdbRequestKind): void {
+    try {
+      this.#onRequest?.(kind);
+    } catch {
+      // Observer failures must never break metadata requests.
+    }
+  }
+
+  private notifyResponse(event: TmdbTransportResponseEvent): void {
+    try {
+      this.#onResponse?.(event);
+    } catch {
+      // Observer failures must never break metadata requests.
+    }
   }
 
   get hasToken(): boolean {
@@ -263,6 +297,7 @@ export class ByokMetadataTransport {
   ): Promise<RequestOutcome> {
     throwIfAborted(signal);
     assertAllowedUrl(url);
+    const kind = this.requestKind(url);
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -289,6 +324,7 @@ export class ByokMetadataTransport {
     try {
       let response: Response;
       try {
+        this.notifyRequest(kind);
         response = await this.#fetchImpl.call(globalThis, url, {
           method: 'GET',
           mode: 'cors',
@@ -305,6 +341,7 @@ export class ByokMetadataTransport {
       } catch {
         return failNetwork();
       }
+      this.notifyResponse({ kind, status: response.status, headers: response.headers });
       if (response.status === 401 || response.status === 403) {
         return { kind: 'auth' };
       }

@@ -172,6 +172,7 @@ function isTokensFile(file) {
 const ANNOTATION_ALLOWLIST = [
   { file: 'web/src/lib/core/http.ts', rule: 'privacy-network-api' },
   { file: 'web/src/lib/core/tmdb-byok.ts', rule: 'privacy-network-api' },
+  { file: 'web/src/lib/core/browser-storage.ts', rule: 'privacy-network-api' },
 ];
 
 function isAnnotationAllowed(file, rule) {
