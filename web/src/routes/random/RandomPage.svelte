@@ -79,6 +79,7 @@
   let filteredCount = $state<number | null>(null);
   let filterCountAnnounced = false;
   let filterCountToken = 0;
+  let suppressFilterCountNotice = false;
   let fileToken = 0;
   let fileController: AbortController | null = null;
   let filterController: AbortController | null = null;
@@ -282,6 +283,7 @@
   function resetFilterCount() {
     filteredCount = null;
     filterCountAnnounced = false;
+    suppressFilterCountNotice = false;
     filterCountToken += 1;
     filterController?.abort();
     filterController = null;
@@ -316,7 +318,9 @@
       }
       filteredCount = count;
       const filtersActive = Object.keys(filters).length > 0;
-      if ((filterCountAnnounced || filtersActive) && stats) {
+      const suppressed = suppressFilterCountNotice;
+      suppressFilterCountNotice = false;
+      if (!suppressed && (filterCountAnnounced || filtersActive) && stats) {
         statusMessage =
           count === 0
             ? 'No films match these filters.'
@@ -447,6 +451,7 @@
     keyError = TMDB_AUTH_FAILED_MESSAGE;
     keyNotice = null;
     errors = [{ id: 'tmdb-key-input', text: TMDB_AUTH_FAILED_MESSAGE }];
+    suppressFilterCountNotice = true;
     statusMessage = 'TMDB metadata is now off because the token was rejected.';
   }
 
@@ -1225,6 +1230,7 @@
     keyError = null;
     keyNotice = null;
     errors = errors.filter((error) => error.id !== 'tmdb-key-input');
+    suppressFilterCountNotice = true;
     statusMessage = 'TMDB token cleared from this page.';
   }
 

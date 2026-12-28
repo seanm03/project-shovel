@@ -1064,11 +1064,17 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       expect(container.querySelector('.result-card .film-poster__image')).not.toBeNull();
       expect(container.querySelector('.result-card__director')).not.toBeNull();
     });
+    await waitFor(() => {
+      expect(client.countCalls.length).toBeGreaterThan(0);
+    });
     const callsBeforeClear = fetchMock.calls.length;
     await fireEvent.click(byId<HTMLButtonElement>(container, 'tmdb-key-clear'));
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
     });
+    await delay(250);
+    expect(screen.getByRole('status').textContent).toContain('TMDB token cleared from this page.');
+    expect(screen.getByRole('status').textContent).not.toContain('match your filters');
     expect(container.querySelector('#tmdb-key-clear')).toBeNull();
     expect(byId<HTMLInputElement>(container, 'tmdb-key-input').value).toBe('');
     expect(container.querySelector('.results img')).toBeNull();

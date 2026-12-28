@@ -1449,4 +1449,28 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await expectNoTokenPersistence(page, FAKE_TMDB_TOKEN);
     await expectSettledClean(mock, page);
   });
+
+  test('Clear key with a loaded watchlist keeps the clear confirmation in the status region', async ({
+    page,
+  }) => {
+    const mock = await createTmdbMock(page);
+    await installCspMonitor(page);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await enterActiveToken(page);
+    await uploadValidSmall(page);
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card__director')).toHaveCount(1);
+
+    await page.locator('#tmdb-key-clear').click();
+    await expect(page.locator('#tmdb-key-clear')).toHaveCount(0);
+    const status = page.locator('[role="status"]');
+    await expect(status).toContainText('TMDB token cleared from this page.');
+    await page.waitForTimeout(350);
+    await expect(status).toContainText('TMDB token cleared from this page.');
+    await expect(status).not.toContainText('match your filters');
+    await expectSingleStatusRegion(page);
+    await expectNoErrorEcho(page);
+    await expectSettledClean(mock, page);
+  });
 });
