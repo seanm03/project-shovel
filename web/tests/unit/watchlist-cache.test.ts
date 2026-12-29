@@ -41,7 +41,7 @@ describe('Random watchlist browser cache', () => {
       'Loaded from saved watchlist (saved 2026-12-20).',
     );
     expect(byId<HTMLElement>(container, 'random-watchlist-cache-status').textContent).toContain(
-      'Remove file to delete the saved copy',
+      'Remove file to delete the saved watchlist copy',
     );
     expect(container.querySelector('#pick-button')?.hasAttribute('disabled')).toBe(false);
     expect(document.querySelector('[role="status"]')?.textContent).toContain(

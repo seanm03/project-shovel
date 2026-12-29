@@ -341,7 +341,7 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     const hint = page.locator('#random-watchlist-cache-status');
     await expect(hint).toContainText('Saved in this browser (saved ');
-    await expect(hint).toContainText('Remove file to delete the saved copy.');
+    await expect(hint).toContainText('Remove file to delete the saved watchlist copy.');
     await expectSingleStatusRegion(page);
     await expectAxeClean(page);
 

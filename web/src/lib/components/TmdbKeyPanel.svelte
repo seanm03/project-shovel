@@ -16,11 +16,14 @@
     rememberNotice = null,
     requestCount = 0,
     requestWarning = null,
+    showClearSavedMetadata = false,
+    clearSavedMetadata = false,
     onSubmit,
     onClear,
     onRetry,
     onRemember,
     onToggleSession,
+    onClearSavedMetadataChange,
   }: {
     keyState?: KeyState;
     error?: string | null;
@@ -33,11 +36,14 @@
     rememberNotice?: string | null;
     requestCount?: number;
     requestWarning?: string | null;
+    showClearSavedMetadata?: boolean;
+    clearSavedMetadata?: boolean;
     onSubmit: (token: string) => void;
     onClear: () => void;
     onRetry: () => void;
     onRemember?: (checked: boolean) => void;
     onToggleSession?: (disabled: boolean) => void;
+    onClearSavedMetadataChange?: (checked: boolean) => void;
   } = $props();
 
   let draft = $state('');
@@ -57,6 +63,10 @@
 
   function handleSessionToggle(event: Event) {
     onToggleSession?.((event.currentTarget as HTMLInputElement).checked);
+  }
+
+  function handleClearSavedMetadataChange(event: Event) {
+    onClearSavedMetadataChange?.((event.currentTarget as HTMLInputElement).checked);
   }
 
   function submit() {
@@ -185,6 +195,17 @@
       <button type="button" class="secondary" id="tmdb-key-clear" onclick={clear}>Clear key</button>
     {/if}
   </div>
+  {#if showClear && showClearSavedMetadata}
+    <label class="ps-check" for="tmdb-key-clear-metadata">
+      <input
+        id="tmdb-key-clear-metadata"
+        type="checkbox"
+        checked={clearSavedMetadata}
+        onchange={handleClearSavedMetadataChange}
+      />
+      <span>Also clear saved watchlist metadata when I choose Clear key</span>
+    </label>
+  {/if}
   {#if keyState === 'validating'}
     <p class="hint" id="tmdb-key-status">Validating TMDB token…</p>
   {:else if keyState === 'active'}
@@ -230,8 +251,11 @@
       Runtime or Genres selected, candidate film titles and years are checked in random order until
       enough matches are found (up to {maxFilms} candidates). If more than {maxFilms} candidates
       match, no request is sent until you narrow your filters. Poster images load from the TMDB CDN
-      (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not log these
-      requests or store their contents.
+      (image.tmdb.org). Your watchlist CSV stays in your browser. Runtime or Genres candidate results
+      are saved in this browser for up to 6 months per watchlist: renaming your CSV to match the
+      export name (letterboxd-USERNAME-DATE-TIME.csv) keys a separate cache per Letterboxd username,
+      and other names such as watchlist.csv share one cache; Clear saved metadata or the Clear key
+      option deletes them. Project Shovel does not log these requests.
     {/if}
   </p>
 </section>

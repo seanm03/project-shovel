@@ -62,7 +62,8 @@ describe('TmdbKeyPanel', () => {
     expect(disclosureText).toContain('XSS');
     expect(disclosureText).toContain('250');
     expect(disclosureText).toContain('counts TMDB requests');
-    expect(disclosureText).toContain('does not log these requests or store their contents');
+    expect(disclosureText).toContain('saved in this browser for up to 6 months per watchlist');
+    expect(disclosureText).toContain('does not log these requests');
     expect(disclosure.hidden).toBe(true);
     const infoToggle = byId<HTMLButtonElement>(container, 'tmdb-key-info-toggle');
     expect(infoToggle.getAttribute('aria-expanded')).toBe('false');
@@ -75,6 +76,54 @@ describe('TmdbKeyPanel', () => {
     expect(container.querySelector('#tmdb-key-retry')).toBeNull();
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows the clear-key saved-metadata option only when requested and reports toggles', async () => {
+    const onClearSavedMetadataChange = vi.fn();
+    const { container, rerender } = render(TmdbKeyPanel, {
+      props: {
+        keyState: 'active',
+        error: null,
+        notice: null,
+        onSubmit: vi.fn(),
+        onClear: vi.fn(),
+        onRetry: vi.fn(),
+      },
+    });
+    expect(container.querySelector('#tmdb-key-clear-metadata')).toBeNull();
+
+    await rerender({
+      keyState: 'active',
+      error: null,
+      notice: null,
+      showClearSavedMetadata: true,
+      clearSavedMetadata: false,
+      onClearSavedMetadataChange,
+      onSubmit: vi.fn(),
+      onClear: vi.fn(),
+      onRetry: vi.fn(),
+    });
+    const option = byId<HTMLInputElement>(container, 'tmdb-key-clear-metadata');
+    expect(option.type).toBe('checkbox');
+    expect(option.checked).toBe(false);
+    expect(container.querySelector('label[for="tmdb-key-clear-metadata"]')?.textContent).toContain(
+      'Also clear saved watchlist metadata when I choose Clear key',
+    );
+    await fireEvent.click(option);
+    expect(onClearSavedMetadataChange).toHaveBeenCalledWith(true);
+
+    await rerender({
+      keyState: 'idle',
+      error: null,
+      notice: null,
+      showClearSavedMetadata: true,
+      clearSavedMetadata: true,
+      onClearSavedMetadataChange,
+      onSubmit: vi.fn(),
+      onClear: vi.fn(),
+      onRetry: vi.fn(),
+    });
+    expect(container.querySelector('#tmdb-key-clear-metadata')).toBeNull();
   });
 
   it('reveals the token-handling disclosure from the more information toggle', async () => {

@@ -18,6 +18,7 @@ import {
   FAKE_TMDB_TOKEN,
   TMDB_API_ORIGIN,
   TMDB_IMAGE_ORIGIN,
+  defaultTmdbFilms,
   type MockTmdbFilm,
   type TmdbMock,
 } from '../helpers/tmdb-mock';
@@ -321,10 +322,14 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       'directly from your browser',
     );
     await expect(page.locator('#metadata-filter-disclosure')).toContainText(
-      'cached in memory for this watchlist',
+      'cached for this watchlist and saved in this browser',
+    );
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText('6 months');
+    await expect(page.locator('#metadata-results-disclosure')).toContainText(
+      'does not log these requests',
     );
     await expect(page.locator('#metadata-results-disclosure')).toContainText(
-      'does not log these requests or store their contents',
+      'candidate results are saved in this browser',
     );
     await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#genres-trigger')).toBeEnabled();
@@ -412,6 +417,145 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     });
     expect(thirdPartyRequests(monitor, new URL(page.url()).origin, [TMDB_API_ORIGIN, TMDB_IMAGE_ORIGIN])).toEqual([]);
     await expectNoCspViolations(page);
+  });
+
+  test('saves lazy candidate metadata per Letterboxd export username, reuses it after reload and updated exports, and clears it with the Clear key option', async ({
+    page,
+  }) => {
+    await disableShuffleRandomness(page);
+    const films: MockTmdbFilm[] = [
+      ...defaultTmdbFilms(),
+      {
+        key: 'boxd:ff06',
+        title: 'Sixth Sense',
+        year: 2005,
+        tmdbId: 106,
+        status: 'matched',
+        metadata: {
+          runtime_minutes: 120,
+          genres: [{ id: 18, name: 'Drama' }],
+          director: 'Sixth Director',
+          tagline: null,
+          overview: 'Sixth synopsis.',
+          poster_path: '/sixth.jpg',
+        },
+      },
+    ];
+    const mock = await createTmdbMock(page, { films });
+    await installCspMonitor(page);
+    const monitor = monitorNetwork(page);
+    await page.goto('random/');
+    await expectCspMeta(page);
+    await enterActiveToken(page);
+    const aliceFile = 'letterboxd-alice-2026-12-29-13.50.00.csv';
+    await page
+      .locator('#random-watchlist-file')
+      .setInputFiles(watchlistPayload('valid_small.csv', aliceFile));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await page.locator('#random-watchlist-file-confirm').check();
+    await openFilters(page);
+    await page.locator('#year-from').fill('2001');
+    await page.locator('#year-to').fill('2004');
+    await page.locator('#runtime-min').fill('95');
+    await page.waitForTimeout(450);
+    await page.locator('#pick-button').click();
+    await expect(page.locator('#result-heading-0')).toContainText('Second Wind');
+    await expect(page.locator('#metadata-match-summary')).toContainText(
+      'Matched 1 of 1 checked candidate films',
+    );
+    expect(mock.searchCalls()).toBe(1);
+    expect(mock.detailsCalls()).toBe(1);
+    await expect(page.locator('#random-metadata-cache-status')).toContainText(
+      'Saved TMDB metadata for this watchlist (1 checked film',
+    );
+    await expect(page.locator('#clear-saved-metadata-button')).toBeVisible();
+    const savedRecord = await page.evaluate(() =>
+      localStorage.getItem('project-shovel.watchlist-metadata.v1'),
+    );
+    expect(savedRecord).toContain('"id":"username:alice"');
+    expect(savedRecord).not.toContain(FAKE_TMDB_TOKEN);
+    expect(savedRecord).not.toContain('Date,Name,Year');
+
+    await page.reload();
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await page.locator('#random-watchlist-file-confirm').check();
+    await enterActiveToken(page);
+    await expect(page.locator('#random-metadata-cache-status')).toContainText(
+      'Saved TMDB metadata for this watchlist (1 checked film',
+    );
+    await openFilters(page);
+    await page.locator('#runtime-min').fill('95');
+    await page.waitForTimeout(450);
+    await page.locator('#pick-button').click();
+    await expect(page.locator('#result-heading-0')).toContainText('Second Wind');
+    await expect(page.locator('.result-card__director')).toContainText('Second Director');
+    expect(mock.searchCalls()).toBe(1);
+    expect(mock.detailsCalls()).toBe(1);
+
+    await page.locator('#random-watchlist-file').setInputFiles(
+      csvPayload(
+        'Date,Name,Year,Letterboxd URI\n2024-01-06,Second Wind,2002,https://boxd.it/bb02\n2024-01-10,Sixth Sense,2005,https://boxd.it/ff06\n',
+        'letterboxd-alice-2027-01-15-09.10.11.csv',
+      ),
+    );
+    await expect(page.locator('.stats-summary')).toContainText('Found 2 film(s)');
+    await page.locator('#random-watchlist-file-confirm').check();
+    await openFilters(page);
+    await page.locator('#runtime-min').fill('95');
+    await page.waitForTimeout(450);
+    await page.locator('#pick-button').click();
+    await expect(page.locator('#result-heading-0')).toContainText('Sixth Sense');
+    expect(mock.searchCalls()).toBe(2);
+    expect(mock.detailsCalls()).toBe(2);
+    await expect(page.locator('#random-metadata-cache-status')).toContainText(
+      '(2 checked films',
+    );
+    const updatedRecord = await page.evaluate(() =>
+      localStorage.getItem('project-shovel.watchlist-metadata.v1'),
+    );
+    expect(updatedRecord).toContain('boxd:bb02');
+    expect(updatedRecord).toContain('boxd:ff06');
+
+    await page
+      .locator('#random-watchlist-file')
+      .setInputFiles(watchlistPayload('valid_small.csv', 'letterboxd-bob-2026-12-29-13.50.00.csv'));
+    await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
+    await page.locator('#random-watchlist-file-confirm').check();
+    await openFilters(page);
+    await page.locator('#runtime-min').fill('95');
+    await page.waitForTimeout(450);
+    await page.locator('#pick-button').click();
+    await expect(page.locator('#result-heading-0')).toContainText('Second Wind');
+    expect(mock.searchCalls()).toBe(3);
+    expect(mock.detailsCalls()).toBe(3);
+    const multiRecord = await page.evaluate(() =>
+      localStorage.getItem('project-shovel.watchlist-metadata.v1'),
+    );
+    expect(multiRecord).toContain('"id":"username:alice"');
+    expect(multiRecord).toContain('"id":"username:bob"');
+
+    const clearOption = page.locator('#tmdb-key-clear-metadata');
+    await expect(clearOption).toBeVisible();
+    await expect(clearOption).not.toBeChecked();
+    await clearOption.check();
+    await page.locator('#tmdb-key-clear').click();
+    await expect(page.locator('[role="status"]')).toContainText(
+      'TMDB token cleared from this page. Saved watchlist metadata was also cleared from this browser.',
+    );
+    await expect
+      .poll(async () =>
+        page.evaluate(() =>
+          localStorage.getItem('project-shovel.watchlist-metadata.v1'),
+        ),
+      )
+      .toBeNull();
+    await expect(page.locator('#clear-saved-metadata-button')).toHaveCount(0);
+    await expect(page.locator('#tmdb-key-clear-metadata')).toHaveCount(0);
+    await expectSettledClean(mock, page);
+    expectNetworkClean(monitor, {
+      origin: new URL(page.url()).origin,
+      allowOrigins: [TMDB_API_ORIGIN, TMDB_IMAGE_ORIGIN],
+    });
   });
 
   test('more than 250 candidates shows limit guidance with zero API requests while results-only enrichment still works for a later pick', async ({

@@ -7,9 +7,14 @@ import {
   TMDB_API_BASE,
   TMDB_CONFIGURATION_URL,
   TMDB_SESSION_STORAGE_KEY,
+  WATCHLIST_METADATA_STORAGE_KEY,
   addUtcMonths,
   loadStoredTmdbSession,
+  loadStoredWatchlistMetadata,
+  loadStoredWatchlistMetadataOverview,
+  parseWatchlistCacheIdentity,
   saveStoredTmdbSession,
+  saveStoredWatchlistMetadata,
   type CoreClient,
   type FakeMetadataConfig,
   type FilmMetadata,
@@ -962,7 +967,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(container.querySelector('.result-card__meta')).toBeNull();
   });
 
-  it('reuses cached lookups for this watchlist and clears them when a new watchlist is loaded', async () => {
+  it('reuses cached lookups for this watchlist across rolls, filter edits, and same-slot re-uploads', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({ entries: allEntries() });
@@ -1035,7 +1040,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       .slice(callsBeforeNewFile)
       .filter((call) => call.url.startsWith(SEARCH_PREFIX))
       .map((call) => new URL(call.url).searchParams.get('query'));
-    expect(newFileSearches).toEqual(['Second Wind']);
+    expect(newFileSearches).toEqual([]);
   });
 
   it('never sends candidate requests until Pick, even after clearing Runtime/Genres or editing years', async () => {
@@ -2490,3 +2495,368 @@ async function activateByokKeyExpectValidation(container: HTMLElement, token = T
     expect(container.querySelector('#tmdb-key-status')?.textContent).toContain('Validating');
   });
 }
+
+function searchQueries(calls: Array<{ url: string }>): string[] {
+  return calls
+    .filter((call) => call.url.startsWith(SEARCH_PREFIX))
+    .map((call) => new URL(call.url).searchParams.get('query') ?? '');
+}
+
+async function loadNamedWatchlist(
+  input: HTMLInputElement,
+  container: HTMLElement,
+  fixtureName: string,
+  asName: string,
+) {
+  await selectFiles(input, [fixtureFile(fixtureName, asName)]);
+  await waitFor(() => {
+    expect(container.textContent).toMatch(/Found \d+ film\(s\)/);
+  });
+  const confirm = container.querySelector<HTMLInputElement>('#random-watchlist-file-confirm');
+  if (confirm) {
+    await fireEvent.click(confirm);
+    await waitFor(() => {
+      expect(confirm.checked).toBe(true);
+    });
+  }
+}
+
+async function pickWithRuntime(
+  page: ReturnType<typeof renderPage>,
+  runtimeMin: string,
+) {
+  await openFilters(page.container);
+  await activateByokKey(page.container);
+  await setInputValue(byId<HTMLInputElement>(page.container, 'runtime-min'), runtimeMin);
+  await delay(200);
+  await fireEvent.click(page.pickButton());
+}
+
+describe('RandomPage saved watchlist metadata cache', () => {
+  const aliceFile = 'letterboxd-alice-2026-12-29-13.50.00.csv';
+
+  it('saves lazy lookups per username, reuses them after reload and updated exports, and keeps usernames separate', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const entries = allEntries({
+      'Sixth Sense': {
+        status: 'matched',
+        metadata: makeMetadata({
+          tmdb_id: 6,
+          runtime_minutes: 120,
+          overview: 'Sixth synopsis.',
+        }),
+      },
+    });
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const firstPage = renderPage(client);
+    await loadNamedWatchlist(firstPage.input(), firstPage.container, 'valid_small.csv', aliceFile);
+    await pickWithRuntime(firstPage, '90');
+    await waitFor(() => {
+      expect(firstPage.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(firstPage.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    const aliceIdentity = parseWatchlistCacheIdentity(aliceFile);
+    const storedAfterFirst = loadStoredWatchlistMetadata(aliceIdentity);
+    expect(Object.keys(storedAfterFirst?.entries ?? {})).toEqual(['boxd:bb02']);
+    expect(storedAfterFirst?.entries['boxd:bb02']?.metadata?.tmdb_id).toBe(2);
+    const firstHint = byId<HTMLElement>(firstPage.container, 'random-metadata-cache-status')
+      .textContent ?? '';
+    expect(firstHint).toContain('Saved TMDB metadata for this watchlist (1 checked film');
+    expect(firstHint).toContain('1 watchlist metadata cache stored in this browser');
+    expect(localStorage.getItem(WATCHLIST_METADATA_STORAGE_KEY) ?? '').not.toContain(TOKEN);
+
+    firstPage.unmount();
+    const secondPage = renderPage(client);
+    await waitFor(() => {
+      expect(secondPage.container.textContent).toContain('Found 5 film(s)');
+    });
+    const restoredConfirm = await waitFor(() =>
+      byId<HTMLInputElement>(secondPage.container, 'random-watchlist-file-confirm'),
+    );
+    await fireEvent.click(restoredConfirm);
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(secondPage.container, 'pick-button').disabled).toBe(false);
+    });
+    await pickWithRuntime(secondPage, '90');
+    await waitFor(() => {
+      expect(secondPage.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(secondPage.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    expect(secondPage.container.querySelector('.result-card__director')?.textContent).toContain(
+      'Directed by Jane Director',
+    );
+
+    await selectFiles(secondPage.input(), [
+      makeFile(
+        'letterboxd-alice-2027-01-15-09.10.11.csv',
+        new TextEncoder().encode(
+          'Date,Name,Year,Letterboxd URI\n2024-01-06,Second Wind,2002,https://boxd.it/bb02\n2024-01-10,Sixth Sense,2005,https://boxd.it/ff06\n',
+        ),
+      ),
+    ]);
+    await waitFor(() => {
+      expect(secondPage.container.textContent).toContain('Found 2 film(s)');
+    });
+    const updatedConfirm = await waitFor(() =>
+      byId<HTMLInputElement>(secondPage.container, 'random-watchlist-file-confirm'),
+    );
+    await fireEvent.click(updatedConfirm);
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(secondPage.container, 'pick-button').disabled).toBe(false);
+    });
+    await setInputValue(byId<HTMLInputElement>(secondPage.container, 'runtime-min'), '90');
+    await delay(200);
+    await fireEvent.click(secondPage.pickButton());
+    await waitFor(() => {
+      expect(secondPage.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Sixth Sense',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(secondPage.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind', 'Sixth Sense']);
+    const storedAfterUpdate = loadStoredWatchlistMetadata(aliceIdentity);
+    expect(Object.keys(storedAfterUpdate?.entries ?? {}).sort()).toEqual([
+      'boxd:bb02',
+      'boxd:ff06',
+    ]);
+    expect(
+      byId<HTMLElement>(secondPage.container, 'random-metadata-cache-status').textContent,
+    ).toContain('(2 checked films');
+
+    await loadNamedWatchlist(
+      secondPage.input(),
+      secondPage.container,
+      'valid_small.csv',
+      'letterboxd-bob-2026-12-29-13.50.00.csv',
+    );
+    await setInputValue(byId<HTMLInputElement>(secondPage.container, 'runtime-min'), '90');
+    await delay(200);
+    await fireEvent.click(secondPage.pickButton());
+    await waitFor(() => {
+      expect(secondPage.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(secondPage.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual([
+      'Second Wind',
+      'Sixth Sense',
+      'Second Wind',
+    ]);
+    expect(loadStoredWatchlistMetadataOverview().caches.map((cache) => cache.id).sort()).toEqual([
+      'username:alice',
+      'username:bob',
+    ]);
+  });
+
+  it('clears saved watchlist metadata from the Random page control and announces it', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const page = renderPage(client);
+    await loadSmall(page.input(), page.container);
+    await pickWithRuntime(page, '90');
+    await waitFor(() => {
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(page.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    expect(loadStoredWatchlistMetadataOverview().totalEntries).toBe(1);
+
+    await fireEvent.click(byId<HTMLButtonElement>(page.container, 'clear-saved-metadata-button'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        'Saved watchlist metadata cleared from this browser.',
+      );
+    });
+    expect(localStorage.getItem(WATCHLIST_METADATA_STORAGE_KEY)).toBeNull();
+    expect(loadStoredWatchlistMetadataOverview()).toEqual({ caches: [], totalEntries: 0 });
+    expect(page.container.querySelector('#clear-saved-metadata-button')).toBeNull();
+    expect(
+      byId<HTMLElement>(page.container, 'random-metadata-cache-status').textContent,
+    ).toContain('Saved watchlist metadata cleared from this browser.');
+    expect(document.activeElement?.id).toBe('random-metadata-cache-status');
+
+    const picksBeforeRoll = client.pickCalls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(page.container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(client.pickCalls.length).toBeGreaterThan(picksBeforeRoll);
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await delay(50);
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+  });
+
+  it('offers to also clear saved metadata when clearing the key and rehydrates when the key returns', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const page = renderPage(client);
+    await loadSmall(page.input(), page.container);
+    await pickWithRuntime(page, '90');
+    await waitFor(() => {
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(page.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(page.container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    const clearOption = byId<HTMLInputElement>(page.container, 'tmdb-key-clear-metadata');
+    expect(clearOption.checked).toBe(false);
+
+    await fireEvent.click(byId<HTMLButtonElement>(page.container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        'TMDB token cleared from this page.',
+      );
+    });
+    expect(screen.getByRole('status').textContent).not.toContain(
+      'Saved watchlist metadata was also cleared',
+    );
+    expect(loadStoredWatchlistMetadataOverview().totalEntries).toBe(1);
+    expect(page.container.querySelector('#random-metadata-cache-status')?.textContent).toContain(
+      'Saved TMDB metadata for this watchlist',
+    );
+    expect(page.container.querySelector('.result-card .film-poster__image')).toBeNull();
+
+    await activateByokKey(page.container);
+    await setInputValue(byId<HTMLInputElement>(page.container, 'runtime-min'), '90');
+    await delay(200);
+    await fireEvent.click(page.pickButton());
+    await waitFor(() => {
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(page.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    expect(page.container.querySelector('.result-card .film-poster__image')).not.toBeNull();
+
+    await fireEvent.click(byId<HTMLInputElement>(page.container, 'tmdb-key-clear-metadata'));
+    await waitFor(() => {
+      expect(byId<HTMLInputElement>(page.container, 'tmdb-key-clear-metadata').checked).toBe(true);
+    });
+    await fireEvent.click(byId<HTMLButtonElement>(page.container, 'tmdb-key-clear'));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(
+        'TMDB token cleared from this page. Saved watchlist metadata was also cleared from this browser.',
+      );
+    });
+    expect(localStorage.getItem(WATCHLIST_METADATA_STORAGE_KEY)).toBeNull();
+    expect(loadStoredWatchlistMetadataOverview()).toEqual({ caches: [], totalEntries: 0 });
+    expect(page.container.querySelector('#random-metadata-cache-status')).toBeNull();
+    expect(page.container.querySelector('#clear-saved-metadata-button')).toBeNull();
+  });
+
+  it('shows a non-blocking hint and keeps the in-memory cache when saving metadata fails', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const page = renderPage(client);
+    await loadSmall(page.input(), page.container);
+    await openFilters(page.container);
+    await activateByokKey(page.container);
+    await setInputValue(byId<HTMLInputElement>(page.container, 'runtime-min'), '90');
+    await delay(200);
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === WATCHLIST_METADATA_STORAGE_KEY) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      originalSetItem.call(this, key, value);
+    });
+    await fireEvent.click(page.pickButton());
+    await waitFor(() => {
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(page.container, 'pick-button').disabled).toBe(false);
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    expect(
+      byId<HTMLElement>(page.container, 'random-metadata-cache-status').textContent,
+    ).toContain('TMDB metadata could not be saved in this browser');
+    expect(localStorage.getItem(WATCHLIST_METADATA_STORAGE_KEY)).toBeNull();
+    expect(byId<HTMLButtonElement>(page.container, 'pick-button').disabled).toBe(false);
+
+    const picksBeforeRoll = client.pickCalls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(page.container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(client.pickCalls.length).toBeGreaterThan(picksBeforeRoll);
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    await delay(50);
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+  });
+
+  it('does not reuse expired saved metadata after six months of no updates', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const old = Date.now() - 200 * 24 * 60 * 60 * 1000;
+    const saved = saveStoredWatchlistMetadata(
+      parseWatchlistCacheIdentity('watchlist.csv'),
+      [
+        {
+          key: 'boxd:bb02',
+          status: 'matched',
+          metadata: makeMetadata({ tmdb_id: 2, runtime_minutes: 130 }),
+        },
+      ],
+      old,
+    );
+    expect(saved.ok).toBe(true);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const page = renderPage(client);
+    await loadSmall(page.input(), page.container);
+    expect(localStorage.getItem(WATCHLIST_METADATA_STORAGE_KEY)).toBeNull();
+    await pickWithRuntime(page, '90');
+    await waitFor(() => {
+      expect(page.container.querySelector('#result-heading-0')?.textContent).toContain(
+        'Second Wind',
+      );
+    });
+    expect(searchQueries(fetchMock.calls)).toEqual(['Second Wind']);
+    const refreshed = loadStoredWatchlistMetadata(parseWatchlistCacheIdentity('watchlist.csv'));
+    expect(refreshed?.updatedAt).toBeGreaterThan(old);
+    expect(Object.keys(refreshed?.entries ?? {})).toEqual(['boxd:bb02']);
+  });
+});

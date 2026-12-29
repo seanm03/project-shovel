@@ -21,6 +21,7 @@
     addMetadataSummaries,
     byokMetadataCapabilities,
     clearStoredWatchlist,
+    clearStoredWatchlistMetadata,
     createCoreClient,
     createMetadataRuntime,
     emptyMetadataSummary,
@@ -28,7 +29,11 @@
     formatStoredDate,
     isSafeLetterboxdUri,
     loadStoredWatchlist,
+    loadStoredWatchlistMetadata,
+    loadStoredWatchlistMetadataOverview,
+    parseWatchlistCacheIdentity,
     saveStoredWatchlist,
+    saveStoredWatchlistMetadata,
     type Capabilities,
     type CoreClient,
     type FilmMetadata,
@@ -41,7 +46,9 @@
     type RandomPickerOutput,
     type RandomRequestOptions,
     type ResultFilm,
+    type StoredWatchlistMetadataSummary,
     type SummaryError,
+    type WatchlistMetadataResolution,
     type WatchlistStats,
   } from '../../lib/core';
   import { buildRandomCsv, downloadCsv, RANDOM_EXPORT_FILENAME } from '../../lib/export/csv';
@@ -136,6 +143,7 @@
       suppressFilterCountNotice = true;
     },
     onAccepted: () => {
+      hydrateCandidateCacheFromStorage();
       if (output) {
         void enrichPickedResults();
       }
@@ -184,6 +192,10 @@
   let pendingLazyRetry: { moveFocus: boolean; prefix: string } | null = null;
   let candidateListKey: string | null = null;
   let candidateCache = new Map<string, MetadataEnrichFilm>();
+  let storedMetadataCaches = $state<StoredWatchlistMetadataSummary[]>([]);
+  let metadataCacheFailure = $state(false);
+  let metadataCacheCleared = $state(false);
+  let clearSavedMetadataOnKeyClear = $state(false);
 
   const metadataRuntime = $derived(createMetadataRuntime(client, serverCapabilities));
   const metadataMode = $derived(metadataRuntime.mode);
@@ -197,6 +209,7 @@
     }
     if (isByokMetadata) {
       keySession.restoreRememberedToken();
+      refreshMetadataCacheOverview();
     }
     let cancelled = false;
     void (async () => {
@@ -259,8 +272,8 @@
     }
     const date = formatStoredDate(watchlistCacheSavedAt);
     return watchlistCacheRestored
-      ? `Loaded from saved watchlist (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved copy.`
-      : `Saved in this browser (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved copy.`;
+      ? `Loaded from saved watchlist (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved watchlist copy.`
+      : `Saved in this browser (saved ${date}). Upload a newer export to replace it, or choose Remove file to delete the saved watchlist copy.`;
   });
   const metadataCapability = $derived<MetadataCapabilities | undefined>(
     metadataMode === 'byok'
@@ -297,7 +310,7 @@
   );
   const metadataFilterDisclosure = $derived(
     isByokMetadata
-      ? `Runtime or Genres filters check candidate films (after your year filters, up to ${metadataMaxFilms}) directly from your browser to TMDB using your token when you press Pick for me. Films are checked in random order and stop once enough matches are found; checked films stay cached in memory for this watchlist until you change or remove it. Project Shovel does not log these requests or store their contents. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
+      ? `Runtime or Genres filters check candidate films (after your year filters, up to ${metadataMaxFilms}) directly from your browser to TMDB using your token when you press Pick for me. Films are checked in random order and stop once enough matches are found. Checked results are cached for this watchlist and saved in this browser's local storage for up to 6 months so later picks and updated watchlists can reuse them (filenames following the Letterboxd export pattern get a separate cache per username; other names share one cache); clear them with Clear saved metadata or the Clear key option. Project Shovel does not log these requests. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
       : `Runtime or Genres filters send those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB when you press Pick for me. Nothing is stored or logged.`,
   );
   const metadataFilterUnavailable = $derived.by(() => {
@@ -343,6 +356,41 @@
       yearMax: stats?.year_max ?? null,
     }),
   );
+  const watchlistCacheIdentity = $derived(file ? parseWatchlistCacheIdentity(file.name) : null);
+  const currentStoredMetadata = $derived(
+    watchlistCacheIdentity
+      ? (storedMetadataCaches.find((cache) => cache.id === watchlistCacheIdentity.id) ?? null)
+      : null,
+  );
+  const savedMetadataEntryCount = $derived(
+    storedMetadataCaches.reduce((total, cache) => total + cache.entryCount, 0),
+  );
+  const metadataCacheHint = $derived.by(() => {
+    if (!isByokMetadata || !client.runsLocally) {
+      return null;
+    }
+    if (metadataCacheFailure) {
+      return 'TMDB metadata could not be saved in this browser (storage is full or unavailable). It stays cached for this visit.';
+    }
+    if (metadataCacheCleared) {
+      return 'Saved watchlist metadata cleared from this browser.';
+    }
+    if (storedMetadataCaches.length === 0) {
+      return null;
+    }
+    const current = currentStoredMetadata;
+    if (current && current.entryCount > 0) {
+      const films = current.entryCount === 1 ? 'film' : 'films';
+      const caches = storedMetadataCaches.length === 1 ? 'cache' : 'caches';
+      return `Saved TMDB metadata for this watchlist (${current.entryCount} checked ${films}, updated ${formatStoredDate(current.updatedAt)}). ${storedMetadataCaches.length} watchlist metadata ${caches} stored in this browser; kept for up to 6 months after each update.`;
+    }
+    const films = savedMetadataEntryCount === 1 ? 'film' : 'films';
+    const caches =
+      storedMetadataCaches.length === 1
+        ? '1 watchlist metadata cache'
+        : `${storedMetadataCaches.length} watchlist metadata caches`;
+    return `Saved ${caches} in this browser (${savedMetadataEntryCount} checked ${films}); kept for up to 6 months after each update.`;
+  });
 
   function stepSample(delta: number) {
     const raw = Number(sampleCount);
@@ -595,7 +643,103 @@
     }
     recomputeCandidateSummary();
     recomputeCandidateMatchCount();
+    persistCandidateResolutions(films);
     return hadError;
+  }
+
+  function refreshMetadataCacheOverview(): void {
+    if (!isByokMetadata || !client.runsLocally) {
+      storedMetadataCaches = [];
+      return;
+    }
+    storedMetadataCaches = loadStoredWatchlistMetadataOverview().caches;
+  }
+
+  function hydrateCandidateCacheFromStorage(): void {
+    refreshMetadataCacheOverview();
+    if (!isByokMetadata || !client.runsLocally || !file) {
+      return;
+    }
+    const stored = loadStoredWatchlistMetadata(parseWatchlistCacheIdentity(file.name));
+    if (!stored) {
+      return;
+    }
+    const nextMetadata: MetadataMap = { ...candidateMetadata };
+    let changed = false;
+    for (const [key, entry] of Object.entries(stored.entries)) {
+      if (!candidateCache.has(key)) {
+        changed = true;
+      }
+      candidateCache.set(key, {
+        key,
+        title: '',
+        year: null,
+        status: entry.status,
+        metadata: entry.metadata,
+      });
+      if (entry.status === 'matched' && entry.metadata) {
+        nextMetadata[key] = entry.metadata;
+        changed = true;
+      }
+    }
+    if (changed) {
+      candidateMetadata = nextMetadata;
+      metadataVersion += 1;
+      recomputeCandidateSummary();
+      recomputeCandidateMatchCount();
+    }
+  }
+
+  function persistCandidateResolutions(films: MetadataEnrichFilm[]): void {
+    if (!isByokMetadata || !client.runsLocally || !file) {
+      return;
+    }
+    const resolutions: WatchlistMetadataResolution[] = films
+      .filter((film) => film.status !== 'error')
+      .map((film) => ({
+        key: film.key,
+        status: film.status,
+        metadata: film.status === 'matched' ? film.metadata : null,
+      }));
+    if (resolutions.length === 0) {
+      return;
+    }
+    const saved = saveStoredWatchlistMetadata(
+      parseWatchlistCacheIdentity(file.name),
+      resolutions,
+    );
+    if (saved.ok) {
+      storedMetadataCaches = saved.caches;
+      metadataCacheFailure = false;
+      metadataCacheCleared = false;
+    } else {
+      metadataCacheFailure = true;
+    }
+  }
+
+  function clearSavedMetadata(): void {
+    clearStoredWatchlistMetadata();
+    storedMetadataCaches = [];
+    metadataCacheFailure = false;
+    metadataCacheCleared = true;
+    statusMessage = 'Saved watchlist metadata cleared from this browser.';
+    void tick().then(() => focusElement('random-metadata-cache-status'));
+  }
+
+  function handleKeyClear(): void {
+    const alsoClearMetadata = clearSavedMetadataOnKeyClear;
+    clearSavedMetadataOnKeyClear = false;
+    if (alsoClearMetadata) {
+      clearStoredWatchlistMetadata();
+      storedMetadataCaches = [];
+      metadataCacheFailure = false;
+      metadataCacheCleared = false;
+    }
+    keySession.handleKeyClear();
+    if (alsoClearMetadata) {
+      statusMessage =
+        'TMDB token cleared from this page. Saved watchlist metadata was also cleared from this browser.';
+    }
   }
 
   function shuffledCandidates(items: MetadataCandidate[]): MetadataCandidate[] {
@@ -1492,6 +1636,7 @@
       return;
     }
     candidateEnrichKey = null;
+    hydrateCandidateCacheFromStorage();
     statusMessage = 'TMDB metadata is turned back on for this session.';
     if (output) {
       void enrichPickedResults();
@@ -1566,6 +1711,8 @@
     output = null;
     confirmed = false;
     fileError = null;
+    metadataCacheFailure = false;
+    metadataCacheCleared = false;
     resetFilterCount();
     resetMetadataLifecycle();
     const restored = new File([encoded], cached.filename, {
@@ -1591,6 +1738,7 @@
       watchlistCacheSavedAt = cached.savedAt;
       watchlistCacheRestored = true;
       watchlistCacheNotice = null;
+      hydrateCandidateCacheFromStorage();
       const date = formatStoredDate(cached.savedAt);
       statusMessage = summary.requires_confirmation
         ? `Loaded saved watchlist from this device (saved ${date}). Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`
@@ -1606,6 +1754,8 @@
       watchlistCacheSavedAt = null;
       watchlistCacheRestored = false;
       watchlistCacheNotice = null;
+      metadataCacheFailure = false;
+      metadataCacheCleared = false;
       clearStoredWatchlist();
       resetFilterCount();
       resetMetadataLifecycle();
@@ -1627,6 +1777,8 @@
     watchlistCacheSavedAt = null;
     watchlistCacheRestored = false;
     watchlistCacheNotice = null;
+    metadataCacheFailure = false;
+    metadataCacheCleared = false;
     resetFilterCount();
     resetMetadataLifecycle();
     if (!selected) {
@@ -1662,6 +1814,7 @@
       stats = summary;
       status = 'ready';
       storeWatchlistCache(selected.name, data);
+      hydrateCandidateCacheFromStorage();
       statusMessage = `Loaded watchlist. Found ${summary.unique_film_count} film(s).`;
       if (summary.requires_confirmation) {
         statusMessage = `Loaded imported file. Confirm it is your watchlist export before picking. Found ${summary.unique_film_count} film(s).`;
@@ -1697,6 +1850,8 @@
     watchlistCacheSavedAt = null;
     watchlistCacheRestored = false;
     watchlistCacheNotice = null;
+    metadataCacheFailure = false;
+    metadataCacheCleared = false;
     restoreSavedWatchlistHint();
     resetFilterCount();
     resetMetadataLifecycle();
@@ -1729,6 +1884,8 @@
     watchlistCacheSavedAt = null;
     watchlistCacheRestored = false;
     watchlistCacheNotice = null;
+    metadataCacheFailure = false;
+    metadataCacheCleared = false;
     clearStoredWatchlist();
     resetFilterCount();
     resetMetadataLifecycle();
@@ -2119,11 +2276,34 @@
           requestCount={tmdbRequestCount}
           requestWarning={tmdbRequestWarning}
           onSubmit={keySession.handleKeySubmit}
-          onClear={keySession.handleKeyClear}
+          onClear={handleKeyClear}
           onRetry={keySession.handleKeyRetry}
           onRemember={keySession.handleKeyRememberChange}
           onToggleSession={handleMetadataSessionToggle}
+          showClearSavedMetadata={storedMetadataCaches.length > 0}
+          clearSavedMetadata={clearSavedMetadataOnKeyClear}
+          onClearSavedMetadataChange={(checked) => {
+            clearSavedMetadataOnKeyClear = checked;
+          }}
         />
+        {#if metadataCacheHint}
+          <div class="field-group" id="random-metadata-cache">
+            <p class="hint" id="random-metadata-cache-status" tabindex="-1">{metadataCacheHint}</p>
+            {#if storedMetadataCaches.length > 0}
+              <div class="actions">
+                <button
+                  type="button"
+                  class="secondary ps-btn--danger"
+                  id="clear-saved-metadata-button"
+                  aria-describedby="random-metadata-cache-status"
+                  onclick={clearSavedMetadata}
+                >
+                  Clear saved metadata
+                </button>
+              </div>
+            {/if}
+          </div>
+        {/if}
       {/if}
 
       {#if metadataBuildDisabled}
@@ -2201,7 +2381,8 @@
               TMDB posters, director, tagline, and synopsis load automatically for your 1–10 picks using your token.
               The picked films' titles and years, plus any candidate films checked for Runtime or Genres filters
               above, are sent directly from your browser to TMDB; poster images load from the TMDB CDN. Project
-              Shovel does not log these requests or store their contents.
+              Shovel does not log these requests. Runtime or Genres candidate results are saved in this browser
+              per watchlist for up to 6 months; other film details stay in memory.
             {:else}
               Sends only the titles and years of your 1–10 picked films through this site's API to TMDB.
               Nothing is stored or logged. Poster images load from the TMDB CDN.

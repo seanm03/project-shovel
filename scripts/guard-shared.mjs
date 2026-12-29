@@ -9,16 +9,20 @@ export const HTML_BUDGET = 8_192;
 // budgets were raised for BYOK shared logic.
 // The generated wasm-bindgen glue (dist/wasm/toolboxd_wasm.js) is bounded by
 // its own bucket instead of being counted as authored shared JS (ADR 0014);
-// total JS still includes it. CSS, HTML, and font budgets are unchanged.
+// total JS still includes it. ADR 0017 raised the shared gzip and total JS
+// budgets for the per-watchlist saved metadata cache (WASM mode measured
+// 128,170/44,660 shared and 228,350/73,901 total; local fake mode measured
+// 143,897/49,118 shared and 242,519/78,243 total); route, shared raw, glue,
+// CSS, HTML, and font budgets are unchanged.
 export const JS_BUDGET = {
   routeRaw: 46_000,
   routeGzip: 14_500,
   sharedRaw: 147_000,
-  sharedGzip: 47_500,
+  sharedGzip: 50_000,
   wasmGlueRaw: 26_000,
   wasmGlueGzip: 10_000,
-  totalRaw: 220_000,
-  totalGzip: 72_000,
+  totalRaw: 245_000,
+  totalGzip: 80_000,
 };
 export const FONT_BUDGET = { total: 204_800, latinInitial: 117_760 };
 export const WASM_BUDGET = { raw: 590_000, gzip: 270_000 };
