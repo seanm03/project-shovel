@@ -11,7 +11,9 @@ own film list. It contains two static pages:
   available in the default build when you enter your own TMDB API Read Access
   Token (memory-only unless you opt in to remember it on this device for up to
   6 months), or in opt-in HTTP mode when an operator enables the server-side
-  metadata service.
+  metadata service. Runtime/Genres candidate lookup results are saved locally
+  per watchlist for up to 6 months so updated exports can reuse them (Clear
+  saved metadata or the Clear key option deletes them).
 * **Group Watchlist Picker** - upload two to ten CSV files with labels and see
   which films appear in at least a chosen number of them, with optional year
   filters and, for matched shared films, the same optional TMDB posters,
@@ -38,8 +40,10 @@ sent to Project Shovel or any server. There are no accounts, no database, no
 analytics, and no third-party scripts. The only browser storage is local to this
 site (never synced or sent anywhere): the Random Movie Picker keeps your latest
 watchlist so it reopens next visit until you upload a newer export or choose
-Remove file, and only if you opt in, the Group and Random pickers keep your TMDB
-token together with a TMDb request count for at most 6 months. Fonts and visual
+Remove file, keeps Runtime/Genres candidate lookup results per watchlist for at
+most 6 months (up to 10 watchlists; Clear saved metadata or the Clear key option
+deletes them), and only if you opt in, the Group and Random pickers keep your
+TMDB token together with a TMDb request count for at most 6 months. Fonts and visual
 assets are self-hosted from the same origin. Without a TMDB token the default
 site makes no external requests at all, and CSV-only picking and export remain
 fully usable.
@@ -98,14 +102,26 @@ v3 API Key is rejected); see
   candidate titles and years directly against TMDb in random order and stops as
   soon as enough matching films are found for your requested sample count (with
   a small bounded prefetch when matches are sparse, at most 4 concurrent
-  requests and a 4-second timeout each). Checked lookups stay cached in memory
-  for the loaded watchlist, so **Roll again**, filter edits, or another Pick
-  reuse them without new requests. Loading a different watchlist, removing the
-  file, clearing the token, turning metadata off for the session, or leaving the
-  page clears that cache. If more than 250 candidates match, no TMDb request is
-  sent and the UI asks you to narrow filters while keeping the controls
-  editable. Cancellation and retry remain available, and picks and export still
-  work without metadata.
+  requests and a 4-second timeout each). Checked results (matched films plus
+  unmatched, ambiguous, and year-mismatch markers; never errors or tokens) are
+  cached for the watchlist and saved in this browser's local storage for up to 6
+  months, refreshed when that watchlist's cache is updated, so **Roll again**,
+  filter edits, another Pick, and an updated watchlist export reuse them
+  without new requests. Up to 10 watchlists are kept, with at most 2,000 checked
+  films per watchlist and about 1.5 MB of serialized metadata in total; oldest
+  entries and caches are evicted first. Rename your CSV to match the Letterboxd
+  export filename (`letterboxd-<username>-YYYY-MM-DD-HH.MM.SS.csv`) to key a
+  separate cache per Letterboxd username (the renamed-file confirmation still
+  applies); plain `watchlist.csv` and other names share one cache. Choose
+  **Clear saved metadata** on the Random page to delete all saved metadata
+  caches, or tick **Also clear saved watchlist metadata when I choose Clear
+  key** before **Clear key**. Loading a different watchlist clears only the
+  in-memory cache; removing the file, clearing the token without that option,
+  turning metadata off for the session, or leaving the page clears the
+  in-memory copy while the saved cache remains until it expires or you clear
+  it. If more than 250 candidates match, no TMDb request is sent and the UI asks
+  you to narrow filters while keeping the controls editable. Cancellation and
+  retry remain available, and picks and export still work without metadata.
 * **Group shared-film enrichment.** On the Group Watchlist Picker, a comparison
   with an active token - or an active token entered after comparing -
   automatically sends only the titles and years of matched shared films (up to
@@ -126,19 +142,21 @@ v3 API Key is rejected); see
   selections after a metadata error can be cleared with **Clear runtime and
   genre filters**. The CSV export reflects the filtered rows in the current sort
   order.
-* **Memory-only metadata and no logging.** Metadata and the per-watchlist
-  lazy-lookup cache live only in memory for the current page/watchlist and are
+* **Local metadata cache and no logging.** Picked-film details (posters,
+  director, tagline, synopsis) stay in memory for the current page and are
   cleared on file change or remove, Clear key, disabling metadata for the
-  session, or unmount; no TMDb metadata is persisted. There is no shared cache
-  or database,
-  and Project Shovel does not log your token, titles, years, or requests. The
-  optional remembered token and its request count are removed after 6 months or
-  by Clear key; the optional cached watchlist is local to this browser and is
-  removed by Remove file. Direct requests and poster loads expose your IP
-  address, token (in the header), and the queried titles/years or chosen poster
-  to TMDb and its CDN. TMDb's privacy policy and API terms apply to that
-  processing; caching TMDb content beyond six months is not permitted and this
-  project keeps no TMDb content cache. See
+  session, or unmount. Runtime/Genres candidate lookup results are saved in this
+  browser's local storage under `project-shovel.watchlist-metadata.v1` for up
+  to 6 months per watchlist as described above; errors, tokens, and watchlist
+  CSV text are never saved in that record. There is no shared cache or
+  database, and Project Shovel does not log your token, titles, years, or
+  requests. The optional remembered token and its request count are removed
+  after 6 months or by Clear key; the optional cached watchlist is local to this
+  browser and is removed by Remove file. Direct requests and poster loads expose
+  your IP address, token (in the header), and the queried titles/years or chosen
+  poster to TMDb and its CDN. TMDb's privacy policy and API terms apply to that
+  processing; caching TMDb content beyond six months is not permitted, and the
+  local metadata cache expires after at most six months. See
   [docs/provenance.md](docs/provenance.md) and
   [web/public/licenses/TMDB.txt](web/public/licenses/TMDB.txt) for TMDB
   attribution and terms. BYOK does not move TMDB's commercial-use obligation to
@@ -147,7 +165,8 @@ v3 API Key is rejected); see
   requires a separate written TMDB agreement in advance or disabling TMDB
   metadata (including the BYOK key panels and HTTP `API_METADATA_ENABLED`). TMDB
   terms also prohibit derivatives, ML/AI use, sublicensing, and caching content
-  beyond six months; this project keeps no TMDb content cache and expires an
+  beyond six months; this project keeps only the optional per-watchlist local
+  metadata cache (six-month expiry, clearable on demand) and expires an
   optionally remembered token after 6 months.
 * **Metadata kill switch.** Build with `VITE_METADATA_ENABLED=false` (also `0`,
   `off`, or `no`) to disable TMDB metadata at build time for both the BYOK and

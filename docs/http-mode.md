@@ -317,9 +317,9 @@ titles, keys, or tokens.
   HTTP mode. The browser keeps the metadata map only in memory for the current watchlist
   and clears it on file change, file removal, or unmount. The owner-approved local-only
   browser storage added for the default GitHub Pages BYOK/WASM build (the Random Movie
-  Picker's latest watchlist cache and an explicitly remembered BYOK token with its TMDb
-  request count) is disabled in HTTP mode: the watchlist cache requires a local client,
-  and HTTP mode has no browser token or key panel.
+  Picker's latest watchlist cache, its bounded per-watchlist metadata caches, and an
+  explicitly remembered BYOK token with its TMDb request count) is disabled in HTTP mode:
+  those caches require a local client, and HTTP mode has no browser token or key panel.
 * Titles, years, and dedupe keys travel only in the POST multipart body, never in URLs.
   The metadata route logs the static label `metadata.enrich` only; outbound TMDB URLs and
   bodies are not logged at info level and are omitted/redacted at debug. The TMDB credential
@@ -357,8 +357,10 @@ titles, keys, or tokens.
   TMDB agreement first or disable TMDB metadata (keep `API_METADATA_ENABLED` off and do not
   ship the BYOK metadata path). Attribution must keep the TMDB logo and the exact notice
   (see `web/public/licenses/TMDB.txt`); TMDB terms prohibit caching content for longer
-  than six months (this project keeps none), derivatives, ML/AI use, and sublicensing, and
-  require respecting HTTP 429. Re-check the live terms and logo at ship date (see
+  than six months (HTTP mode keeps no cache; the only TMDb content cache is the default
+  BYOK Random per-watchlist local browser cache, which expires within six months and can
+  be cleared on demand), derivatives, ML/AI use, and sublicensing, and require respecting
+  HTTP 429. Re-check the live terms and logo at ship date (see
   `docs/launch-checklist.md`).
 
 ### Manual smoke (no committed tokens)

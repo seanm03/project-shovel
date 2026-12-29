@@ -106,18 +106,23 @@ Both metadata paths share strict matching and bounded fields:
   current sort order. In HTTP
   mode Group matches use the same-origin `POST /api/v1/metadata/enrich` items
   mode without re-uploading the CSVs.
-* **Memory-only metadata.** Metadata and the per-watchlist lazy candidate
-  lookup cache are kept only in memory for the current request and the current
+* **Memory-only film details and bounded local metadata cache.** Picked-film
+  metadata (posters, director, tagline, synopsis) and the in-memory candidate
+  lookup cache are kept only in memory for the current request and current
   browser watchlist (cleared on file change/remove, session metadata disable,
-  unmount/Clear key, or token rejection). There is no server shared cache, database,
-  service-worker cache, or TMDb content storage, and titles/keys/tokens are
-  never logged. TMDb API requests and poster loads go from the visitor's browser
-  to TMDb/its CDN, exposing the visitor's IP address, the Bearer token (in the
-  header), and the queried titles/years or poster request to TMDb under its
-  privacy policy. TMDB API Terms prohibit caching TMDB content for longer than
-  six months; this project keeps no TMDb content cache.
-* **Owner-approved local browser storage (2026-12-27, WI-24/WI-25/WI-26).**
-  The UI governance prohibition on storage APIs is superseded only for two
+  unmount/Clear key, or token rejection). Runtime/Genres candidate lookup
+  results for the default BYOK Random Movie Picker may also be saved in the
+  owner-approved local-only browser record described below for up to six
+  months; there is no server shared cache, database, service-worker cache, or
+  other TMDb content storage, and titles/keys/tokens are never logged. TMDb API
+  requests and poster loads go from the visitor's browser to TMDb/its CDN,
+  exposing the visitor's IP address, the Bearer token (in the header), and the
+  queried titles/years or poster request to TMDb under its privacy policy. TMDB
+  API Terms prohibit caching TMDB content for longer than six months; the local
+  metadata cache expires after at most six months and can be cleared on demand.
+* **Owner-approved local browser storage (2026-12-27, WI-24/WI-25/WI-26;
+  amended 2026-12-29 by owner request for saved metadata caches).**
+  The UI governance prohibition on storage APIs is superseded only for three
   local-only `localStorage` records in `web/src/lib/core/browser-storage.ts`
   (the single UI-guard-allowlisted storage module): (1) the Random Movie
   Picker's latest uploaded watchlist (`project-shovel.watchlist-cache.v1`,
@@ -127,9 +132,19 @@ Both metadata paths share strict matching and bounded fields:
   (`project-shovel.tmdb-session.v1`, token/saved-at/request count) saved only
   after token validation, deleted automatically once six calendar months have
   passed (checked and deleted on read/update), by Clear key, on token
-  rejection, or when remember is unchecked while active. The Group Watchlist
-  Picker caches no files (multiple participants/labels; fairness). No TMDb
-  metadata is persisted. Request counting (WI-26) increments on every
+  rejection, or when remember is unchecked while active; (3) owner-approved
+  (2026-12-29) per-watchlist Random Movie Picker metadata caches
+  (`project-shovel.watchlist-metadata.v1`): matched `FilmMetadata` values and
+  unmatched/ambiguous/year-mismatch markers by film dedupe key (errors, tokens,
+  and CSV text never saved) in at most 10 caches, keyed by the normalized
+  Letterboxd username parsed from `letterboxd-<username>-YYYY-MM-DD-HH.MM.SS.csv`
+  filenames or a shared `default` slot for other names, with 2,000 entries per
+  cache and about 1.5 MB total limits (oldest-entry/cache eviction), six-calendar-month
+  expiry refreshed on update, corrupt/unknown-version/expired-entry pruning, a
+  visible **Clear saved metadata** control, and an optional **Also clear saved
+  watchlist metadata when I choose Clear key** checkbox. The Group
+  Watchlist Picker caches no files or metadata (multiple participants/labels;
+  fairness). Request counting (WI-26) increments on every
   outbound BYOK configuration/search/retry-without-year/details fetch via
   transport observers, is shown in the key panel, scoped to the token
   lifecycle, and saved only with a remembered token. Limit-warning basis
@@ -158,7 +173,9 @@ Both metadata paths share strict matching and bounded fields:
   autocomplete/spellcheck disabled, clears its draft on submit, never echoes or
   renders the token, and discloses that a script running on the page (for
   example via an XSS flaw) could read a token held in memory or in the optional
-  remembered browser-storage record; Clear key wipes both.
+  remembered browser-storage record; Clear key wipes the in-memory copy and
+  saved token, and the Random page option also deletes saved metadata caches
+  (Clear saved metadata deletes them at any time).
 * **Attribution and terms.** The UI shows the exact notice with the "TMDB"
   spelling: "This website uses TMDB and the TMDB APIs but is not endorsed,
   certified, or otherwise approved by TMDB." The local logo
@@ -184,16 +201,19 @@ Both metadata paths share strict matching and bounded fields:
   approved logo (replaced with exact official Alt short (blue) bytes after a
   prior modified copy was found), non-commercial restriction with a separate
   written agreement for commercial use, no derivatives or ML/AI use, no
-  sublicensing, prohibition on caching longer than six months (this project
-  keeps no TMDb content cache; the optional remembered visitor token expires
-  within six months), respect for HTTP 429 (upper range roughly 40
-  requests/second), `https://image.tmdb.org/t/p/` image URL construction, and
-  TMDb's collection of API usage/IP data under its privacy policy. Public TMDB
+  sublicensing, prohibition on caching longer than six months (the only TMDb
+  content cache is the owner-approved 2026-12-29 Random per-watchlist local
+  browser cache, which expires within six months and can be cleared on demand;
+  the optional remembered visitor token also expires within six months),
+  respect for HTTP 429 (upper range roughly 40 requests/second),
+  `https://image.tmdb.org/t/p/` image URL construction, and TMDb's collection of
+  API usage/IP data under its privacy policy. Public TMDB
   staff guidance (2026-07-21) confirms that monetizing an app requires a
   commercial agreement even when visitors supply their own BYOK keys; this
   remains subject to owner/legal confirmation. No material conflict with the
-  memory-only TMDb metadata handling or opt-in HTTP architecture was found;
-  owner ship-date re-confirmation remains WI-05. Rate-limiting and errors docs
+  bounded local metadata cache, memory-only HTTP handling, or opt-in HTTP
+  architecture was found; owner ship-date re-confirmation remains WI-05.
+  Rate-limiting and errors docs
   were re-checked on 2026-12-27 (see the local-browser-storage bullet above):
   no documented remaining-quota headers and an upper range of roughly 40
   requests/second that may change at any time.

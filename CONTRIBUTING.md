@@ -92,8 +92,10 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
   is `type="password"` with `autocomplete="off"`, `autocapitalize="off"`,
   `autocorrect="off"`, `spellcheck="false"`, clears its draft on submit, and
   never renders/logs the token (memory-only unless the visitor opts in to
-  remember it in the single local-only `browser-storage.ts` record for up to
-  six months). `web/src/lib/core/tmdb-byok.ts` is the
+  remember it in the local-only `browser-storage.ts` record for up to six
+  months; that module also holds the Random watchlist cache and the bounded
+  per-watchlist metadata caches described in `README.md` and `SECURITY.md`).
+  `web/src/lib/core/tmdb-byok.ts` is the
   only browser module allowed to call `https://api.themoviedb.org`; it accepts
   only the allowlisted `/3/configuration`, `/3/search/movie`, and
   `/3/movie/{id}` GET endpoints, sends `Authorization: Bearer` (never `api_key`),

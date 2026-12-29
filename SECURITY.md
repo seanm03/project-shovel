@@ -12,9 +12,9 @@ Include a description, reproduction steps, and any relevant browser details.
 
 The default deployment is a static, client-only site. It has no accounts and
 no server-side storage. The only browser storage is local to the site and
-limited to two optional records described below: the Random Movie Picker's
-latest uploaded watchlist and a visitor-opted-in remembered TMDB token with
-its request count.
+limited to the three records described below: the Random Movie Picker's
+latest uploaded watchlist, per-watchlist Runtime/Genres metadata caches, and a
+visitor-opted-in remembered TMDB token with its request count.
 
 * In the default `wasm` core mode, uploaded CSV files are read and processed in
   the browser and are never sent over the network. Without a visitor-supplied
@@ -78,9 +78,25 @@ Group Watchlist Picker key panel.
   latest uploaded CSV (filename, saved-at, raw text) in `localStorage` under
   `project-shovel.watchlist-cache.v1` so the watchlist reopens on the next
   visit. It is replaced by a newer upload and removed by **Remove file**. The
-  Group Watchlist Picker never caches files. Both local records are confined
-  to the single annotated storage module `web/src/lib/core/browser-storage.ts`
-  and are never synced, logged, or sent over the network.
+  Group Watchlist Picker never caches files.
+* **Random saved metadata caches (local-only).** The Random Movie Picker saves
+  Runtime/Genres candidate lookup results in `localStorage` under
+  `project-shovel.watchlist-metadata.v1`: matched `FilmMetadata` fields and
+  unmatched/ambiguous/year-mismatch markers keyed by film dedupe key, grouped
+  into at most 10 watchlist caches. A CSV named like the Letterboxd export
+  (`letterboxd-<username>-YYYY-MM-DD-HH.MM.SS.csv`) keys a separate cache per
+  normalized username; plain `watchlist.csv` and other names share one default
+  cache. Each cache and each entry expires six calendar months after its last
+  update, the serialized record is capped at about 1.5 MB with at most 2,000
+  entries per cache (oldest entries/caches evicted first), and quota failures
+  are non-blocking. Errors, tokens, and CSV text are never saved. **Clear saved
+  metadata** on the Random page deletes all saved metadata caches, and the
+  Random key panel offers **Also clear saved watchlist metadata when I choose
+  Clear key**. Corrupt, unknown-version, expired, and future-dated data is
+  pruned on read. The Group Watchlist Picker never stores metadata. All three
+  local records are confined to the single annotated storage module
+  `web/src/lib/core/browser-storage.ts` and are never synced, logged, or sent
+  over the network.
 * **Bearer-only, exact-origin transport.** The token is sent only as
   `Authorization: Bearer` to `https://api.themoviedb.org`; the legacy `api_key`
   query parameter is never used. Only the single allowlisted metadata module
@@ -95,17 +111,20 @@ Group Watchlist Picker key panel.
   4 seconds, and candidates at 250 (no request above 250). 401/403 clears the
   token; 429/timeout/5xx show explicit retry notices without automatic request
   storms.
-* **No metadata storage, no shared cache, no logging.** TMDb metadata is kept
-  only in memory for the active page/watchlist and cleared on file change,
-  Clear key, or unmount; no TMDb metadata is persisted. No database, server
-  cache, or service-worker cache is used, and the two local-only records above
-  store no TMDb content. The browser sends picked titles/years (1-10), up to
-  250 candidate titles/years after lazy Runtime/Genres use, and up to 250 Group
-  matched shared titles/years directly to TMDb; those requests and poster loads
-  expose the visitor's IP address, the token in the header, and the queried
-  titles/years or chosen poster to TMDb and its CDN. Project Shovel does not
-  log them. Caching TMDb content longer than six months is prohibited and this
-  project caches nothing.
+* **Memory-only film details, bounded local metadata cache, no shared cache, no logging.**
+  Picked-film metadata (posters, director, tagline, synopsis) and the in-memory
+  candidate cache stay in memory for the active page/watchlist and are cleared
+  on file change, Clear key, or unmount. Runtime/Genres candidate lookup
+  results for the Random Movie Picker are persisted only in the local-only
+  metadata record above, for up to six months; no database, server cache, or
+  service-worker cache is used, and no TMDb metadata is stored in HTTP mode.
+  The browser sends picked titles/years (1-10), up to 250 candidate titles/years
+  after lazy Runtime/Genres use, and up to 250 Group matched shared
+  titles/years directly to TMDb; those requests and poster loads expose the
+  visitor's IP address, the token in the header, and the queried titles/years
+  or chosen poster to TMDb and its CDN. Project Shovel does not log them.
+  Caching TMDb content longer than six months is prohibited and this project's
+  local metadata caches expire after at most six months.
 * **Untrusted metadata and poster URLs.** Titles, director, tagline, synopsis
   (`overview`), and genre names from TMDb remain untrusted escaped text nodes
   (`dir="auto"`, `overflow-wrap: anywhere`), never `{@html}`, inline
@@ -126,7 +145,9 @@ Group Watchlist Picker key panel.
   donations, paid features, or app sales) requires a prior written TMDB
   agreement or disabling TMDB metadata (both BYOK key panels and HTTP
   metadata). TMDB terms prohibit derivatives, ML/AI use, sublicensing, and
-  caching longer than six months (this project keeps no cache).
+  caching longer than six months; the only TMDb content cache is the optional
+  Random per-watchlist local metadata cache with a six-month expiry and clear
+  controls.
 
 ### Opt-in HTTP TMDB metadata threat model (operator-run API)
 
@@ -147,8 +168,10 @@ browser holds no TMDB token in this mode.
   carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and
   `Referrer-Policy: no-referrer`.
 * **Memory-only.** Metadata is deduplicated per request in memory only. There is
-  no shared server cache, database, or browser storage, and the browser clears
-  its in-memory metadata map on file change, file removal, or unmount.
+  no shared server cache, database, or browser storage in HTTP mode (the
+  default BYOK Random metadata cache is local-only and disabled here), and the
+  browser clears its in-memory metadata map on file change, file removal, or
+  unmount.
 * **Untrusted metadata text.** Titles, director, tagline, and genre names from
   TMDB are treated as untrusted: they are rendered as escaped text nodes with
   `dir="auto"` and `overflow-wrap: anywhere`, never via `{@html}`, inline

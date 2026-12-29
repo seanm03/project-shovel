@@ -19,8 +19,10 @@ images, or TMDB-derived corpus are bundled with this project. Users supply
 their own CSV export files; in the default static build uploads are processed
 locally in your browser and are never sent to third parties. The Random Movie
 Picker saves your latest uploaded watchlist in this browser's local storage
-until you upload a newer file or choose Remove file; nothing is synced or sent
-anywhere. The default static
+until you upload a newer file or choose Remove file, and saves Runtime/Genres
+candidate lookup results per watchlist for up to 6 months (clear them with Clear
+saved metadata or the Clear key option); nothing is synced or sent anywhere.
+The default static
 frontend self-hosts its fonts and assets with no third-party font, script, or
 CDN requests. Without a visitor-supplied TMDB token, the default static build
 makes no third-party requests.
@@ -44,7 +46,9 @@ Optional runtime TMDB lookups:
   (https://image.tmdb.org). A TMDb request counter and limit warning are shown
   in the key panel; the counter is saved only with a remembered token and
   cleared with it. Project Shovel provides no TMDB credential, proxy, Worker, or
-  shared cache; no TMDB data or posters are stored, cached, or rehosted.
+  shared cache; in the default BYOK build only the Random Movie Picker's bounded
+  per-watchlist Runtime/Genres candidate metadata cache is saved locally for up
+  to 6 months, and poster images are never stored or rehosted.
 * **Opt-in HTTP mode (operator-run API):** when an operator enables the
   server-side HTTP metadata service, selected film titles and years (including
   Group matched shared film items) are sent through the same-origin
@@ -93,10 +97,11 @@ HTTP `API_METADATA_ENABLED`).
   mislabeled as Primary short; replaced with exact official Alt short (blue)
   bytes on 2026-12-26), non-commercial use with a separate written agreement
   required for commercial use, no derivatives or ML/AI use, no caching beyond
-  six months (TMDB prohibits caching longer than six months; this project keeps
-  no TMDb content cache or storage, while an optionally remembered visitor
-  token and its request count are local-storage-only and expire within six
-  months), respect for HTTP 429 with
+  six months (TMDB prohibits caching longer than six months; the default BYOK
+  Random Movie Picker's optional per-watchlist local metadata cache expires
+  within six months, while an optionally remembered visitor token and its
+  request count are local-storage-only and expire within six months), respect
+  for HTTP 429 with
   roughly 40 requests/second upper range, image URLs under
   https://image.tmdb.org/t/p/, and TMDb API usage/IP data collection under its
   privacy policy. Explicit confirmations: no sublicensing of TMDB content, no
@@ -119,10 +124,12 @@ APIs only for non-commercial purposes under the TMDB API Terms of Use. Project
 Shovel does not sell, lease, or sublicense the TMDB APIs or TMDB Content, does
 not make derivatives of TMDB Content, and does not use TMDB Content in
 connection with, or for training or validating, any machine learning, LLM,
-chatbot, or AI application. TMDB metadata is memory-only (no TMDb content
-cache or persistence, within TMDB's six-month cache limit); an optional
-visitor-remembered token with its request count stays in local storage for at
-most six months, and the optional cached watchlist is user CSV data only. TMDB Content is attributed
+chatbot, or AI application. TMDB metadata stays in page memory except the
+default BYOK Random Movie Picker's bounded per-watchlist local metadata cache,
+which expires within TMDB's six-month cache limit and can be cleared on demand;
+an optional visitor-remembered token with its request count stays in local
+storage for at most six months, and the optional cached watchlist is user CSV
+data only. TMDB Content is attributed
 with the unmodified official TMDB logo and the notice: "This website uses TMDB
 and the TMDB APIs but is not endorsed, certified, or otherwise approved by
 TMDB." If Project Shovel ever generates revenue or is used commercially, TMDB
