@@ -606,7 +606,8 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     );
     await expect(page.locator('#metadata-enrich-notice')).toHaveCount(0);
     expect(mock.searchCalls()).toBeGreaterThanOrEqual(1);
-    expect(mock.searchCalls()).toBeLessThanOrEqual(261);
+    // Unmatched synthetic films retry once without the year (two searches each).
+    expect(mock.searchCalls()).toBeLessThanOrEqual(2 * 260 + 1);
     expect(mock.detailsCalls()).toBe(1);
     const matchedSearch = mock.requests.find(
       (request) => request.kind === 'search' && request.params.query === 'first light',
