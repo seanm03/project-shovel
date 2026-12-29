@@ -152,6 +152,42 @@ export function parseMetadataFilters(values: MetadataFilterValues): ParsedMetada
   };
 }
 
+export interface RuntimeGenreConstraint {
+  runtimeFrom: number | null;
+  runtimeTo: number | null;
+  genres: readonly number[];
+}
+
+/**
+ * Runtime/genre-only filter check for a single film's metadata. Mirrors
+ * `FilterSpec::matches_with_metadata` in `crates/core/src/filters.rs`: missing
+ * runtime or genre metadata is excluded while that constraint is active.
+ */
+export function metadataMatchesRuntimeGenres(
+  metadata: FilmMetadata | null | undefined,
+  constraint: RuntimeGenreConstraint,
+): boolean {
+  if (constraint.runtimeFrom !== null || constraint.runtimeTo !== null) {
+    const runtime = metadata?.runtime_minutes;
+    if (runtime === null || runtime === undefined) {
+      return false;
+    }
+    if (constraint.runtimeFrom !== null && runtime < constraint.runtimeFrom) {
+      return false;
+    }
+    if (constraint.runtimeTo !== null && runtime > constraint.runtimeTo) {
+      return false;
+    }
+  }
+  if (constraint.genres.length > 0) {
+    const genres = metadata?.genres;
+    if (!genres || !genres.some((genre) => constraint.genres.includes(genre.id))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function genreSummary(genres: readonly number[]): string {
   if (genres.length === 0) {
     return 'All genres';

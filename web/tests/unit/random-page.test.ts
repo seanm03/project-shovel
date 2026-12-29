@@ -389,8 +389,9 @@ describe('RandomPage', () => {
     await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '1');
     await fireEvent.click(pickButton());
     await waitFor(() => {
-      expect(container.textContent).toContain('1 of 2 matching films');
+      expect(container.querySelector('.result-card')).not.toBeNull();
     });
+    expect(container.querySelector('.result-card__meta')).toBeNull();
     const heading = container.querySelector<HTMLElement>('#result-heading-0');
     expect(heading?.textContent).toMatch(/Third Coast|Fourth Estate/);
   });

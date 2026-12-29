@@ -30,7 +30,7 @@
     onclearMetadataSelection?: () => void;
     metadataComplete?: boolean;
     metadataMatchSummary?: MetadataEnrichSummary | null;
-    metadataMatchLabel?: 'candidate' | 'matched';
+    metadataMatchLabel?: 'candidate' | 'matched' | 'checked candidate';
     metadataMatchTotal?: number;
     fallbackUnavailableNotice?: string | null;
     filterErrors?: SummaryError[];

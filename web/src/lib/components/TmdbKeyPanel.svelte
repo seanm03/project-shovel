@@ -227,10 +227,11 @@
       Project Shovel does not log these requests or store their contents.
     {:else}
       the titles and years of your 1–10 picks are sent to TMDB after you pick, and when you pick with
-      Runtime or Genres selected, up to {maxFilms} candidate film titles and years are sent. If more
-      than {maxFilms} candidates match, no request is sent until you narrow your filters. Poster images
-      load from the TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel
-      does not log these requests or store their contents.
+      Runtime or Genres selected, candidate film titles and years are checked in random order until
+      enough matches are found (up to {maxFilms} candidates). If more than {maxFilms} candidates
+      match, no request is sent until you narrow your filters. Poster images load from the TMDB CDN
+      (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not log these
+      requests or store their contents.
     {/if}
   </p>
 </section>

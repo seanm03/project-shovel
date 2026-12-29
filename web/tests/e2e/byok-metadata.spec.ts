@@ -71,6 +71,12 @@ async function openFilters(page: Page): Promise<void> {
   await expect(page.locator('#runtime-min')).toBeVisible();
 }
 
+async function disableShuffleRandomness(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Math.random = () => 0;
+  });
+}
+
 async function expectNoTokenPersistence(page: Page, token: string): Promise<void> {
   const state = await page.evaluate((needle) => {
     const input = document.querySelector<HTMLInputElement>('#tmdb-key-input');
@@ -298,9 +304,10 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expectNoCspViolations(page);
   });
 
-  test('Runtime and Genres stay lazy until first use, enrich at most 250 candidates, and filter results with progress feedback', async ({
+  test('Runtime and Genres check candidates lazily during Pick, stop once enough match, and cache checked lookups', async ({
     page,
   }) => {
+    await disableShuffleRandomness(page);
     const mock = await createTmdbMock(page);
     await installCspMonitor(page);
     const monitor = monitorNetwork(page);
@@ -312,6 +319,9 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#metadata-filter-disclosure')).toContainText('250');
     await expect(page.locator('#metadata-filter-disclosure')).toContainText(
       'directly from your browser',
+    );
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText(
+      'cached in memory for this watchlist',
     );
     await expect(page.locator('#metadata-results-disclosure')).toContainText(
       'does not log these requests or store their contents',
@@ -338,14 +348,48 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#pick-button')).toBeEnabled();
     await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(
-      'Matched 4 of 4 candidate films',
+      'Matched 1 of 1 checked candidate films',
     );
     await expect(page.locator('#metadata-match-summary')).toContainText('errors 0');
-    await expect(page.locator('#filter-match-count')).toContainText(
-      '3 of 5 film(s) match your filters.',
-    );
-    await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('.result-card')).toHaveCount(1);
+    await expect(page.locator('#result-heading-0')).toContainText('Second Wind');
+    expect(mock.searchCalls()).toBe(1);
+    expect(mock.detailsCalls()).toBe(1);
+    expect(
+      mock.requests.filter((request) => request.kind === 'search')[0]?.params.query,
+    ).toBe('second wind');
+
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '4 of 5 film(s) match your filters.',
+    );
+    await page.locator('#genres-trigger').click();
+    await page.locator('#genre-28').check();
+    await expect(page.locator('#genres-trigger')).toContainText('1 genre selected');
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '4 of 5 film(s) match your filters.',
+    );
+    expect(mock.searchCalls()).toBe(1);
+    expect(mock.detailsCalls()).toBe(1);
+
+    // Runtime >= 95 with Action (28) matches only First Light; finding it needs every candidate.
+    await page.locator('#pick-button').click();
+    await expect(page.locator('.result-card')).toHaveCount(1);
+    await expect(page.locator('#result-heading-0')).toContainText('First Light');
+    await expect(page.locator('#metadata-match-summary')).toContainText(
+      'Matched 4 of 4 checked candidate films',
+    );
+    await expect(page.locator('#filter-match-count')).toContainText(
+      '1 of 5 film(s) match your filters.',
+    );
+    await expect(page.locator('.result-card__director')).toContainText(FIRST_DIRECTOR);
+    await expect(page.locator('.result-card__tagline')).toContainText('First tagline.');
+    await expect(page.locator('.result-card__overview')).toContainText('Synopsis:');
+    await expect(page.locator('.result-card__overview')).toContainText('First synopsis.');
+    await expect(page.locator('.result-card img.film-poster__image')).toHaveAttribute(
+      'src',
+      FIRST_POSTER,
+    );
     const searchQueries = mock.requests
       .filter((request) => request.kind === 'search')
       .map((request) => request.params.query)
@@ -358,29 +402,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
         .filter((request) => request.kind === 'details')
         .every((request) => !request.url.includes('/movie/105?')),
     ).toBe(true);
-
-    await page.locator('#genres-trigger').click();
-    await page.locator('#genre-28').check();
-    await expect(page.locator('#genres-trigger')).toContainText('1 genre selected');
-    await expect(page.locator('#filter-match-count')).toContainText(
-      '1 of 5 film(s) match your filters.',
-    );
-    expect(mock.searchCalls()).toBe(4);
-    expect(mock.detailsCalls()).toBe(4);
-
-    await page.locator('#pick-button').click();
-    await expect(page.locator('.result-card')).toHaveCount(1);
-    await expect(page.locator('#result-heading-0')).toContainText('First Light');
-    await expect(page.locator('.result-card__director')).toContainText(FIRST_DIRECTOR);
-    await expect(page.locator('.result-card__tagline')).toContainText('First tagline.');
-    await expect(page.locator('.result-card__overview')).toContainText('Synopsis:');
-    await expect(page.locator('.result-card__overview')).toContainText('First synopsis.');
-    await expect(page.locator('.result-card img.film-poster__image')).toHaveAttribute(
-      'src',
-      FIRST_POSTER,
-    );
-    expect(mock.searchCalls()).toBe(4);
-    expect(mock.detailsCalls()).toBe(4);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
     await expectSingleStatusRegion(page);
     await expectNoErrorEcho(page);
     mock.expectClean();
@@ -798,7 +820,9 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await enterActiveToken(page);
     await uploadValidSmall(page);
     await openFilters(page);
-    await page.locator('#runtime-min').fill('1');
+    await page.locator('#sample-count').fill('2');
+    await page.locator('#genres-trigger').click();
+    await page.locator('#genre-28').check();
     await page.waitForTimeout(300);
     expect(mock.searchCalls()).toBe(0);
     expect(mock.detailsCalls()).toBe(0);
@@ -812,21 +836,19 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#metadata-enrich-progress')).toHaveCount(0);
     await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeEnabled();
-    await expect(page.locator('#runtime-min')).toHaveValue('1');
     await expect(page.locator('#genres-trigger')).toBeEnabled();
+    await expect(page.locator('#genre-28')).toBeChecked();
     await expect(page.locator('.result-card')).toHaveCount(0);
-    expect(mock.searchCalls()).toBe(5);
-    expect(mock.detailsCalls()).toBe(5);
+    expect(mock.searchCalls()).toBeGreaterThan(0);
+    expect(mock.detailsCalls()).toBeGreaterThan(0);
 
     failing.status = 'matched';
     await page.locator('#metadata-enrich-retry').click();
-    await expect(page.locator('#metadata-match-summary')).toContainText(
-      'Matched 5 of 5 candidate films',
-    );
+    await expect(page.locator('.result-card')).toHaveCount(2);
+    await expect(page.locator('#metadata-match-summary')).toContainText('checked candidate films');
+    await expect(page.locator('#metadata-match-summary')).toContainText('errors 0');
     await expect(candidateNotice).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeEnabled();
-    expect(mock.searchCalls()).toBe(10);
-    expect(mock.detailsCalls()).toBe(10);
     await expect(page.locator('#metadata-enrich-retry')).toHaveCount(0);
 
     await page.locator('#tmdb-key-clear').click();
@@ -861,7 +883,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     mock.expectClean();
   });
 
-  test('cancelling candidate enrichment mid-run shows Retry, clears selections, and resumes to completion', async ({
+  test('cancelling candidate enrichment mid-run shows Retry, keeps selections, and retries the pick', async ({
     page,
   }) => {
     const mock = await createTmdbMock(page);
@@ -914,15 +936,16 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
 
     await page.locator('#metadata-enrich-retry').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(
-      'Matched 5 of 5 candidate films',
+      'Matched 1 of 1 checked candidate films',
     );
+    await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#metadata-enrich-notice')).toHaveCount(0);
     await expect(page.locator('#metadata-enrich-progress')).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#metadata-enrich-cancel')).toHaveCount(0);
     await page.locator('#runtime-min').fill('95');
     await expect(page.locator('#filter-match-count')).toContainText(
-      '4 of 5 film(s) match your filters.',
+      '5 of 5 film(s) match your filters.',
     );
     mock.expectClean();
     expect(thirdPartyRequests(monitor, new URL(page.url()).origin, [TMDB_API_ORIGIN])).toEqual([]);
@@ -934,6 +957,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
   test('CSV-native filter changes drop in-flight enrichment without locking controls and re-enrich on the next Pick', async ({
     page,
   }) => {
+    await disableShuffleRandomness(page);
     const mock = await createTmdbMock(page);
     await installCspMonitor(page);
     await page.goto('random/');
@@ -953,7 +977,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       expect(mock.searchCalls()).toBe(0);
       await page.locator('#pick-button').click();
       await expect(page.locator('#metadata-enrich-progress')).toBeVisible();
-      await expect.poll(() => mock.searchCalls()).toBe(5);
+      await expect.poll(() => mock.searchCalls()).toBe(1);
       await expect(page.locator('#runtime-min')).toHaveValue('1');
 
       const beforeYearChange = mock.requests.length;
@@ -968,21 +992,20 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
         '2 of 5 film(s) match your filters.',
       );
       expect(mock.requests.length).toBe(beforeYearChange);
-      expect(mock.searchCalls()).toBe(5);
+      expect(mock.searchCalls()).toBe(1);
 
       await page.locator('#pick-button').click();
       await expect(page.locator('#metadata-match-summary')).toContainText(
-        'Matched 2 of 2 candidate films',
+        'Matched 1 of 1 checked candidate films',
       );
       await expect(page.locator('#runtime-min')).toHaveValue('1');
       await expect(page.locator('#runtime-min')).toBeEnabled();
       const newQueries = mock.requests
         .slice(beforeYearChange)
         .filter((request) => request.kind === 'search')
-        .map((request) => request.params.query)
-        .sort();
-      expect(newQueries).toEqual(['fourth estate', 'third coast']);
-      expect(mock.searchCalls()).toBe(7);
+        .map((request) => request.params.query);
+      expect(newQueries).toEqual(['fourth estate']);
+      expect(mock.searchCalls()).toBe(2);
 
       const beforeSecondChange = mock.requests.length;
       await page.locator('#year-to').fill('2003');
@@ -995,17 +1018,17 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       );
       await page.locator('#pick-button').click();
       await expect(page.locator('#metadata-match-summary')).toContainText(
-        'Matched 1 of 1 candidate films',
+        'Matched 1 of 1 checked candidate films',
       );
       const secondQueries = mock.requests
         .slice(beforeSecondChange)
         .filter((request) => request.kind === 'search')
         .map((request) => request.params.query);
       expect(secondQueries).toEqual(['third coast']);
-      expect(mock.searchCalls()).toBe(8);
+      expect(mock.searchCalls()).toBe(3);
       await page.waitForTimeout(250);
       await expect(page.locator('#metadata-match-summary')).toContainText(
-        'Matched 1 of 1 candidate films',
+        'Matched 1 of 1 checked candidate films',
       );
     } finally {
       release();
@@ -1423,7 +1446,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await page.locator('#runtime-min').fill('1');
     await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(
-      'Matched 5 of 5 candidate films',
+      'Matched 1 of 1 checked candidate films',
     );
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expectAxeClean(page);
@@ -1488,7 +1511,7 @@ test.describe('Poster fallback, XSS, accessibility, and privacy for TMDB BYOK', 
     await page.locator('#runtime-min').fill('1');
     await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(
-      'Matched 5 of 5 candidate films',
+      'Matched 1 of 1 checked candidate films',
     );
     await expect(page.locator('#tmdb-key-input')).toHaveValue('');
     await expectNoTokenPersistence(page, FAKE_TMDB_TOKEN);

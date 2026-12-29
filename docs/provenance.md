@@ -76,9 +76,10 @@ Both metadata paths share strict matching and bounded fields:
 * **Live lookup only.** BYOK calls TMDb directly with the visitor's token;
   HTTP mode calls only the same-origin `POST /api/v1/metadata/enrich` and the
   operator-run API process calls TMDb. In BYOK, picks automatically send only
-  the 1-10 picked titles/years; Runtime/Genres send up to 250 candidate
-  titles/years after CSV-native filters when you press Pick for me (above 250,
-  no request is sent); and
+  the 1-10 picked titles/years; Runtime/Genres check candidate titles/years in
+  random order when you press Pick for me and stop once enough matches are
+  found (after CSV-native filters, up to 250 candidates; above 250, no request
+  is sent), keeping checked lookups in memory for the loaded watchlist; and
   Group comparisons automatically send up to 250 matched shared titles/years
   (above 250, no request is sent). Matching
   is shared in `crates/core` (strict exact normalized title plus exact release
@@ -105,9 +106,10 @@ Both metadata paths share strict matching and bounded fields:
   current sort order. In HTTP
   mode Group matches use the same-origin `POST /api/v1/metadata/enrich` items
   mode without re-uploading the CSVs.
-* **Memory-only metadata.** Metadata is kept only in memory for the current
-  request and the current browser watchlist (cleared on file
-  change/remove/unmount/Clear key). There is no server shared cache, database,
+* **Memory-only metadata.** Metadata and the per-watchlist lazy candidate
+  lookup cache are kept only in memory for the current request and the current
+  browser watchlist (cleared on file change/remove, session metadata disable,
+  unmount/Clear key, or token rejection). There is no server shared cache, database,
   service-worker cache, or TMDb content storage, and titles/keys/tokens are
   never logged. TMDb API requests and poster loads go from the visitor's browser
   to TMDb/its CDN, exposing the visitor's IP address, the Bearer token (in the

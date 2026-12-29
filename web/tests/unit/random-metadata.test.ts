@@ -397,6 +397,7 @@ function delay(ms: number) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -800,7 +801,8 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(fetchMock.calls.every((call) => call.url === TMDB_CONFIGURATION_URL)).toBe(true);
   });
 
-  it('defers candidate metadata until Pick, then loads and filters with Runtime/Genres', async () => {
+  it('checks candidates lazily during Pick and only exhausts when the filters need every candidate', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({ entries: allEntries() });
     vi.stubGlobal('fetch', fetchMock.fetchImpl);
@@ -826,11 +828,18 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await fireEvent.click(pickButton());
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 4 of 4 candidate films/,
+        /Matched 1 of 1 checked candidate films/,
       );
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
     });
     expect(client.candidateCalls[0]).toEqual({ year_from: 2000, year_to: 2004 });
-    expect(fetchMock.calls.length).toBeGreaterThan(callsAfterKey);
+    // One search and one details lookup for the first matching candidate only.
+    expect(fetchMock.calls).toHaveLength(callsAfterKey + 2);
+    expect(
+      fetchMock.calls
+        .filter((call) => call.url.startsWith(SEARCH_PREFIX))
+        .map((call) => new URL(call.url).searchParams.get('query')),
+    ).toEqual(['Second Wind']);
     expect(container.querySelector('#metadata-match-summary')?.getAttribute('role')).toBeNull();
     expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
     await waitFor(() => {
@@ -855,25 +864,39 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await setInputValue(byId<HTMLInputElement>(container, 'runtime-max'), '120');
     await fireEvent.click(byId<HTMLInputElement>(container, 'genre-28'));
     await waitFor(() => {
+      expect(container.querySelector('#filter-match-count')?.textContent).toContain('4 of 5');
+    });
+    const partialCount = client.countCalls[client.countCalls.length - 1];
+    expect(partialCount.filters).toEqual({ year_from: 2000, year_to: 2004 });
+    expect(partialCount.metadata).toBeUndefined();
+
+    await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '2');
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('.error-summary')?.textContent).toContain(
+        'Only 1 matching film(s) are available, but 2 were requested.',
+      );
+    });
+    await waitFor(() => {
       expect(container.querySelector('#filter-match-count')?.textContent).toContain('1 of 5');
     });
-    const lastCount = client.countCalls[client.countCalls.length - 1];
-    expect(lastCount.filters).toEqual({
+    const fullCount = client.countCalls[client.countCalls.length - 1];
+    expect(fullCount.filters).toEqual({
       year_from: 2000,
       year_to: 2004,
       runtime_from: 95,
       runtime_to: 120,
       genres: [28],
     });
-    expect(Object.keys(lastCount.metadata ?? {})).toHaveLength(4);
-    expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+    expect(Object.keys(fullCount.metadata ?? {})).toHaveLength(4);
 
-    const picksBefore = client.pickCalls.length;
+    await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '1');
+    const callsBeforeCachedPick = fetchMock.calls.length;
     await fireEvent.click(pickButton());
     await waitFor(() => {
-      expect(client.pickCalls.length).toBeGreaterThan(picksBefore);
       expect(container.querySelector('#result-heading-0')?.textContent).toContain('First Light');
     });
+    expect(fetchMock.calls).toHaveLength(callsBeforeCachedPick);
     const lastPick = client.pickCalls[client.pickCalls.length - 1];
     expect(lastPick.options.filters).toEqual({
       year_from: 2000,
@@ -888,6 +911,131 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       );
       expect(container.querySelector('.results img')).not.toBeNull();
     });
+  });
+
+  it('checks only the films needed to fill the requested sample and reports early-stop scope', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const entries: Record<string, ByokEntry> = {};
+    for (let index = 0; index < 30; index += 1) {
+      entries[`Synthetic Film ${index}`] = {
+        status: 'matched',
+        metadata: makeMetadata({
+          tmdb_id: 100 + index,
+          runtime_minutes: 100,
+          genres: [{ id: 28, name: 'Action' }],
+        }),
+      };
+    }
+    const fetchMock = createByokFetch({ entries });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [
+      makeFile('watchlist.csv', new TextEncoder().encode(generateCsv(30))),
+    ]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 30 film(s)');
+    });
+    await openFilters(container);
+    await activateByokKey(container);
+    expect(fetchMock.calls).toHaveLength(1);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'sample-count'), '4');
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await delay(200);
+    expect(fetchMock.calls).toHaveLength(1);
+
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelectorAll('.result-card')).toHaveLength(4);
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 4 of 4 checked candidate films/,
+      );
+    });
+    expect(client.candidateCalls).toHaveLength(1);
+    expect(fetchMock.calls).toHaveLength(9);
+    expect(fetchMock.calls.filter((call) => call.url.startsWith(SEARCH_PREFIX))).toHaveLength(4);
+    expect(fetchMock.calls.filter((call) => call.url.startsWith(DETAILS_PREFIX))).toHaveLength(4);
+    expect(screen.getByRole('status').textContent).toContain(
+      'Picked 4 film(s) matching your Runtime/Genres filters (checked 4 of 30 candidate films).',
+    );
+    expect(container.querySelector('.result-card__meta')).toBeNull();
+  });
+
+  it('reuses cached lookups for this watchlist and clears them when a new watchlist is loaded', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: allEntries() });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await loadSmall(input(), container);
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await delay(200);
+
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 1 of 1 checked candidate films/,
+      );
+    });
+    const callsAfterFirstPick = fetchMock.calls.length;
+    expect(callsAfterFirstPick).toBe(3);
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+    });
+
+    const picksBeforeRoll = client.pickCalls.length;
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'roll-again-button'));
+    await waitFor(() => {
+      expect(client.pickCalls.length).toBeGreaterThan(picksBeforeRoll);
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
+    });
+    await delay(50);
+    expect(fetchMock.calls).toHaveLength(callsAfterFirstPick);
+
+    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2002');
+    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2002');
+    await waitFor(() => {
+      expect(container.querySelector('#filter-match-count')?.textContent).toContain('1 of 5');
+    });
+    const picksBeforeYearPick = client.pickCalls.length;
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(client.pickCalls.length).toBeGreaterThan(picksBeforeYearPick);
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
+    });
+    await waitFor(() => {
+      expect(byId<HTMLButtonElement>(container, 'pick-button').disabled).toBe(false);
+    });
+    await delay(50);
+    expect(fetchMock.calls).toHaveLength(callsAfterFirstPick);
+
+    const callsBeforeNewFile = fetchMock.calls.length;
+    const replacement = new TextEncoder().encode(
+      'Date,Name,Year,Letterboxd URI\n2024-01-06,Second Wind,2002,https://boxd.it/bb02\n',
+    );
+    await selectFiles(input(), [makeFile('new-watchlist.csv', replacement)]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 1 film(s)');
+    });
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await delay(200);
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 1 of 1 checked candidate films/,
+      );
+    });
+    const newFileSearches = fetchMock.calls
+      .slice(callsBeforeNewFile)
+      .filter((call) => call.url.startsWith(SEARCH_PREFIX))
+      .map((call) => new URL(call.url).searchParams.get('query'));
+    expect(newFileSearches).toEqual(['Second Wind']);
   });
 
   it('never sends candidate requests until Pick, even after clearing Runtime/Genres or editing years', async () => {
@@ -1041,7 +1189,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await fireEvent.click(pickButton());
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 3 of 3 candidate films/,
+        /Matched 1 of 1 checked candidate films/,
       );
     });
     expect(client.candidateCalls[client.candidateCalls.length - 1]).toEqual({
@@ -1069,7 +1217,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await fireEvent.click(pickButton());
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toContain(
-        'Matched 0 of 0 candidate films',
+        'Matched 0 of 0 checked candidate films',
       );
     });
     expect(client.candidateCalls.at(-1)).toEqual({ year_from: 2000, year_to: 2000 });
@@ -1097,13 +1245,14 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       expect(
         container.querySelector('#metadata-match-summary')?.textContent?.replace(/\s+/g, ' '),
       ).toMatch(
-        /Matched 0 of 5 candidate films; ambiguous 0, year mismatch 0, unmatched 5, errors 0/,
+        /Matched 0 of 5 checked candidate films; ambiguous 0, year mismatch 0, unmatched 5, errors 0/,
       );
     });
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
-    expect(fetchMock.calls).toHaveLength(6);
-    expect(fetchMock.calls.filter((call) => call.url.startsWith(SEARCH_PREFIX))).toHaveLength(5);
+    expect(
+      fetchMock.calls.filter((call) => call.url.startsWith(SEARCH_PREFIX)).length,
+    ).toBeGreaterThanOrEqual(5);
     expect(fetchMock.calls.filter((call) => call.url.startsWith(DETAILS_PREFIX))).toHaveLength(0);
   });
 
@@ -1188,6 +1337,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
   });
 
   it('cancels and retries candidate enrichment on the same candidate set', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     let held = false;
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({
@@ -1223,14 +1373,16 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 5 of 5 candidate films/,
+        /Matched 1 of 1 checked candidate films/,
       );
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
     });
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
   });
 
   it('preserves Runtime/Genres selections across CSV-native filter changes and enriches on Pick', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const client = new RecordingByokClient();
     const fetchMock = createByokFetch({ entries: allEntries() });
     vi.stubGlobal('fetch', fetchMock.fetchImpl);
@@ -1255,8 +1407,9 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await fireEvent.click(pickButton());
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 4 of 4 candidate films/,
+        /Matched 1 of 1 checked candidate films/,
       );
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Second Wind');
     });
     expect(client.candidateCalls[client.candidateCalls.length - 1]).toEqual({
       year_from: 2001,
@@ -1311,7 +1464,8 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(container.textContent).not.toContain(TOKEN);
   });
 
-  it('treats per-item details errors as partial and retries the failed chunk', async () => {
+  it('treats per-item details errors as partial and retries only the failed lookup', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const client = new RecordingByokClient();
     const detailErrorIds = new Set([5]);
     const fetchMock = createByokFetch({
@@ -1323,7 +1477,8 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     await loadSmall(input(), container);
     await openFilters(container);
     await activateByokKey(container);
-    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'genres-trigger'));
+    await fireEvent.click(byId<HTMLInputElement>(container, 'genre-878'));
     await delay(200);
     expect(fetchMock.calls).toHaveLength(1);
     await fireEvent.click(pickButton());
@@ -1333,15 +1488,24 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       );
     });
     expect(byId<HTMLButtonElement>(container, 'genres-trigger').disabled).toBe(false);
-    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    expect(byId<HTMLInputElement>(container, 'genre-878').matches(':disabled')).toBe(false);
     expect(container.querySelector('.error-summary')).toBeNull();
     detailErrorIds.clear();
+    const searchCallsBeforeRetry = fetchMock.calls.filter((call) =>
+      call.url.startsWith(SEARCH_PREFIX),
+    ).length;
     await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
     await waitFor(() => {
       expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 5 of 5 candidate films/,
+        /Matched 5 of 5 checked candidate films/,
       );
+      expect(container.querySelector('#result-heading-0')?.textContent).toContain('Fifth Element');
     });
+    const retrySearches = fetchMock.calls
+      .filter((call) => call.url.startsWith(SEARCH_PREFIX))
+      .slice(searchCallsBeforeRetry)
+      .map((call) => new URL(call.url).searchParams.get('query'));
+    expect(retrySearches).toEqual(['Fifth Element']);
   });
 });
 
@@ -2308,7 +2472,7 @@ describe('RandomPage status-region and metadata-error recovery regressions', () 
     await waitFor(() => {
       expect(
         container.querySelector('#metadata-match-summary')?.textContent?.replace(/\s+/g, ' '),
-      ).toMatch(/Matched 0 of 5 candidate films/);
+      ).toMatch(/Matched 0 of 5 checked candidate films/);
     });
     expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
     const candidateCallsAfterZero = client.candidateCalls.length;

@@ -760,14 +760,6 @@ details[open] > :not(summary) + :not(summary) {
   font-style: italic;
 }
 
-.result-card__meta {
-  margin: var(--space-3) 0 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--color-text-muted);
-  overflow-wrap: anywhere;
-}
-
 @media (min-width: 768px) {
   .ps-result-grid:not([data-result-count='1']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

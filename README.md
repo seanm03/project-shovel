@@ -91,16 +91,21 @@ v3 API Key is rejected); see
   on matches; unmatched films, invalid posters, and failed image loads keep the
   deterministic typographic `FilmPoster`. The synopsis reuses the existing
   movie details response, so no extra TMDb request is made.
-* **Deferred Runtime/Genres enrichment.** Runtime and genre controls stay
+* **Lazy Runtime/Genres enrichment during Pick.** Runtime and genre controls stay
   disabled until a token is active, but changing them makes no TMDb request and
   never locks the controls. Pressing **Pick for me** lists CSV candidates locally
-  after your CSV-native filters (such as year), then sends up to 250 candidate
-  titles and years from your browser directly to TMDb in batches of up to 25 (at
-  most 4 concurrent requests, 4-second timeout each). If more than 250 candidates
-  match, no TMDb request is sent and the UI asks you to narrow filters while
-  keeping the controls editable. Changing CSV filters clears stale candidate
-  metadata without fetching; cancellation and retry remain available, and picks
-  and export still work without metadata.
+  after your CSV-native filters (such as year, up to 250 candidates), then checks
+  candidate titles and years directly against TMDb in random order and stops as
+  soon as enough matching films are found for your requested sample count (with
+  a small bounded prefetch when matches are sparse, at most 4 concurrent
+  requests and a 4-second timeout each). Checked lookups stay cached in memory
+  for the loaded watchlist, so **Roll again**, filter edits, or another Pick
+  reuse them without new requests. Loading a different watchlist, removing the
+  file, clearing the token, turning metadata off for the session, or leaving the
+  page clears that cache. If more than 250 candidates match, no TMDb request is
+  sent and the UI asks you to narrow filters while keeping the controls
+  editable. Cancellation and retry remain available, and picks and export still
+  work without metadata.
 * **Group shared-film enrichment.** On the Group Watchlist Picker, a comparison
   with an active token - or an active token entered after comparing -
   automatically sends only the titles and years of matched shared films (up to
@@ -121,9 +126,11 @@ v3 API Key is rejected); see
   selections after a metadata error can be cleared with **Clear runtime and
   genre filters**. The CSV export reflects the filtered rows in the current sort
   order.
-* **Memory-only metadata and no logging.** Metadata lives only in memory for
-  the current page/watchlist and is cleared on file change, Clear key, or
-  unmount; no TMDb metadata is persisted. There is no shared cache or database,
+* **Memory-only metadata and no logging.** Metadata and the per-watchlist
+  lazy-lookup cache live only in memory for the current page/watchlist and are
+  cleared on file change or remove, Clear key, disabling metadata for the
+  session, or unmount; no TMDb metadata is persisted. There is no shared cache
+  or database,
   and Project Shovel does not log your token, titles, years, or requests. The
   optional remembered token and its request count are removed after 6 months or
   by Clear key; the optional cached watchlist is local to this browser and is

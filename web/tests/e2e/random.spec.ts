@@ -26,7 +26,7 @@ test.describe('Random picker', () => {
     await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#result-heading-0')).toBeFocused();
-    await expect(page.getByText(/1 of 5 matching films/)).toBeVisible();
+    await expect(page.locator('.result-card__meta')).toHaveCount(0);
     await expect(page.getByRole('status')).toHaveText('Picked 1 film(s) from 5 matching film(s).');
 
     const firstTitle = await page.locator('#result-heading-0').textContent();
