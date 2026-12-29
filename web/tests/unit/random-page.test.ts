@@ -439,13 +439,15 @@ describe('RandomPage', () => {
     await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2003');
     await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2004');
     const known = byId<HTMLInputElement>(container, 'require-known-year');
+    expect(known.checked).toBe(true);
     await fireEvent.click(known);
+    expect(known.checked).toBe(false);
     expect(reset.disabled).toBe(false);
 
     await fireEvent.click(reset);
     expect(byId<HTMLInputElement>(container, 'year-from').value).toBe('');
     expect(byId<HTMLInputElement>(container, 'year-to').value).toBe('');
-    expect(known.checked).toBe(false);
+    expect(known.checked).toBe(true);
     expect(reset.disabled).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Filters cleared.');
   });
@@ -629,6 +631,7 @@ describe('RandomPage', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('Found 3 film(s)');
     });
+    await fireEvent.click(byId<HTMLInputElement>(container, 'require-known-year'));
     await setInputValue(sampleInput(), '3');
     await fireEvent.click(pickButton());
     await waitFor(() => {

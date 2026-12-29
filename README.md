@@ -91,14 +91,16 @@ v3 API Key is rejected); see
   on matches; unmatched films, invalid posters, and failed image loads keep the
   deterministic typographic `FilmPoster`. The synopsis reuses the existing
   movie details response, so no extra TMDb request is made.
-* **Lazy Runtime/Genres enrichment.** Runtime and genre controls stay disabled
-  until a token is active. The first valid Runtime or Genres change lists CSV
-  candidates locally after your CSV-native filters (such as year), then sends
-  up to 250 candidate titles and years from your browser directly to TMDb in
-  batches of up to 25 (at most 4 concurrent requests, 4-second timeout each).
-  If more than 250 candidates match, no TMDb request is sent and the UI asks you
-  to narrow filters. Cancellation, retry, and CSV-filter changes clear or resume
-  candidate metadata safely; picks and export still work without metadata.
+* **Deferred Runtime/Genres enrichment.** Runtime and genre controls stay
+  disabled until a token is active, but changing them makes no TMDb request and
+  never locks the controls. Pressing **Pick for me** lists CSV candidates locally
+  after your CSV-native filters (such as year), then sends up to 250 candidate
+  titles and years from your browser directly to TMDb in batches of up to 25 (at
+  most 4 concurrent requests, 4-second timeout each). If more than 250 candidates
+  match, no TMDb request is sent and the UI asks you to narrow filters while
+  keeping the controls editable. Changing CSV filters clears stale candidate
+  metadata without fetching; cancellation and retry remain available, and picks
+  and export still work without metadata.
 * **Group shared-film enrichment.** On the Group Watchlist Picker, a comparison
   with an active token - or an active token entered after comparing -
   automatically sends only the titles and years of matched shared films (up to
@@ -162,8 +164,8 @@ v3 API Key is rejected); see
   `API_METADATA_ENABLED` and configures a server-side TMDB credential): the
   UI uses the same automatic behavior, without a key panel. Picked films'
   titles/years are sent through the same-origin `POST /api/v1/metadata/enrich`
-  to TMDb; Runtime/Genres lazily enrich up to 250 candidates, and Group matches
-  use the endpoint's bounded items mode. Group year and runtime/genre filters
+  to TMDb; Runtime/Genres enrich up to 250 candidates when you press Pick for me,
+  and Group matches use the endpoint's bounded items mode. Group year and runtime/genre filters
   are applied client-side over the returned matched-film metadata with no API
   contract change and no extra requests. The browser holds no TMDB token in HTTP mode, and calls remain
   same-origin (the shipped CSP permits the extra TMDb API origin only for the

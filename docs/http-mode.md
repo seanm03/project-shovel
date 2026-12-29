@@ -175,22 +175,21 @@ mode. When metadata is active:
   runtime, non-empty tagline, and non-empty synopsis are shown on exact
   matches; otherwise the deterministic typographic poster and CSV-only text
   remain.
-* **Lazy filter enrichment** (Random Movie Picker filters): Runtime and genre controls
-  are available when metadata is enabled; the first valid Runtime/Genres change applies
+* **Deferred filter enrichment** (Random Movie Picker filters): Runtime and genre controls
+  are available when metadata is enabled and stay editable regardless of enrichment state.
+  Changing Runtime or Genres makes no API request; pressing **Pick for me** applies
   CSV-native filters (`year_from`, `year_to`, and `decades`)
   server-side, checks the candidate count against `API_METADATA_MAX_FILMS`, and enriches
   candidates in pages of `API_METADATA_BATCH_SIZE` (or a smaller requested `limit`) with
-  `options={"filters":{...},"offset":0,"limit":25}`. CSV-native filter changes abort,
-  clear, debounce, and re-run enrichment while preserving pending selections and blocking
-  Pick until the candidate set is complete. Runtime and genre filters unlock only after
-  candidates are enriched; the match summary shows matched, ambiguous, year mismatch,
-  unmatched, and error counts. Enrichment is progressive and cancellable and resumes from the
-  next offset on retry. When a failure or narrowing leaves the candidate metadata
-  incomplete, the pending runtime/genre selections are retained with their controls
-  disabled, Pick is blocked, and a **Clear runtime and genre filters** control resets
-  them without waiting for retry. Above 250 candidates no candidate request is sent and
-  the UI keeps the selection visible with the same clear control and asks the user to
-  narrow filters. Status-region filter summaries only replace unrelated announcements
+  `options={"filters":{...},"offset":0,"limit":25}`. CSV-native filter changes drop stale
+  candidate metadata without requesting anything; the next Pick applies the new filters.
+  The match summary shows matched, ambiguous, year mismatch,
+  unmatched, and error counts after enrichment. Enrichment is progressive and cancellable
+  and resumes from the next offset on retry. When a failure or narrowing leaves the
+  candidate metadata incomplete, runtime/genre selections stay visible and editable, Pick
+  remains gated until metadata for that candidate set completes, and Retry re-runs
+  enrichment. Above 250 candidates no candidate request is sent and the UI keeps the
+  selection editable while asking the user to narrow filters. Status-region filter summaries only replace unrelated announcements
   (token validation, token accepted, request-rate warnings) when the summary itself
   changes.
 * **Automatic Group match enrichment** (Group Watchlist Picker results): after a
@@ -383,8 +382,9 @@ $env:TMDB_READ_ACCESS_TOKEN = '<non-production TMDB read access token>'
 3. Pick 1-10 films and verify automatic posters, director, optional tagline,
    optional synopsis, deterministic fallback for unmatched films and failed images,
    and no console CSP violations.
-4. Change Runtime or Genres and verify automatic lazy enrichment in progressive batches,
-   cancel/retry from the next offset, the 250-candidate limit guidance, runtime/genres
+4. Change Runtime or Genres, confirm no request is sent and controls stay editable, then
+   press Pick for me and verify enrichment in progressive batches, cancel/retry from the
+   next offset, the 250-candidate limit guidance, runtime/genres
    filters, match summary, and the same-origin `/api/v1/metadata/enrich` multipart
    requests (no direct browser TMDb calls).
 5. Open Group Watchlist Picker, compare 2-10 CSVs, and verify automatic matched-film

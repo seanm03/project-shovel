@@ -299,6 +299,7 @@ test.describe('Owner manual-check automation', () => {
     await expect(page.locator('.stats-summary')).toContainText('Found 261 film(s)');
     await page.locator('#filters-section summary').click();
     await page.locator('#runtime-min').fill('1');
+    await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-enrich-notice')).toContainText(
       'limited to 250 candidate films (261 match your filters)',
     );

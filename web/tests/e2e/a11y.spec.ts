@@ -169,6 +169,7 @@ test.describe('Accessibility across pages and states', () => {
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
     await page.locator('#year-from').fill('3000');
+    await page.locator('#year-to').fill('3000');
     await expect(page.locator('#zero-filter-state')).toBeVisible();
     await expectAxeClean(page);
     await page.locator('#clear-filters-button').click();

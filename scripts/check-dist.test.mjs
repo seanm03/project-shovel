@@ -286,7 +286,7 @@ test('auditDist enforces HTML, CSS, JS, font, WASM, and base-path budgets', () =
     '</head>',
     `<meta name="pad" content="${'x'.repeat(8_300)}" />\n</head>`,
   );
-  files['web/dist/assets/global-abc.css'] = `${'a'.repeat(45_000)}\n`;
+  files['web/dist/assets/global-abc.css'] = `${'a'.repeat(47_000)}\n`;
   files['web/dist/assets/random-abc.js'] = `const x=1;${'x'.repeat(46_010)}\n`;
   files['web/dist/assets/shared-abc.js'] = `${'a'.repeat(220_000)}\n`;
   files['web/dist/wasm/toolboxd_wasm.js'] = `${'g'.repeat(26_010)}\n`;

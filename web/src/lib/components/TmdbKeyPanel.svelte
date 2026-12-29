@@ -174,7 +174,7 @@
       aria-label="More information about TMDB token handling"
       onclick={toggleInfo}
     >
-      <span aria-hidden="true">?</span>
+      <span class="tmdb-key-panel__info-circle" aria-hidden="true">?</span>
     </button>
     {#if keyState === 'transient'}
       <button type="button" class="secondary" id="tmdb-key-retry" onclick={onRetry}>
@@ -226,11 +226,11 @@
       images load from the TMDB CDN (image.tmdb.org). Your watchlist CSV files stay in your browser;
       Project Shovel does not log these requests or store their contents.
     {:else}
-      the titles and years of your 1–10 picks are sent to TMDB, and when you use Runtime or Genres, up
-      to {maxFilms} matching candidate film titles and years are sent. If more than {maxFilms}
-      candidates match, no request is sent until you narrow your filters. Poster images load from the
-      TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel does not log
-      these requests or store their contents.
+      the titles and years of your 1–10 picks are sent to TMDB after you pick, and when you pick with
+      Runtime or Genres selected, up to {maxFilms} candidate film titles and years are sent. If more
+      than {maxFilms} candidates match, no request is sent until you narrow your filters. Poster images
+      load from the TMDB CDN (image.tmdb.org). Your watchlist CSV stays in your browser; Project Shovel
+      does not log these requests or store their contents.
     {/if}
   </p>
 </section>
@@ -246,9 +246,44 @@
     width: var(--target-min);
     min-width: var(--target-min);
     padding: 0;
-    border-radius: var(--radius-circle);
+    background: transparent;
+    border-color: transparent;
     font-family: var(--font-body);
-    font-size: var(--text-body);
     letter-spacing: var(--tracking-none);
+  }
+
+  button.tmdb-key-panel__info-toggle:hover:not(:disabled):not([aria-disabled='true']),
+  button.tmdb-key-panel__info-toggle:active:not(:disabled):not([aria-disabled='true']) {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  button.tmdb-key-panel__info-toggle:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .tmdb-key-panel__info-circle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--target-min) / 2);
+    height: calc(var(--target-min) / 2);
+    background: var(--color-surface-raised);
+    border: var(--border-width) solid var(--color-border-control);
+    border-radius: var(--radius-circle);
+    font-size: var(--text-body);
+    line-height: var(--leading-single);
+  }
+
+  button.tmdb-key-panel__info-toggle:hover .tmdb-key-panel__info-circle {
+    background: var(--color-surface-hover);
+    border-color: var(--color-border-control-hover);
+  }
+
+  button.tmdb-key-panel__info-toggle:focus-visible .tmdb-key-panel__info-circle {
+    outline: var(--focus-ring-contrast-width) solid var(--color-focus-ring-contrast);
+    outline-offset: var(--focus-ring-contrast-offset);
+    box-shadow: var(--shadow-focus);
   }
 </style>

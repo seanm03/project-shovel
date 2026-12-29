@@ -76,8 +76,9 @@ Both metadata paths share strict matching and bounded fields:
 * **Live lookup only.** BYOK calls TMDb directly with the visitor's token;
   HTTP mode calls only the same-origin `POST /api/v1/metadata/enrich` and the
   operator-run API process calls TMDb. In BYOK, picks automatically send only
-  the 1-10 picked titles/years; Runtime/Genres lazily send up to 250 candidate
-  titles/years after CSV-native filters (above 250, no request is sent); and
+  the 1-10 picked titles/years; Runtime/Genres send up to 250 candidate
+  titles/years after CSV-native filters when you press Pick for me (above 250,
+  no request is sent); and
   Group comparisons automatically send up to 250 matched shared titles/years
   (above 250, no request is sent). Matching
   is shared in `crates/core` (strict exact normalized title plus exact release

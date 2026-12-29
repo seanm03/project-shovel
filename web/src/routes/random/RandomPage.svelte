@@ -60,6 +60,8 @@
 
   let { client = createCoreClient() }: { client?: CoreClient } = $props();
 
+  const DEFAULT_REQUIRE_KNOWN_YEAR = true;
+
   let file = $state<File | null>(null);
   let bytes = $state<Uint8Array | null>(null);
   let status = $state<'idle' | 'reading' | 'ready' | 'error'>('idle');
@@ -68,7 +70,7 @@
   let confirmed = $state(false);
   let yearFrom = $state<string | number | null>('');
   let yearTo = $state<string | number | null>('');
-  let requireKnownYear = $state(false);
+  let requireKnownYear = $state(DEFAULT_REQUIRE_KNOWN_YEAR);
   let runtimeMin = $state<string | number | null>('');
   let runtimeMax = $state<string | number | null>('');
   let selectedGenres = $state<number[]>([]);
@@ -133,10 +135,6 @@
       if (output) {
         void enrichPickedResults();
       }
-      if (candidateWanted) {
-        candidateEnrichKey = csvFilterKey;
-        scheduleCandidateEnrichment(0);
-      }
     },
   });
   const keyState = $derived(keySession.keyState);
@@ -173,7 +171,6 @@
     processed: number;
     total: number;
   } | null = null;
-  let candidateDebounce: ReturnType<typeof setTimeout> | null = null;
   let metadataVersion = $state(0);
   let candidateRetryNotBefore = 0;
   let resultsRetryNotBefore = 0;
@@ -220,9 +217,6 @@
     keySession.dispose();
     resultsMetadataController?.abort();
     candidateController?.abort();
-    if (candidateDebounce) {
-      clearTimeout(candidateDebounce);
-    }
     client.dispose?.();
   });
 
@@ -276,10 +270,7 @@
   const candidateReady = $derived(
     metadataEnabled && candidateStatus === 'complete' && hasCandidateMetadata,
   );
-  const runtimeControlsEnabled = $derived(
-    metadataEnabled &&
-      (candidateStatus === 'idle' || candidateStatus === 'loading' || candidateReady),
-  );
+  const runtimeControlsEnabled = $derived(metadataEnabled);
   const candidateLoading = $derived(candidateStatus === 'loading');
   const metadataSelectionPending = $derived(
     String(runtimeMin ?? '').trim() !== '' ||
@@ -293,12 +284,12 @@
       confirmedOk &&
       !picking &&
       filteredCount !== 0 &&
-      !(metadataSelectionPending && !candidateReady),
+      !(candidateLoading && metadataSelectionPending),
   );
   const metadataFilterDisclosure = $derived(
     isByokMetadata
-      ? `Using Runtime or Genres automatically loads TMDB metadata for up to ${metadataMaxFilms} candidate films (after your year filters) directly from your browser to TMDB using your token. Project Shovel does not log these requests or store their contents. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
-      : `Applies your year filters, then sends those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB. Nothing is stored or logged.`,
+      ? `Runtime or Genres filters load TMDB metadata for up to ${metadataMaxFilms} candidate films (after your year filters) directly from your browser to TMDB using your token when you press Pick for me. Project Shovel does not log these requests or store their contents. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
+      : `Runtime or Genres filters send those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB when you press Pick for me. Nothing is stored or logged.`,
   );
   const metadataFilterUnavailable = $derived.by(() => {
     if (runtimeControlsEnabled) {
@@ -311,15 +302,6 @@
       return keyState === 'validating'
         ? 'Verifying your TMDB token before runtime and genre filters become available.'
         : 'Enter your TMDB API Read Access Token to use runtime and genre filters.';
-    }
-    if (candidateLoading) {
-      return 'Runtime and genre filters will apply when TMDB metadata loading completes.';
-    }
-    if (candidateStatus === 'partial' || candidateStatus === 'error') {
-      return 'Runtime and genre filters are disabled until metadata enrichment completes for this candidate set.';
-    }
-    if (candidateStatus === 'complete' && !hasCandidateMetadata) {
-      return 'No candidate films matched metadata; runtime and genre filters are unavailable.';
     }
     return 'Runtime and genre filters require TMDB metadata.';
   });
@@ -336,7 +318,7 @@
   const hasActiveFilters = $derived(
     String(yearFrom ?? '').trim() !== '' ||
       String(yearTo ?? '').trim() !== '' ||
-      requireKnownYear ||
+      requireKnownYear !== DEFAULT_REQUIRE_KNOWN_YEAR ||
       String(runtimeMin ?? '').trim() !== '' ||
       String(runtimeMax ?? '').trim() !== '' ||
       selectedGenres.length > 0,
@@ -406,7 +388,12 @@
         return;
       }
       filteredCount = count;
-      const filtersActive = Object.keys(filters).length > 0;
+      const filtersActive =
+        String(yearFrom ?? '').trim() !== '' ||
+        String(yearTo ?? '').trim() !== '' ||
+        filters.runtime_from !== undefined ||
+        filters.runtime_to !== undefined ||
+        (filters.genres !== undefined && filters.genres.length > 0);
       const suppressed = suppressFilterCountNotice;
       suppressFilterCountNotice = false;
       const summary =
@@ -477,10 +464,6 @@
     candidateToken += 1;
     candidateController?.abort();
     candidateController = null;
-    if (candidateDebounce) {
-      clearTimeout(candidateDebounce);
-      candidateDebounce = null;
-    }
   }
 
   function invalidateCandidate(clearMetadata: boolean, clearSelections = true) {
@@ -579,19 +562,19 @@
       return `Metadata enrichment is limited to ${limit} candidate films${candidates}. Narrow your filters, for example by year, then retry.`;
     }
     if (code === 'RATE_LIMITED') {
-      return `${TMDB_RATE_LIMITED_LEAD}${retryWaitText(retryAfterSeconds(error))} Runtime and genre filters are unavailable until retry completes.`;
+      return `${TMDB_RATE_LIMITED_LEAD}${retryWaitText(retryAfterSeconds(error))} Retry to load metadata before picking with Runtime and genre filters.`;
     }
     if (code === 'CANCELLED') {
-      return 'Metadata enrichment was cancelled. Runtime and genre filters are unavailable until retry completes.';
+      return 'Metadata enrichment was cancelled. Retry to load metadata before picking with Runtime and genre filters.';
     }
     if (code === 'API_UNAVAILABLE' || code === 'METADATA_UNAVAILABLE' || code === 'UPSTREAM_TIMEOUT') {
-      return 'The metadata service could not be reached. Runtime and genre filters are unavailable until retry completes.';
+      return 'The metadata service could not be reached. Retry to load metadata before picking with Runtime and genre filters.';
     }
     const message =
       error instanceof CoreError && error.message
         ? error.message
         : 'Metadata enrichment could not be completed.';
-    return `${message} Runtime and genre filters are unavailable until retry completes.`;
+    return `${message} Retry to load metadata before picking with Runtime and genre filters.`;
   }
 
   function failCandidateEnrichment(
@@ -665,7 +648,7 @@
   ): void {
     candidateStatus = 'partial';
     candidateNotice =
-      'Some film details could not be loaded. Runtime and genre filters are disabled until retry completes.';
+      'Some film details could not be loaded. Retry to load metadata before picking with Runtime and genre filters.';
     candidateResume = {
       offset,
       summary: { ...summaryBefore },
@@ -922,23 +905,13 @@
     }
   }
 
-  function scheduleCandidateEnrichment(delayMs = 120) {
-    if (candidateDebounce) {
-      clearTimeout(candidateDebounce);
-    }
-    candidateDebounce = setTimeout(() => {
-      candidateDebounce = null;
-      void runCandidateEnrichment(0, false);
-    }, delayMs);
-  }
-
   function retryCandidateEnrichment() {
     if (!metadataActiveNow() || !candidateWanted) {
       return;
     }
     const remaining = retryRemaining(candidateRetryNotBefore);
     if (remaining > 0) {
-      candidateNotice = `${TMDB_RATE_LIMITED_LEAD} Try again in ${remaining} second(s). Runtime and genre filters are unavailable until retry completes.`;
+      candidateNotice = `${TMDB_RATE_LIMITED_LEAD} Try again in ${remaining} second(s). Retry to load metadata before picking with Runtime and genre filters.`;
       return;
     }
     const resume = candidateResume;
@@ -972,14 +945,23 @@
       typeof from === 'number' || typeof to === 'number' || selectedGenres.length > 0;
     if (!hasSelection) {
       candidateWanted = false;
+      if (!candidateReady) {
+        if (
+          candidateStatus !== 'idle' ||
+          candidateNotice !== null ||
+          candidateEnrichKey !== null ||
+          hasCandidateMetadata
+        ) {
+          invalidateCandidate(true, false);
+        }
+        candidateEnrichKey = csvFilterKey;
+      }
       return;
     }
-    if (!candidateWanted) {
-      candidateWanted = true;
+    candidateWanted = true;
+    if (candidateEnrichKey !== csvFilterKey) {
       candidateEnrichKey = csvFilterKey;
-      if (candidateStatus === 'idle') {
-        scheduleCandidateEnrichment(120);
-      }
+      invalidateCandidate(true, false);
     }
   }
 
@@ -987,13 +969,8 @@
     const key = csvFilterKey;
     const ready = status === 'ready' && stats !== null && bytes !== null && file !== null;
     void metadataEnabled;
-    void candidateWanted;
     if (!ready) {
       candidateEnrichKey = null;
-      return;
-    }
-    if (!metadataEnabled || !candidateWanted) {
-      candidateEnrichKey = key;
       return;
     }
     if (candidateEnrichKey === null) {
@@ -1004,8 +981,9 @@
       return;
     }
     candidateEnrichKey = key;
+    // Drop metadata loaded for the previous year filters. Enrichment is deferred
+    // until the next Pick so changing filters never triggers TMDB requests or locks controls.
     invalidateCandidate(true, false);
-    scheduleCandidateEnrichment(300);
   });
 
   function mergeResultMetadata(films: MetadataEnrichFilm[]) {
@@ -1199,10 +1177,6 @@
     statusMessage = 'TMDB metadata is turned back on for this session.';
     if (output) {
       void enrichPickedResults();
-    }
-    if (candidateWanted) {
-      candidateEnrichKey = csvFilterKey;
-      scheduleCandidateEnrichment(0);
     }
   }
 
@@ -1536,7 +1510,7 @@
   function clearFilters() {
     yearFrom = '';
     yearTo = '';
-    requireKnownYear = false;
+    requireKnownYear = DEFAULT_REQUIRE_KNOWN_YEAR;
     runtimeMin = '';
     runtimeMax = '';
     selectedGenres = [];
@@ -1548,26 +1522,55 @@
     statusMessage = 'Filters cleared.';
   }
 
+  async function prepareCandidateMetadataForPick(): Promise<boolean> {
+    if (!metadataSelectionPending || !metadataActiveNow()) {
+      return true;
+    }
+    if (candidateReady && candidateEnrichKey === csvFilterKey) {
+      return true;
+    }
+    candidateWanted = true;
+    candidateEnrichKey = csvFilterKey;
+    await runCandidateEnrichment(0, false);
+    if (candidateStatus === 'error' || candidateStatus === 'partial') {
+      return false;
+    }
+    return !metadataSelectionPending || candidateReady;
+  }
+
   async function pick(moveFocus: boolean, prefix = '') {
     if (picking || !file || !bytes || !stats) {
       return;
     }
-    if (metadataSelectionPending && !candidateReady) {
-      return;
-    }
-    const { options, validation } = buildOptions();
-    if (!options) {
-      errors = validation;
+    const precheck = buildOptions();
+    if (!precheck.options) {
+      errors = precheck.validation;
       statusMessage = '';
       return;
     }
     errors = [];
     picking = true;
     pickController?.abort();
-    clearResultsState();
     const controller = new AbortController();
     pickController = controller;
     try {
+      const needsMetadata = metadataSelectionPending && metadataActiveNow();
+      if (needsMetadata) {
+        const metadataReady = await prepareCandidateMetadataForPick();
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (!metadataReady) {
+          return;
+        }
+      }
+      const { options, validation } = buildOptions();
+      if (!options) {
+        errors = validation;
+        statusMessage = '';
+        return;
+      }
+      clearResultsState();
       const result = await client.pickRandom(
         { filename: file.name, bytes },
         options,

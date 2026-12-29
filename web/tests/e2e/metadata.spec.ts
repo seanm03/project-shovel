@@ -1021,7 +1021,7 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     });
   }
 
-  test('filter changes lazily enrich candidates in batches, show a match summary, and apply runtime/genres filtering', async ({
+  test('filter changes defer candidate enrichment until Pick, then show a match summary and apply runtime/genres filtering', async ({
     page,
   }) => {
     const state = createState({
@@ -1042,14 +1042,23 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('#metadata-filter-disclosure')).toContainText('Nothing is stored or logged');
     expect(state.requests.enrich).toHaveLength(0);
     await page.locator('#runtime-min').fill('1');
+    await page.waitForTimeout(300);
+    await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
+    expect(state.requests.enrich).toHaveLength(0);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(/Matched 3 of 5 candidate films/);
     await expect(page.locator('#metadata-match-summary')).toContainText(/year mismatch\s+1/);
     await expect(page.locator('#metadata-match-summary')).toContainText(/unmatched\s+1/);
     await expect(page.locator('#metadata-match-summary')).toContainText(/errors\s+0/);
-    expect(state.requests.enrich.map((request) => request.offset)).toEqual([0, 2, 4]);
-    expect(state.requests.enrich.every((request) => request.options.limit === 2)).toBe(true);
-    expect(state.requests.enrich[0].fieldOrder).toEqual(['watchlist', 'options']);
+    const candidateEnrich = state.requests.enrich.filter(
+      (request) => request.options.keys === undefined,
+    );
+    expect(candidateEnrich.map((request) => request.offset)).toEqual([0, 2, 4]);
+    expect(candidateEnrich.every((request) => request.options.limit === 2)).toBe(true);
+    expect(candidateEnrich[0].fieldOrder).toEqual(['watchlist', 'options']);
     await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('.result-card')).toHaveCount(1);
 
     const genresTrigger = page.locator('#genres-trigger');
     await expect(genresTrigger).toContainText('All genres');
@@ -1075,6 +1084,8 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     const lastCount = state.requests.count[state.requests.count.length - 1];
     expect(lastCount.fieldOrder).toEqual(['watchlist', 'options', 'metadata']);
     expect(lastCount.filters).toEqual({
+      year_from: 1997,
+      year_to: 2004,
       runtime_from: 95,
       runtime_to: 120,
       genres: [28],
@@ -1088,7 +1099,13 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('.result-card__director')).toContainText('Jane Director');
     const lastPick = state.requests.pick[state.requests.pick.length - 1];
     expect(lastPick.fieldOrder).toEqual(['watchlist', 'options', 'metadata']);
-    expect(lastPick.filters).toEqual({ runtime_from: 95, runtime_to: 120, genres: [28] });
+    expect(lastPick.filters).toEqual({
+      year_from: 1997,
+      year_to: 2004,
+      runtime_from: 95,
+      runtime_to: 120,
+      genres: [28],
+    });
 
     const poster = page.locator('.result-card img.film-poster__image');
     await expect(poster).toHaveCount(1);
@@ -1123,11 +1140,14 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
     await page.locator('#runtime-min').fill('1');
+    await page.waitForTimeout(300);
+    expect(state.requests.enrich).toHaveLength(0);
+    await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-enrich-progress')).toContainText('2 of 5');
     await page.locator('#metadata-enrich-cancel').click();
     await expect(page.locator('#metadata-enrich-notice')).toContainText(/cancelled|could not/i);
     await expect(page.locator('#metadata-enrich-retry')).toBeVisible();
-    await expect(page.locator('#runtime-min')).toBeDisabled();
+    await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
     gate.release?.();
     await page.locator('#metadata-enrich-retry').click();
@@ -1140,7 +1160,7 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     expect(offsets[offsets.length - 1]).toBe(4);
   });
 
-  test('422 limit guidance retains filters while disabled and completes after narrowing by year', async ({
+  test('422 limit guidance keeps filters editable and completes after narrowing by year and picking again', async ({
     page,
   }) => {
     const state = createState({ batchSize: 25, maxFilms: 2, metadata: defaultMetadata() });
@@ -1150,23 +1170,34 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('.stats-summary')).toContainText('Found 5 film(s)');
     await page.locator('#filters-section summary').click();
     await page.locator('#runtime-min').fill('1');
+    await page.waitForTimeout(300);
+    await expect(page.locator('#metadata-enrich-notice')).toHaveCount(0);
+    expect(state.requests.enrich).toHaveLength(0);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await page.locator('#pick-button').click();
     const notice = page.locator('#metadata-enrich-notice');
     await expect(notice).toContainText('limited to 2 candidate films');
     await expect(notice).toContainText('Narrow your filters');
     await expect(notice).toContainText('5 match your filters');
-    await expect(page.locator('#genres-trigger')).toBeDisabled();
-    await expect(page.locator('#runtime-min')).toBeDisabled();
+    await expect(page.locator('#genres-trigger')).toBeEnabled();
+    await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#runtime-min')).toHaveValue('1');
     await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
+    await expect(page.locator('.result-card')).toHaveCount(0);
 
     await page.locator('#year-from').fill('2003');
     await page.locator('#year-to').fill('2004');
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#runtime-min')).toHaveValue('1');
+    await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-match-summary')).toContainText(/Matched 2 of 2 candidate films/);
     await expect(notice).toHaveCount(0);
     await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#runtime-min')).toHaveValue('1');
 
-    // Selections stay visible but disabled while incomplete metadata cannot apply them.
+    // Selections stay visible and editable; a new Pick re-applies the limit notice.
     await page.locator('#runtime-min').fill('90');
     await page.locator('#runtime-max').fill('100');
     await page.locator('#genres-trigger').click();
@@ -1174,12 +1205,20 @@ test.describe('Random picker automatic metadata flow (mocked same-origin HTTP AP
     await expect(page.locator('#runtime-min')).toHaveValue('90');
     await page.locator('#year-from').fill('2001');
     await page.locator('#year-to').fill('2005');
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
+    await expect(page.locator('#runtime-min')).toHaveValue('90');
+    await expect(page.locator('#runtime-max')).toHaveValue('100');
+    await expect(page.locator('#genre-28')).toBeChecked();
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#genres-trigger')).toBeEnabled();
+    await page.locator('#pick-button').click();
     await expect(notice).toContainText('limited to 2 candidate films');
     await expect(page.locator('#runtime-min')).toHaveValue('90');
     await expect(page.locator('#runtime-max')).toHaveValue('100');
     await expect(page.locator('#genre-28')).toBeChecked();
-    await expect(page.locator('#runtime-min')).toBeDisabled();
-    await expect(page.locator('#genres-trigger')).toBeDisabled();
+    await expect(page.locator('#runtime-min')).toBeEnabled();
+    await expect(page.locator('#genres-trigger')).toBeEnabled();
     await expect(page.locator('.error-summary')).toHaveCount(0);
     await expectNoErrorEcho(page);
   });

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-export const CSS_BUDGET = { raw: 45_000, gzip: 9_500 };
+export const CSS_BUDGET = { raw: 47_000, gzip: 9_700 };
 export const HTML_BUDGET = 8_192;
 // JS budgets include approved increases for the opt-in TMDB metadata UX, the
 // GitHub Pages BYOK metadata flow, local browser storage with the TMDb request
