@@ -948,7 +948,12 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       '5 of 5 film(s) match your filters.',
     );
     mock.expectClean();
-    expect(thirdPartyRequests(monitor, new URL(page.url()).origin, [TMDB_API_ORIGIN])).toEqual([]);
+    expect(
+      thirdPartyRequests(monitor, new URL(page.url()).origin, [
+        TMDB_API_ORIGIN,
+        TMDB_IMAGE_ORIGIN,
+      ]),
+    ).toEqual([]);
     await expectNoCspViolations(page);
     await expectSingleStatusRegion(page);
     await expectNoErrorEcho(page);
