@@ -1133,7 +1133,7 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     );
   });
 
-  it('enforces the 250-candidate cap after Pick with zero candidate requests and recovers after narrowing filters', async () => {
+  it('checks more than 250 candidates lazily without a candidate-count gate', async () => {
     const client = new RecordingByokClient();
     const entries: Record<string, ByokEntry> = {};
     for (const index of [50, 126, 202]) {
@@ -1166,6 +1166,43 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
     expect(client.candidateCalls).toHaveLength(0);
     expect(fetchMock.calls).toHaveLength(1);
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    const disclosure = byId<HTMLElement>(container, 'metadata-filter-disclosure').textContent ?? '';
+    expect(disclosure).toContain('at most 400 unchecked films');
+    expect(disclosure).toContain('about 1,200 TMDB requests');
+    expect(disclosure).not.toContain('250');
+
+    await fireEvent.click(pickButton());
+    await waitFor(() => {
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
+        /Matched 1 of \d+ checked candidate films/,
+      );
+      expect(container.querySelector('.result-card')).not.toBeNull();
+    });
+    expect(client.candidateCalls).toHaveLength(1);
+    expect(fetchMock.calls.length).toBeGreaterThan(1);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
+    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
+    expect(fetchMock.calls.length).toBeLessThanOrEqual(1 + 260 * 2);
+  });
+
+  it('stops at the per-pick request budget notice and retries with cached lookups', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = new RecordingByokClient();
+    const fetchMock = createByokFetch({ entries: {} });
+    vi.stubGlobal('fetch', fetchMock.fetchImpl);
+    const { input, pickButton, container } = renderPage(client);
+    await selectFiles(input(), [
+      makeFile('watchlist.csv', new TextEncoder().encode(generateCsv(401))),
+    ]);
+    await waitFor(() => {
+      expect(container.textContent).toContain('Found 401 film(s)');
+    });
+    await openFilters(container);
+    await activateByokKey(container);
+    await setInputValue(byId<HTMLInputElement>(container, 'runtime-min'), '90');
+    await delay(200);
+    expect(fetchMock.calls).toHaveLength(1);
 
     await fireEvent.click(pickButton());
     const notice = await waitFor(() => {
@@ -1173,36 +1210,28 @@ describe('RandomPage BYOK metadata (mocked TMDb transport)', () => {
       expect(element).not.toBeNull();
       return element!;
     });
-    expect(notice.textContent).toContain('limited to 250 candidate films');
-    expect(notice.textContent).toContain('260 match your filters');
-    expect(notice.textContent).toContain('Narrow your filters');
-    expect(fetchMock.calls).toHaveLength(1);
-    expect(client.candidateCalls).toHaveLength(1);
-    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
-    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
+    expect(notice.textContent).toContain('Checked 400 of 401 candidate films');
+    expect(notice.textContent).toContain('limit of 400 unchecked films');
+    expect(notice.textContent).toContain('about 1,200 TMDB requests');
+    expect(notice.textContent).toContain('0 match your filters');
+    expect(notice.textContent).toContain('Choose Retry');
+    expect(fetchMock.calls).toHaveLength(401);
     expect(container.querySelector('.result-card')).toBeNull();
-
-    await setInputValue(byId<HTMLInputElement>(container, 'year-from'), '2000');
-    await setInputValue(byId<HTMLInputElement>(container, 'year-to'), '2000');
-    await waitFor(() => {
-      expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
-    });
     expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
-    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
-    expect(client.candidateCalls).toHaveLength(1);
 
-    await fireEvent.click(pickButton());
+    await fireEvent.click(byId<HTMLButtonElement>(container, 'metadata-enrich-retry'));
     await waitFor(() => {
-      expect(container.querySelector('#metadata-match-summary')?.textContent).toMatch(
-        /Matched 1 of 1 checked candidate films/,
+      expect(container.querySelector('#metadata-match-summary')?.textContent).toContain(
+        'Matched 0 of 401 checked candidate films',
       );
     });
-    expect(client.candidateCalls[client.candidateCalls.length - 1]).toEqual({
-      year_from: 2000,
-      year_to: 2000,
-    });
-    expect(byId<HTMLInputElement>(container, 'runtime-min').matches(':disabled')).toBe(false);
-    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('90');
+    const candidateSearches = fetchMock.calls.filter((call) =>
+      call.url.startsWith(SEARCH_PREFIX),
+    ).length;
+    expect(candidateSearches).toBeGreaterThanOrEqual(401);
+    expect(candidateSearches).toBeLessThanOrEqual(402);
+    expect(byId<HTMLInputElement>(container, 'runtime-min').value).toBe('');
+    expect(container.querySelector('#metadata-enrich-notice')).toBeNull();
   });
 
   it('shows zero-candidate metadata state without external requests', async () => {

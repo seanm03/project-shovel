@@ -17,6 +17,8 @@
     MAX_SAMPLE_COUNT,
     METADATA_BATCH_SIZE,
     METADATA_MAX_CANDIDATES,
+    TMDB_PICK_MAX_CANDIDATE_CHECKS,
+    TMDB_PICK_REQUEST_BUDGET,
     TMDB_RATE_LIMITED_LEAD,
     addMetadataSummaries,
     byokMetadataCapabilities,
@@ -310,7 +312,7 @@
   );
   const metadataFilterDisclosure = $derived(
     isByokMetadata
-      ? `Runtime or Genres filters check candidate films (after your year filters, up to ${metadataMaxFilms}) directly from your browser to TMDB using your token when you press Pick for me. Films are checked in random order and stop once enough matches are found. Checked results are cached for this watchlist and saved in this browser's local storage for up to 6 months so later picks and updated watchlists can reuse them (filenames following the Letterboxd export pattern get a separate cache per username; other names share one cache); clear them with Clear saved metadata or the Clear key option. Project Shovel does not log these requests. If more than ${metadataMaxFilms} candidates match, no request is sent until you narrow your filters.`
+      ? `Runtime or Genres filters check candidate films (after your year filters) directly from your browser to TMDB using your token when you press Pick for me. Films are checked in random order and stop once enough matches are found. Each pick checks at most ${TMDB_PICK_MAX_CANDIDATE_CHECKS} unchecked films, which can use up to about ${TMDB_PICK_REQUEST_BUDGET.toLocaleString('en-US')} TMDB requests (usually 1–3 per film); choose Retry to continue checking after that. Checked results are cached for this watchlist and saved in this browser's local storage for up to 6 months so later picks and updated watchlists can reuse them (filenames following the Letterboxd export pattern get a separate cache per username; other names share one cache); clear them with Clear saved metadata or the Clear key option. Project Shovel does not log these requests.`
       : `Runtime or Genres filters send those candidate film titles and years (up to ${metadataMaxFilms}) through this site's API to TMDB when you press Pick for me. Nothing is stored or logged.`,
   );
   const metadataFilterUnavailable = $derived.by(() => {
@@ -336,7 +338,7 @@
   );
   const metadataLoadingText = $derived(
     isByokMetadata
-      ? `Checking TMDB metadata… ${candidateProcessed} of ${candidateTotal > 0 ? candidateTotal : '…'} candidate films checked${candidateMatchCount > 0 ? `; ${candidateMatchCount} match your filters` : ''}.`
+      ? `Checking TMDB metadata… ${candidateProcessed} of ${candidateTotal > 0 ? candidateTotal : '…'} candidate films checked${candidateMatchCount > 0 ? `; ${candidateMatchCount} match your filters` : ''}. This pick checks up to ${TMDB_PICK_MAX_CANDIDATE_CHECKS} unchecked films (up to about ${TMDB_PICK_REQUEST_BUDGET.toLocaleString('en-US')} TMDB requests).`
       : `Enriching metadata… ${candidateProcessed} of ${candidateTotal > 0 ? candidateTotal : '…'} candidate films.`,
   );
   const hasActiveFilters = $derived(
@@ -1030,13 +1032,6 @@
         candidateExhausted = false;
         recomputeCandidateSummary();
         recomputeCandidateMatchCount();
-        if (candidateTotal > metadataMaxFilms) {
-          candidateStatus = 'error';
-          candidateNotice = `Metadata enrichment is limited to ${metadataMaxFilms} candidate films (${candidateTotal} match your filters). Narrow your filters, for example by year, then retry.`;
-          candidateRetryNotBefore = 0;
-          candidateController = null;
-          return { kind: 'failed' };
-        }
       }
       if (candidateFilms.length === 0) {
         candidateSummary = emptyMetadataSummary();
@@ -1062,6 +1057,7 @@
       const pickMetadata: MetadataMap = {};
       let index = 0;
       let lookahead = 1;
+      let uncheckedChecked = 0;
       while (matchedKeys.length < targetCount && index < order.length) {
         const stopped = candidateStopState(token, controller);
         if (stopped !== null) {
@@ -1085,8 +1081,12 @@
         if (matchedKeys.length >= targetCount || index >= order.length) {
           break;
         }
+        const remainingBudget = TMDB_PICK_MAX_CANDIDATE_CHECKS - uncheckedChecked;
+        if (remainingBudget <= 0) {
+          break;
+        }
         const remainingNeed = targetCount - matchedKeys.length;
-        const window = Math.max(remainingNeed, lookahead);
+        const window = Math.min(Math.max(remainingNeed, lookahead), remainingBudget);
         const run: MetadataCandidate[] = [];
         while (
           index < order.length &&
@@ -1099,6 +1099,7 @@
         if (run.length === 0) {
           continue;
         }
+        uncheckedChecked += run.length;
         const response = await transport.enrichItems({ items: run }, { signal: controller.signal });
         const stoppedAfterFetch = candidateStopState(token, controller);
         if (stoppedAfterFetch !== null) {
@@ -1130,9 +1131,18 @@
         lookahead = runMatchedFilter ? 1 : Math.min(4, lookahead * 2);
       }
       const exhausted = index >= order.length;
-      candidateExhausted = exhausted;
       recomputeCandidateSummary();
       recomputeCandidateMatchCount();
+      if (!exhausted && matchedKeys.length < targetCount && uncheckedChecked >= TMDB_PICK_MAX_CANDIDATE_CHECKS) {
+        candidateExhausted = false;
+        candidateStatus = 'error';
+        candidateNotice = `Checked ${candidateProcessed} of ${candidateTotal} candidate films and reached the limit of ${TMDB_PICK_MAX_CANDIDATE_CHECKS} unchecked films (up to about ${TMDB_PICK_REQUEST_BUDGET.toLocaleString('en-US')} TMDB requests) for one pick. ${candidateMatchCount} match your filters. Choose Retry to keep checking or narrow your filters.`;
+        candidateRetryNotBefore = 0;
+        candidateController = null;
+        metadataVersion += 1;
+        return { kind: 'failed' };
+      }
+      candidateExhausted = exhausted;
       candidateStatus = 'complete';
       candidateNotice = null;
       candidateRetryNotBefore = 0;

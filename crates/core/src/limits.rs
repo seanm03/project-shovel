@@ -17,8 +17,14 @@ pub const MAX_OPTIONS_BYTES: usize = 16 * 1024;
 /// and core metadata-aware count/pick paths.
 pub const MAX_METADATA_BYTES: usize = 512 * 1024;
 /// Maximum number of metadata candidates accepted for metadata-backed
-/// Runtime/Genres filtering (shared by the API and WASM paths).
+/// Runtime/Genres filtering in the operator HTTP API and the Group Watchlist
+/// Picker.
 pub const METADATA_MAX_CANDIDATES: usize = 250;
+/// Maximum candidates listed for the local BYOK Random Movie Picker lazy
+/// Runtime/Genres lookup. This matches the parsed row limit so every unique
+/// watchlist film can be considered; the browser enforces a per-Pick TMDb
+/// request budget instead of a candidate-count gate.
+pub const BYOK_METADATA_MAX_CANDIDATES: usize = MAX_ROWS_PER_FILE;
 /// Display cap for free-text metadata fields such as director and tagline.
 pub const MAX_METADATA_TEXT_CHARS: usize = 300;
 /// Display cap for the TMDb film synopsis (`overview`).

@@ -108,7 +108,12 @@ Group Watchlist Picker key panel.
   is used with no request body, `credentials: 'omit'`, `cache: 'no-store'`,
   `redirect: 'error'`, and `referrerPolicy: 'no-referrer'`. Response size is
   capped at 512 KiB per request, concurrency at 4, batches at 25, timeout at
-  4 seconds, and candidates at 250 (no request above 250). 401/403 clears the
+  4 seconds. Each Random Movie Picker **Pick for me** action with Runtime or
+  Genres selected is limited to 400 unchecked candidate films (up to about
+  1,200 TMDb requests at the 3-request worst case per candidate); cached
+  lookups are reused and **Retry** continues with the remaining films. The
+  operator HTTP metadata path and Group Watchlist Picker retain the
+  250-candidate/matched-film limit. 401/403 clears the
   token; 429/timeout/5xx show explicit retry notices without automatic request
   storms.
 * **Memory-only film details, bounded local metadata cache, no shared cache, no logging.**
@@ -118,11 +123,13 @@ Group Watchlist Picker key panel.
   results for the Random Movie Picker are persisted only in the local-only
   metadata record above, for up to six months; no database, server cache, or
   service-worker cache is used, and no TMDb metadata is stored in HTTP mode.
-  The browser sends picked titles/years (1-10), up to 250 candidate titles/years
-  after lazy Runtime/Genres use, and up to 250 Group matched shared
-  titles/years directly to TMDb; those requests and poster loads expose the
-  visitor's IP address, the token in the header, and the queried titles/years
-  or chosen poster to TMDb and its CDN. Project Shovel does not log them.
+  The browser sends picked titles/years (1-10), candidate titles/years checked
+  lazily for Runtime/Genres (at most 400 unchecked candidates per Random Pick,
+  drawn from up to 10,000 listed candidates; cached lookups are reused), and up
+  to 250 Group matched shared titles/years directly to TMDb; those requests
+  and poster loads expose the visitor's IP address, the token in the header,
+  and the queried titles/years or chosen poster to TMDb and its CDN. Project
+  Shovel does not log them.
   Caching TMDb content longer than six months is prohibited and this project's
   local metadata caches expire after at most six months.
 * **Untrusted metadata and poster URLs.** Titles, director, tagline, synopsis

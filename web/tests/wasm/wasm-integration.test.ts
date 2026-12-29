@@ -112,7 +112,7 @@ describe('real WASM integration', () => {
     const input = { filename: 'watchlist.csv', bytes: bytes(validSmall) };
     const all = await client.listMetadataCandidates(input);
     expect(all.total_candidates).toBe(5);
-    expect(all.max_candidates).toBe(250);
+    expect(all.max_candidates).toBe(10_000);
     expect(all.films.map((film) => film.key)).toEqual([
       'boxd:aa01',
       'boxd:bb02',
@@ -127,7 +127,7 @@ describe('real WASM integration', () => {
     expect(recent.films.map((film) => film.title)).toEqual(['Third Coast', 'Fourth Estate']);
 
     const none = await client.listMetadataCandidates(input, { year_from: 2030 });
-    expect(none).toEqual({ total_candidates: 0, max_candidates: 250, films: [] });
+    expect(none).toEqual({ total_candidates: 0, max_candidates: 10_000, films: [] });
   });
 
   it('counts and picks with metadata-backed runtime and genre filters through WASM', async () => {

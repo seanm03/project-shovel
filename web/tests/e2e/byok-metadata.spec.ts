@@ -317,7 +317,13 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await enterActiveToken(page);
     await uploadValidSmall(page);
     await openFilters(page);
-    await expect(page.locator('#metadata-filter-disclosure')).toContainText('250');
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText(
+      'at most 400 unchecked films',
+    );
+    await expect(page.locator('#metadata-filter-disclosure')).toContainText(
+      'about 1,200 TMDB requests',
+    );
+    await expect(page.locator('#metadata-filter-disclosure')).not.toContainText('250');
     await expect(page.locator('#metadata-filter-disclosure')).toContainText(
       'directly from your browser',
     );
@@ -558,7 +564,7 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     });
   });
 
-  test('more than 250 candidates shows limit guidance with zero API requests while results-only enrichment still works for a later pick', async ({
+  test('more than 250 candidates check lazily during Pick without a candidate-count gate', async ({
     page,
   }) => {
     const mock = await createTmdbMock(page);
@@ -589,34 +595,6 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
     await expect(page.locator('#runtime-min')).toBeEnabled();
     await expect(page.locator('#pick-button')).toBeEnabled();
     await page.locator('#pick-button').click();
-    const notice = page.locator('#metadata-enrich-notice');
-    await expect(notice).toContainText('limited to 250 candidate films (261 match your filters)');
-    await expect(notice).toContainText('Narrow your filters');
-    await expect(page.locator('#metadata-enrich-retry')).toBeVisible();
-    await expect(page.locator('#runtime-min')).toBeEnabled();
-    await expect(page.locator('#runtime-min')).toHaveValue('1');
-    await expect(page.locator('#genres-trigger')).toBeEnabled();
-    await expect(page.locator('#metadata-filter-unavailable')).toHaveCount(0);
-    await expect(page.locator('#metadata-match-summary')).toHaveCount(0);
-    await expect(page.locator('.result-card')).toHaveCount(0);
-    expect(mock.searchCalls()).toBe(0);
-    expect(mock.detailsCalls()).toBe(0);
-
-    await page.reload();
-    await expectCspMeta(page);
-    await enterActiveToken(page);
-    await page.locator('#random-watchlist-file').setInputFiles(csvPayload(`${largeCsv}\n`));
-    await expect(page.locator('.stats-summary')).toContainText('Found 261 film(s)');
-    await openFilters(page);
-    await page.locator('#year-from').fill('2001');
-    await page.locator('#year-to').fill('2001');
-    await expect(page.locator('#filter-match-count')).toContainText(
-      '1 of 261 film(s) match your filters.',
-    );
-    await page.waitForTimeout(200);
-    expect(mock.searchCalls()).toBe(0);
-    expect(mock.detailsCalls()).toBe(0);
-    await page.locator('#pick-button').click();
     await expect(page.locator('.result-card')).toHaveCount(1);
     await expect(page.locator('#result-heading-0')).toContainText('First Light');
     await expect(page.locator('.result-card__director')).toContainText(FIRST_DIRECTOR);
@@ -626,11 +604,14 @@ test.describe('Random Movie Picker TMDB BYOK metadata (mocked TMDb)', () => {
       'src',
       FIRST_POSTER,
     );
-    expect(mock.searchCalls()).toBe(1);
+    await expect(page.locator('#metadata-enrich-notice')).toHaveCount(0);
+    expect(mock.searchCalls()).toBeGreaterThanOrEqual(1);
+    expect(mock.searchCalls()).toBeLessThanOrEqual(261);
     expect(mock.detailsCalls()).toBe(1);
-    const resultSearch = mock.requests.find((request) => request.kind === 'search');
-    expect(resultSearch?.params.query).toBe('first light');
-    expect(resultSearch?.params.year).toBe('2001');
+    const matchedSearch = mock.requests.find(
+      (request) => request.kind === 'search' && request.params.query === 'first light',
+    );
+    expect(matchedSearch?.params.year).toBe('2001');
     mock.expectClean();
     expectNetworkClean(monitor, {
       origin: new URL(page.url()).origin,

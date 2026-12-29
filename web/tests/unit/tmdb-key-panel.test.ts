@@ -60,7 +60,9 @@ describe('TmdbKeyPanel', () => {
     expect(disclosureText).toContain('6 months');
     expect(disclosureText).toContain('Authorization header');
     expect(disclosureText).toContain('XSS');
-    expect(disclosureText).toContain('250');
+    expect(disclosureText).toContain('at most 400 unchecked candidates');
+    expect(disclosureText).toContain('about 1,200 TMDB requests');
+    expect(disclosureText).not.toContain('up to 250');
     expect(disclosureText).toContain('counts TMDB requests');
     expect(disclosureText).toContain('saved in this browser for up to 6 months per watchlist');
     expect(disclosureText).toContain('does not log these requests');

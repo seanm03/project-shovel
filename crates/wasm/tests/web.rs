@@ -295,7 +295,7 @@ fn metadata_candidates_preserve_csv_order_and_dedupe() {
         "{}",
     ));
     assert_eq!(value["total_candidates"], 4);
-    assert_eq!(value["max_candidates"], 250);
+    assert_eq!(value["max_candidates"], 10_000);
     let films = value["films"].as_array().expect("films array");
     assert_eq!(films.len(), 4);
     assert_eq!(
@@ -420,15 +420,16 @@ fn metadata_candidates_reject_metadata_filters_and_invalid_options() {
 }
 
 #[wasm_bindgen_test]
-fn metadata_candidates_truncate_to_max_candidates_with_exact_total() {
+fn metadata_candidates_list_past_the_previous_250_candidate_cap() {
     let csv = many_films_csv(251);
     let value = parse_json(&list_metadata_candidates(&csv, "watchlist.csv", "{}"));
     assert_eq!(value["total_candidates"], 251);
-    assert_eq!(value["max_candidates"], 250);
+    assert_eq!(value["max_candidates"], 10_000);
     let films = value["films"].as_array().expect("films array");
-    assert_eq!(films.len(), 250);
+    assert_eq!(films.len(), 251);
     assert_eq!(films[0]["key"], "boxd:m000");
     assert_eq!(films[249]["key"], "boxd:m249");
+    assert_eq!(films[250]["key"], "boxd:m250");
 }
 
 #[wasm_bindgen_test]

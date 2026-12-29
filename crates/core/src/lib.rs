@@ -20,7 +20,7 @@ pub use csv_parse::{Film, ParsedWatchlist, parse_watchlist};
 pub use error::{CoreError, CoreErrorBody, CoreErrorPayload};
 pub use film_key::{FilmKey, UriKey};
 pub use filters::FilterSpec;
-pub use limits::{METADATA_MAX_CANDIDATES, capabilities};
+pub use limits::{BYOK_METADATA_MAX_CANDIDATES, METADATA_MAX_CANDIDATES, capabilities};
 pub use metadata::{
     CANONICAL_MOVIE_GENRES, CanonicalGenre, FilmMetadata, GenreRef, MetadataMap,
     MetadataMatchStatus, POSTER_BASE_URL, POSTER_SIZE_CARD, POSTER_SIZE_THUMB, build_poster_url,

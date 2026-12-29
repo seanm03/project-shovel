@@ -98,30 +98,35 @@ v3 API Key is rejected); see
 * **Lazy Runtime/Genres enrichment during Pick.** Runtime and genre controls stay
   disabled until a token is active, but changing them makes no TMDb request and
   never locks the controls. Pressing **Pick for me** lists CSV candidates locally
-  after your CSV-native filters (such as year, up to 250 candidates), then checks
+  after your CSV-native filters (such as year; the WASM candidate list covers
+  every unique film up to the 10,000-row watchlist limit), then checks
   candidate titles and years directly against TMDb in random order and stops as
   soon as enough matching films are found for your requested sample count (with
   a small bounded prefetch when matches are sparse, at most 4 concurrent
-  requests and a 4-second timeout each). Checked results (matched films plus
-  unmatched, ambiguous, and year-mismatch markers; never errors or tokens) are
-  cached for the watchlist and saved in this browser's local storage for up to 6
-  months, refreshed when that watchlist's cache is updated, so **Roll again**,
-  filter edits, another Pick, and an updated watchlist export reuse them
-  without new requests. Up to 10 watchlists are kept, with at most 2,000 checked
-  films per watchlist and about 1.5 MB of serialized metadata in total; oldest
-  entries and caches are evicted first. Rename your CSV to match the Letterboxd
-  export filename (`letterboxd-<username>-YYYY-MM-DD-HH.MM.SS.csv`) to key a
-  separate cache per Letterboxd username (the renamed-file confirmation still
-  applies); plain `watchlist.csv` and other names share one cache. Choose
-  **Clear saved metadata** on the Random page to delete all saved metadata
-  caches, or tick **Also clear saved watchlist metadata when I choose Clear
-  key** before **Clear key**. Loading a different watchlist clears only the
-  in-memory cache; removing the file, clearing the token without that option,
-  turning metadata off for the session, or leaving the page clears the
-  in-memory copy while the saved cache remains until it expires or you clear
-  it. If more than 250 candidates match, no TMDb request is sent and the UI asks
-  you to narrow filters while keeping the controls editable. Cancellation and
-  retry remain available, and picks and export still work without metadata.
+  requests and a 4-second timeout each). Each Pick is limited to 400 unchecked
+  candidate films, which can use up to about 1,200 TMDb requests (roughly 1–3
+  requests per unchecked film); the filter disclosure and progress line state
+  that forecast before and during checking. There is no 250-candidate BYOK
+  gate: when the per-Pick limit is reached the UI keeps selections editable and
+  offers **Retry**, which continues checking the remaining films because
+  checked results (matched films plus unmatched, ambiguous, and year-mismatch
+  markers; never errors or tokens) are cached for the watchlist and saved in
+  this browser's local storage for up to 6 months, refreshed when that
+  watchlist's cache is updated. **Roll again**, filter edits, another Pick, and
+  an updated watchlist export reuse cached lookups without new requests. Up to
+  10 watchlists are kept, with at most 2,000 checked films per watchlist and
+  about 1.5 MB of serialized metadata in total; oldest entries and caches are
+  evicted first. Rename your CSV to match the Letterboxd export filename
+  (`letterboxd-<username>-YYYY-MM-DD-HH.MM.SS.csv`) to key a separate cache per
+  Letterboxd username (the renamed-file confirmation still applies); plain
+  `watchlist.csv` and other names share one cache. Choose **Clear saved
+  metadata** on the Random page to delete all saved metadata caches, or tick
+  **Also clear saved watchlist metadata when I choose Clear key** before
+  **Clear key**. Loading a different watchlist clears only the in-memory cache;
+  removing the file, clearing the token without that option, turning metadata
+  off for the session, or leaving the page clears the in-memory copy while the
+  saved cache remains until it expires or you clear it. Cancellation and retry
+  remain available, and picks and export still work without metadata.
 * **Group shared-film enrichment.** On the Group Watchlist Picker, a comparison
   with an active token - or an active token entered after comparing -
   automatically sends only the titles and years of matched shared films (up to

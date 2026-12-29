@@ -7,8 +7,8 @@ use toolboxd_core::limits::{
     MAX_FILE_BYTES, MAX_FILES_GROUP, MAX_TOTAL_ROWS_GROUP, MIN_FILES_GROUP,
 };
 use toolboxd_core::{
-    CoreError, CoreErrorBody, METADATA_MAX_CANDIDATES, ParticipantInput, SeedError, SeedSource,
-    capabilities as core_capabilities, compare_watchlists as core_compare_watchlists,
+    BYOK_METADATA_MAX_CANDIDATES, CoreError, CoreErrorBody, ParticipantInput, SeedError,
+    SeedSource, capabilities as core_capabilities, compare_watchlists as core_compare_watchlists,
     count_eligible as core_count_eligible,
     count_eligible_with_metadata as core_count_eligible_with_metadata, parse_group_options_json,
     parse_metadata_map_json, parse_random_options_json, parse_watchlist as core_parse_watchlist,
@@ -173,16 +173,19 @@ pub fn capabilities() -> String {
 ///
 /// `options_json` is parsed with the random-picker options schema, but only
 /// `filters` is used; runtime and genre filters are rejected with
-/// `INVALID_OPTIONS`. The response mirrors `MetadataCandidateList` and is
-/// capped at `METADATA_MAX_CANDIDATES` films while `total_candidates` counts
+/// `INVALID_OPTIONS`. The response mirrors `MetadataCandidateList` and lists
+/// up to `BYOK_METADATA_MAX_CANDIDATES` films while `total_candidates` counts
 /// every matching unique film.
 #[wasm_bindgen]
 pub fn list_metadata_candidates(bytes: &[u8], filename: &str, options_json: &str) -> String {
     let result = (|| -> Result<String, CoreError> {
         let options = parse_random_options_json(options_json)?;
         let parsed = core_parse_watchlist(bytes, filename)?;
-        let candidates =
-            select_metadata_candidates(&parsed, options.filters.as_ref(), METADATA_MAX_CANDIDATES)?;
+        let candidates = select_metadata_candidates(
+            &parsed,
+            options.filters.as_ref(),
+            BYOK_METADATA_MAX_CANDIDATES,
+        )?;
         Ok(to_json(&candidates))
     })();
     match result {

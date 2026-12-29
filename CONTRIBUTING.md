@@ -100,11 +100,16 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
   only the allowlisted `/3/configuration`, `/3/search/movie`, and
   `/3/movie/{id}` GET endpoints, sends `Authorization: Bearer` (never `api_key`),
   and enforces the 512 KiB response cap, batches of 25, concurrency 4, and 4 s
-  timeout. The 250-candidate cap is enforced by `crates/core/src/candidates.rs`
-  and `limits.rs` plus `RandomPage.svelte` (the transport's
-  `TMDB_MAX_CANDIDATES` mirrors it). Never move matching or URL construction into
-  TypeScript or add another network-calling module without updating
-  `docs/provenance.md`, the CSP, and the guards.
+  timeout. The 250-candidate HTTP/Group cap is defined by
+  `METADATA_MAX_CANDIDATES` in `crates/core/src/limits.rs` (mirrored by the
+  transport's `TMDB_MAX_CANDIDATES`). The default BYOK Random picker lists
+  candidates through `list_metadata_candidates` up to
+  `BYOK_METADATA_MAX_CANDIDATES` (the 10,000-row watchlist limit) and enforces a
+  per-Pick request budget in `RandomPage.svelte` using
+  `TMDB_PICK_REQUEST_BUDGET` and `TMDB_PICK_MAX_CANDIDATE_CHECKS` from
+  `tmdb-byok.ts` (1,200 requests / 400 unchecked candidates). Never move
+  matching or URL construction into TypeScript or add another network-calling
+  module without updating `docs/provenance.md`, the CSP, and the guards.
 * **Same-origin local setup (HTTP mode).** For HTTP-mode metadata UI work, copy
   `web/.env.http.example` to `web/.env.http.local` (ignored) and run
   `npm --prefix web run dev:http` against an API started on `127.0.0.1:3000`.

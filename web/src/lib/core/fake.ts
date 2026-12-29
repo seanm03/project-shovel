@@ -4,6 +4,7 @@
  * without compiling Rust; production builds use the WASM adapter.
  */
 import {
+  BYOK_METADATA_MAX_CANDIDATES,
   CoreError,
   DEFAULT_THRESHOLD,
   MAX_COLUMNS,
@@ -794,8 +795,8 @@ export class FakeCoreClient implements CoreClient {
     });
     return {
       total_candidates: candidates.length,
-      max_candidates: METADATA_MAX_CANDIDATES,
-      films: candidates.slice(0, METADATA_MAX_CANDIDATES).map((film) => ({
+      max_candidates: BYOK_METADATA_MAX_CANDIDATES,
+      films: candidates.slice(0, BYOK_METADATA_MAX_CANDIDATES).map((film) => ({
         key: film.key,
         title: film.title,
         year: film.year,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BYOK_METADATA_MAX_CANDIDATES,
   CoreError,
   FakeCoreClient,
   MAX_FIELD_BYTES,
@@ -386,7 +387,7 @@ describe('FakeCoreClient metadata support', () => {
     const filtered = await client.listMetadataCandidates(input, { year_from: 2002, year_to: 2003 });
     expect(filtered).toEqual({
       total_candidates: 2,
-      max_candidates: 250,
+      max_candidates: BYOK_METADATA_MAX_CANDIDATES,
       films: [
         { key: 'boxd:bb02', title: 'Second Wind', year: 2002 },
         { key: 'boxd:cc03', title: 'Third Coast', year: 2003 },
@@ -406,11 +407,11 @@ describe('FakeCoreClient metadata support', () => {
     ).rejects.toMatchObject({ code: 'INVALID_OPTIONS' });
 
     const large = { filename: 'watchlist.csv', bytes: bytes(generateCsv(260)) };
-    const capped = await client.listMetadataCandidates(large);
-    expect(capped.total_candidates).toBe(260);
-    expect(capped.max_candidates).toBe(250);
-    expect(capped.films).toHaveLength(250);
-    expect(capped.films[0].key).toBe('boxd:Synthetic00000');
+    const listed = await client.listMetadataCandidates(large);
+    expect(listed.total_candidates).toBe(260);
+    expect(listed.max_candidates).toBe(BYOK_METADATA_MAX_CANDIDATES);
+    expect(listed.films).toHaveLength(260);
+    expect(listed.films[0].key).toBe('boxd:Synthetic00000');
 
     const matcher = {
       prepareLookup: async () => ({ kind: 'search' as const, url: 'unused' }),

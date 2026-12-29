@@ -274,7 +274,7 @@ test.describe('Owner manual-check automation', () => {
     await recordAxe(page, 'random forced-colors desktop-1280x800');
   });
 
-  test('captures BYOK limit guidance and Group enrichment states (real-WASM only)', async ({
+  test('captures BYOK request budget guidance and Group enrichment states (real-WASM only)', async ({
     page,
   }) => {
     test.skip(fakeCoreMode, 'BYOK states require the real-WASM build.');
@@ -288,24 +288,26 @@ test.describe('Owner manual-check automation', () => {
     );
     const largeCsv = [
       'Date,Name,Year,Letterboxd URI',
-      '2024-01-05,First Light,2001,https://boxd.it/aa01',
       ...Array.from(
-        { length: 260 },
+        { length: 401 },
         (_, index) =>
           `2024-01-01,Synthetic Film ${index},1990,https://boxd.it/syn${String(index).padStart(5, '0')}`,
       ),
     ].join('\n');
     await page.locator('#random-watchlist-file').setInputFiles(csvPayload(`${largeCsv}\n`));
-    await expect(page.locator('.stats-summary')).toContainText('Found 261 film(s)');
+    await expect(page.locator('.stats-summary')).toContainText('Found 401 film(s)');
     await page.locator('#filters-section summary').click();
     await page.locator('#runtime-min').fill('1');
     await page.locator('#pick-button').click();
     await expect(page.locator('#metadata-enrich-notice')).toContainText(
-      'limited to 250 candidate films (261 match your filters)',
+      'limit of 400 unchecked films',
+    );
+    await expect(page.locator('#metadata-enrich-notice')).toContainText(
+      'about 1,200 TMDB requests',
     );
     await expectNoHorizontalOverflow(page);
-    await captureScreenshot(page, 'desktop-1280x800', 'random-byok-limit');
-    await recordAxe(page, 'random BYOK limit desktop-1280x800');
+    await captureScreenshot(page, 'desktop-1280x800', 'random-byok-request-budget');
+    await recordAxe(page, 'random BYOK request budget desktop-1280x800');
 
     const mockGroup = await createTmdbMock(page, { films: GROUP_BYOK_FILMS });
     await page.goto('group/');

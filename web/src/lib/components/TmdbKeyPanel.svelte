@@ -1,6 +1,10 @@
 <script lang="ts">
   import { formatStoredDate } from '../core/browser-storage';
   import { METADATA_MAX_CANDIDATES } from '../core/client';
+  import {
+    TMDB_PICK_MAX_CANDIDATE_CHECKS,
+    TMDB_PICK_REQUEST_BUDGET,
+  } from '../core/tmdb-byok';
 
   type KeyState = 'idle' | 'validating' | 'active' | 'invalid' | 'transient';
 
@@ -249,8 +253,9 @@
     {:else}
       the titles and years of your 1–10 picks are sent to TMDB after you pick, and when you pick with
       Runtime or Genres selected, candidate film titles and years are checked in random order until
-      enough matches are found (up to {maxFilms} candidates). If more than {maxFilms} candidates
-      match, no request is sent until you narrow your filters. Poster images load from the TMDB CDN
+      enough matches are found. Each pick checks at most {TMDB_PICK_MAX_CANDIDATE_CHECKS} unchecked
+      candidates, which can use up to about {TMDB_PICK_REQUEST_BUDGET.toLocaleString('en-US')} TMDB
+      requests; choose Retry to continue checking after that. Poster images load from the TMDB CDN
       (image.tmdb.org). Your watchlist CSV stays in your browser. Runtime or Genres candidate results
       are saved in this browser for up to 6 months per watchlist: renaming your CSV to match the
       export name (letterboxd-USERNAME-DATE-TIME.csv) keys a separate cache per Letterboxd username,

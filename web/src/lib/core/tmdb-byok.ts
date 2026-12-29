@@ -29,6 +29,24 @@ export const TMDB_CONCURRENCY = METADATA_CONCURRENCY;
 export const TMDB_REQUEST_TIMEOUT_MS = METADATA_UPSTREAM_TIMEOUT_SECONDS * 1_000;
 export const TMDB_MAX_RESPONSE_BYTES = 512 * 1024;
 export const TMDB_MAX_TOKEN_CHARS = 1_024;
+/**
+ * Worst-case TMDb requests for one uncached candidate film: a search, an
+ * optional retry without the year, and a details lookup.
+ */
+export const TMDB_REQUESTS_PER_CANDIDATE_MAX = 3;
+/**
+ * Per-Pick TMDb request budget for lazy BYOK Runtime/Genres candidate checks.
+ * Cached lookups cost nothing, so Retry after the limit continues with
+ * unchecked candidates.
+ */
+export const TMDB_PICK_REQUEST_BUDGET = 1_200;
+/**
+ * Maximum uncached candidate films checked during one Pick action, derived
+ * from the per-Pick request budget and the worst-case request count.
+ */
+export const TMDB_PICK_MAX_CANDIDATE_CHECKS = Math.floor(
+  TMDB_PICK_REQUEST_BUDGET / TMDB_REQUESTS_PER_CANDIDATE_MAX,
+);
 
 const TMDB_API_ORIGIN = new URL(TMDB_API_BASE).origin;
 export const TMDB_AUTH_FAILED_MESSAGE =
