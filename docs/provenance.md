@@ -79,7 +79,9 @@ Both metadata paths share strict matching and bounded fields:
   the 1-10 picked titles/years; Runtime/Genres check candidate titles/years in
   random order when you press Pick for me and stop once enough matches are
   found (after CSV-native filters, up to 250 candidates; above 250, no request
-  is sent), keeping checked lookups in memory for the loaded watchlist; and
+  is sent), keeping checked lookups in memory for the loaded watchlist and
+  saving the Random page's checked candidate results locally per watchlist for
+  up to six months (see the bounded local metadata cache below); and
   Group comparisons automatically send up to 250 matched shared titles/years
   (above 250, no request is sent). Matching
   is shared in `crates/core` (strict exact normalized title plus exact release
