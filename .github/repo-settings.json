@@ -1,0 +1,23 @@
+{
+  "defaultBranch": "main",
+  "autoMerge": true,
+  "ruleset": {
+    "name": "main-branch-protection",
+    "enforcement": "active",
+    "rules": [
+      "deletion",
+      "non_fast_forward",
+      "required_linear_history",
+      "required_status_checks"
+    ],
+    "requiredStatusChecks": [
+      "workflows",
+      "rust",
+      "wasm",
+      "web",
+      "e2e",
+      "dependency-review"
+    ],
+    "strictRequiredStatusChecks": true
+  }
+}
