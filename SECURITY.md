@@ -203,6 +203,52 @@ browser holds no TMDB token in this mode.
   off and do not ship the BYOK metadata path). BYOK does not shift this
   obligation to visitors.
 
+### GitHub Actions and repository policy
+
+The CI/CD surface is intentionally small and auditable:
+
+* **Least-privilege `GITHUB_TOKEN`.** The repository default for workflow
+  tokens is read-only and workflows may not create or approve pull requests.
+  Every workflow declares its own `permissions:` block: `contents: read` for
+  `ci`, `bootstrap-lockfile`, and `fuzz`; `deploy` has `contents: read`,
+  `pages: write`, and `id-token: write` for the Pages deployment;
+  `dependency-review` has `contents: read` and `pull-requests: write`;
+  `dependabot-auto-merge` has `contents: write` and `pull-requests: write`. The
+  only secret referenced by
+  any workflow is the built-in `secrets.GITHUB_TOKEN`; no project secrets are
+  configured for CI, and no TMDB credential is used in CI or tests.
+* **Pinned actions and workflow linting.** Third-party actions are pinned to
+  full-length commit SHAs with version comments, and Dependabot's
+  `github-actions` ecosystem opens weekly grouped update pull requests for them.
+  The `workflows` CI job runs `actionlint` (with `shellcheck` for `run:`
+  scripts) and the repository settings guards over `.github/workflows/`. The
+  actionlint binary is downloaded directly (not a `uses:` action) and verified
+  against a pinned SHA-256 in `ci.yml`; `scripts/check-actionlint-pin.mjs`
+  validates that pin.
+* **`pull_request_target` policy.** GitHub's default Actions policy blocks
+  `pull_request_target` in public repositories. The single repository Actions
+  policy (`dependabot-auto-merge-pull-request-target`, active) allows only
+  `pull_request_target` and only for
+  `.github/workflows/dependabot-auto-merge.yml`. That workflow runs the
+  base-branch workflow definition, never checks out or executes pull-request
+  code, and only runs `gh pr merge --auto --rebase` for `dependabot[bot]` pull
+  requests whose head is in this repository. Do not widen this policy or add a
+  `pull_request_target`/`workflow_run` workflow that checks out untrusted code
+  without revisiting the threat model. The policy registry is
+  `.github/actions-policies.json`, enforced by
+  `scripts/check-actions-policy.mjs`.
+* **`main` branch ruleset.** `main-branch-protection` requires linear history,
+  blocks deletion and force-pushes, and requires the `workflows`, `rust`,
+  `wasm`, `web`, `e2e`, and `dependency-review` status checks in strict
+  up-to-date mode (repository admins can bypass). `.github/repo-settings.json`
+  records the expected ruleset and is compared to live settings by
+  `scripts/check-repo-settings.mjs --live`.
+* **Code scanning.** CodeQL runs through default setup on `main` pushes, the
+  weekly schedule, and human-triggered pull requests. Dependabot-authored pull
+  requests do not get a CodeQL analysis (their token is read-only and cannot
+  upload SARIF), so `dependency-review` is the required security gate for those
+  dependency-only PRs.
+
 Out of scope: issues that require a modified browser, extensions, or a
 compromised device; vulnerabilities in GitHub Pages itself; operator
 misconfiguration of the opt-in API or metadata deployment (including leaked

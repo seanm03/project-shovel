@@ -148,9 +148,21 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
 
 * The `workflows` CI job lints every file in `.github/workflows/` with
   `actionlint` (includes `shellcheck` for `run:` scripts), and checks the
-  Actions policy registry. Run the same checks before pushing:
-  `actionlint` (or install it with `go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`)
+  Actions policy registry and the actionlint pin. Run the same checks before
+  pushing: `actionlint` (or install it with
+  `go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`)
   and `node scripts/check-actions-policy.mjs`.
+* actionlint is a downloaded tarball (`.github/workflows/ci.yml`
+  `ACTIONLINT_VERSION`/`ACTIONLINT_SHA256`), not a `uses:` action, so Dependabot
+  does not bump it. `node scripts/check-actionlint-pin.mjs` (run in CI) checks
+  the pin is well formed and wired to the URL and `sha256sum` check;
+  `node scripts/check-actionlint-pin.mjs --live` compares it with the latest
+  rhysd/actionlint release and its checksums. Bump both env values in `ci.yml`,
+  then confirm with `--live` before pushing.
+* `node scripts/check-repo-settings.mjs --live` compares the live
+  `main-branch-protection` ruleset (rule types, required checks, strict mode),
+  default branch, and auto-merge setting with `.github/repo-settings.json`
+  (requires `gh` admin access). Update the manifest and the ruleset together.
 * GitHub's default Actions policy blocks the `pull_request_target` event in
   public repositories; a workflow that uses it fails at startup with
   `startup_failure` and no jobs. Each such workflow needs a repository Actions
