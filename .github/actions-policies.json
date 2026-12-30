@@ -1,0 +1,10 @@
+{
+  "policies": [
+    {
+      "name": "dependabot-auto-merge-pull-request-target",
+      "id": 44463,
+      "workflow": ".github/workflows/dependabot-auto-merge.yml",
+      "allowedEvents": ["pull_request_target"]
+    }
+  ]
+}

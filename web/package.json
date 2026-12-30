@@ -18,7 +18,7 @@
     "test:e2e": "playwright test",
     "test:manual-checks": "playwright test --project=chromium tests/e2e/manual-checks.spec.ts",
     "guard:ui": "node ../scripts/check-ui-guard.mjs --root=..",
-    "test:guard": "node --test ../scripts/check-ui-guard.test.mjs ../scripts/check-dist.test.mjs"
+    "test:guard": "node --test ../scripts/check-ui-guard.test.mjs ../scripts/check-dist.test.mjs ../scripts/check-actions-policy.test.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
