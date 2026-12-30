@@ -144,6 +144,31 @@ BYOK transport, while HTTP mode makes no direct browser TMDb calls. See
 * **Secret leaks.** If a token is ever exposed, rotate it in the TMDB account
   immediately and remove it from history before pushing.
 
+## Workflow and Actions policy rules
+
+* The `workflows` CI job lints every file in `.github/workflows/` with
+  `actionlint` (includes `shellcheck` for `run:` scripts), and checks the
+  Actions policy registry. Run the same checks before pushing:
+  `actionlint` (or install it with `go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`)
+  and `node scripts/check-actions-policy.mjs`.
+* GitHub's default Actions policy blocks the `pull_request_target` event in
+  public repositories; a workflow that uses it fails at startup with
+  `startup_failure` and no jobs. Each such workflow needs a repository Actions
+  policy (`restrict_action_events` allowing the event, scoped to the workflow
+  path). Register it in `.github/actions-policies.json`
+  (`name`, `id`, `workflow`, `allowedEvents`) so
+  `scripts/check-actions-policy.mjs` passes in CI. Verify the live policy
+  matches the registry with `node scripts/check-actions-policy.mjs --live`
+  (requires `gh` authentication with admin access).
+* CodeQL runs through default setup on `main` pushes, the weekly schedule, and
+  human-triggered pull requests. Dependabot-authored pull requests do not get a
+  CodeQL analysis (their token is read-only and cannot upload SARIF), so their
+  `CodeQL` check stays `neutral`; `dependency-review` is the required security
+  gate for those PRs instead. Do not add a `pull_request_target` or
+  `workflow_run` CodeQL workflow to cover them. The local decision record is
+  `docs/decisions/0020-codeql-dependabot-pull-request-scanning.md` (ignored by
+  git, like the other ADRs).
+
 ## Base path and custom domain readiness
 
 The site is built for a repository base path by default (`/<repository-name>/`).
