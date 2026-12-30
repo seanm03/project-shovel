@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import {
   auditActionlintPin,
   parseActionlintPin,
@@ -68,5 +69,6 @@ test('detects outdated pins and checksum mismatches against upstream', () => {
 });
 
 test('the committed ci.yml pin is internally consistent', () => {
-  assert.deepEqual(auditActionlintPin({ root: process.cwd() }).findings, []);
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  assert.deepEqual(auditActionlintPin({ root }).findings, []);
 });

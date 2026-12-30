@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   GITHUB_ACTIONS_INTEGRATION_ID,
   repositoryFindings,
@@ -9,7 +10,8 @@ import {
   validateExpectedSettings,
 } from './check-repo-settings.mjs';
 
-const EXPECTED = JSON.parse(readFileSync(join(process.cwd(), '.github/repo-settings.json'), 'utf8'));
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const EXPECTED = JSON.parse(readFileSync(join(ROOT, '.github/repo-settings.json'), 'utf8'));
 
 function liveRuleset(overrides = {}) {
   return {
